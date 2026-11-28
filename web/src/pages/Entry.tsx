@@ -19,7 +19,7 @@ import {
 import { PhraseHighlight } from "../components/PhraseHighlight";
 import type { DraftSources, DraftSpan, PurchaseStatus } from "../api";
 
-type Props = { personId: string | null };
+type Props = { personId: string | null; onPendingSaved?: () => void };
 
 type Card = { key: string; values: DraftValues; sources?: DraftSources };
 
@@ -30,7 +30,7 @@ function today(): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-export function Entry({ personId }: Props) {
+export function Entry({ personId, onPendingSaved }: Props) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [text, setText] = useState("");
@@ -135,6 +135,7 @@ export function Entry({ personId }: Props) {
         ? { shares: [{ person_id: input.ownerId, weight: 1 }] }
         : {}),
     });
+    if (status === "pendente") onPendingSaved?.();
   }
 
   return (

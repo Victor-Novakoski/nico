@@ -71,6 +71,51 @@ describe("App", () => {
     expect(tab("Lançar")).not.toHaveAttribute("aria-current");
   });
 
+  it("o contador de Conferir sobe ao salvar um pendente", async () => {
+    const draft = {
+      description: "padaria",
+      amount_cents: 1800,
+      method_id: "m1",
+      method_type: "pix",
+      person_id: "p1",
+      purchase_date: "2026-11-20",
+      installments: 1,
+      missing: [],
+      sources: {},
+    };
+    const method = {
+      id: "m1",
+      name: "Pix",
+      owner_id: "p1",
+      kind: "pix",
+      closing_day: null,
+      due_day: null,
+      aliases: [],
+    };
+    const routes: Record<string, unknown> = {
+      "/api/me": { username: "ana", person_id: "p1" },
+      "/api/people": [{ id: "p1", name: "Ana" }],
+      "/api/payment-methods": [method],
+      "/api/purchases?status=pendente": [{ id: "c1" }],
+      "/api/drafts/parse": { understood: true, drafts: [draft] },
+      "/api/purchases": { id: "c2" },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string) => Promise.resolve(jsonResponse(200, routes[path]))),
+    );
+    render(<App />);
+    expect(await screen.findByLabelText("1 pra conferir")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Conte o gasto do jeito que vier"), {
+      target: { value: "18 de padaria" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Salvar como pendente" }),
+    );
+    expect(await screen.findByLabelText("2 pra conferir")).toBeInTheDocument();
+  });
+
   it("vai a Conferir", async () => {
     stubSession();
     render(<App />);
