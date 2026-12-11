@@ -56,6 +56,7 @@ Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSi
 
 ## Armadilhas conhecidas
 
+- Rota nova recebe a conexão como `conn: Conn` (de `nico.db`), nunca `Depends(get_conn)` solto: o `Conn` faz o commit antes de a resposta sair (um teste confere todas as rotas).
 - Suposições a confirmar com faturas reais (decisão 004): compra no dia do fechamento entra na fatura seguinte; o centavo que sobra vai para a primeira parcela. Ao confirmar, ajuste o código, os testes e a decisão.
 - Sobras da divisão por pessoa vão na ordem alfabética das chaves, não na de inserção.
 - Comparar as datas já ajustadas para decidir o mês do vencimento repete competência (fecha 28 e vence 31: fevereiro e março viravam março). O teste `test_consecutive_invoices_never_repeat_the_competence` pega isso; não o afrouxe.

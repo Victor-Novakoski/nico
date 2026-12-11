@@ -11,12 +11,12 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass
+from typing import Annotated
 
-import psycopg
 from fastapi import Depends, HTTPException, Request
 
 from nico import config
-from nico.db import get_conn
+from nico.db import Conn
 
 SESSION_COOKIE = "nico_session"
 SESSION_SECONDS = 30 * 24 * 60 * 60
@@ -104,9 +104,7 @@ def session_user_id(request: Request) -> str:
     return user_id
 
 
-def current_user(
-    user_id: str = Depends(session_user_id), conn: psycopg.Connection = Depends(get_conn)
-) -> CurrentUser:
+def current_user(user_id: Annotated[str, Depends(session_user_id)], conn: Conn) -> CurrentUser:
     """Usuário logado, conferido no banco (401 se não existe mais).
 
     Rotas que gravam compras usam `person_id` daqui como `created_by_person_id`,

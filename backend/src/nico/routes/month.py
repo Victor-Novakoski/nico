@@ -4,17 +4,15 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-import psycopg
 from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel
 
 from nico import billing, scope
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api/months")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 
 

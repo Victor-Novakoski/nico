@@ -2,9 +2,10 @@
 
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from psycopg_pool import ConnectionPool
 
 from nico import config
@@ -37,3 +38,9 @@ def get_conn(request: Request) -> Iterator[psycopg.Connection]:
         raise HTTPException(status_code=503, detail="Banco de dados indisponível")
     with pool.connection() as conn:
         yield conn
+
+
+# Toda rota usa este tipo, nunca `Depends(get_conn)` solto. `scope="function"` faz o commit antes
+# de a resposta sair; o padrão do FastAPI é depois, e aí um commit que falha já teria dado 200.
+# O escopo tem que ser o mesmo em todo lugar: com dois, cada requisição abriria duas conexões.
+Conn = Annotated[psycopg.Connection, Depends(get_conn, scope="function")]

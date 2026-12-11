@@ -17,11 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints,
 from nico import bills as bills_core
 from nico import dates
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api/incomes")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]

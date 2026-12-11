@@ -10,11 +10,10 @@ from pydantic import BaseModel
 
 from nico import billing, dates
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api/payment-methods")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 
 

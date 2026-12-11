@@ -9,11 +9,10 @@ from pydantic import BaseModel, ConfigDict, StrictBool, model_validator
 
 from nico import scope
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api/me/settings")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 
 

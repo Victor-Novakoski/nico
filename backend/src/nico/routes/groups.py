@@ -13,12 +13,11 @@ from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, model
 
 from nico import groups, scope
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 from nico.routes.people import PersonOut, add_person
 
 router = APIRouter(prefix="/api/groups")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 

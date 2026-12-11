@@ -9,11 +9,10 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api/payment-methods")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Day = Annotated[int, Field(ge=1, le=31)]

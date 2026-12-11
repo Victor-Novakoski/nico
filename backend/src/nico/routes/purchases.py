@@ -14,11 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints,
 
 from nico import purchases, scope
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api/purchases")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Cents = Annotated[StrictInt, Field(ge=0)]
