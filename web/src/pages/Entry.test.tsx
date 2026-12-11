@@ -149,4 +149,18 @@ describe("parseAmountCents", () => {
     expect(parseAmountCents("120")).toBe(12000);
     expect(parseAmountCents("abc")).toBeNull();
   });
+
+  it("o botão Lançar na mão abre e fecha o formulário rápido", async () => {
+    mockApi({ drafts: [] });
+    render(<Entry personId="p1" />);
+    const btn = await screen.findByRole("button", { name: "Lançar na mão" });
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+    fireEvent.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Valor (R$)")).toBeInTheDocument();
+    fireEvent.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+  });
 });
