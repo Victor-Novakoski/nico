@@ -16,6 +16,7 @@ import {
   type DraftValues,
   type SaveInput,
 } from "../components/DraftCard";
+import { QuickForm } from "../components/QuickForm";
 import { PhraseHighlight } from "../components/PhraseHighlight";
 import type { DraftSources, DraftSpan, PurchaseStatus } from "../api";
 
@@ -39,6 +40,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
   const [cards, setCards] = useState<Card[] | null>(null);
   const [manual, setManual] = useState(false);
   const [round, setRound] = useState(0);
+  const [quickOpen, setQuickOpen] = useState(false);
   const [highlight, setHighlight] = useState<{
     phrase: string;
     spans: DraftSpan[];
@@ -163,6 +165,27 @@ export function Entry({ personId, onPendingSaved }: Props) {
           {parsing ? "Lendo…" : "Montar lançamentos"}
         </Button>
       </form>
+      <Button
+        type="button"
+        variant="outline"
+        size="lg"
+        className="mt-2 w-full"
+        aria-expanded={quickOpen}
+        aria-controls="quick-form"
+        onClick={() => setQuickOpen((o) => !o)}
+      >
+        Lançar na mão
+      </Button>
+      {quickOpen && (
+        <div id="quick-form">
+          <QuickForm
+            personId={personId}
+            methods={methods}
+            people={people}
+            onSave={save}
+          />
+        </div>
+      )}
       {cards && (
         <section aria-label="Lançamentos para conferir">
           {highlight && !manual && (

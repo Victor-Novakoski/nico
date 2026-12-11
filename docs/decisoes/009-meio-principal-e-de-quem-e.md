@@ -13,6 +13,7 @@ Muita frase não diz o meio de pagamento ("30 uber"), e deixar o campo em branco
 - O parser de regras e a IA continuam devolvendo "sem meio" quando a frase não diz. Quem aplica o principal é a etapa de rascunho da API, que marca a origem do campo como `padrao` (diferente de `frase`).
 - Na conferência, o meio que veio do padrão aparece com um aviso leve ("principal, você não disse"). Sem principal, o campo fica em branco para a pessoa escolher.
 - Principal fixo, nunca "o último usado": o último usado muda sozinho e engana.
+- No formulário rápido, sem principal, vale o último usado, sempre visível na tela (ajuste de 11/12/2026, #23).
 - **"De quem é" padrão = quem está lançando**, não o dono do cartão. Só muda quando a frase diz ("esse é de fulano", "metade é minha").
 
 ## Consequência
