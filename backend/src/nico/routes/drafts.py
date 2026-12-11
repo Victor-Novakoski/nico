@@ -24,7 +24,7 @@ from nico.ai.registry import provider_registry
 from nico.ai.schema import AiDraft, Method, Person, validate
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 from nico.money import parse_brl
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,6 @@ def get_cascade() -> Cascade | None:
         return None
 
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 Ai = Annotated[Cascade | None, Depends(get_cascade)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]

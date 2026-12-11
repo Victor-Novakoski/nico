@@ -17,12 +17,11 @@ from pydantic import BaseModel, ConfigDict
 from nico import bills as bills_core
 from nico import dates, purchases, scope
 from nico.auth import CurrentUser, current_user
-from nico.db import get_conn
+from nico.db import Conn
 from nico.routes.bills import FIELDS, Cents, _not_found, _readable
 
 router = APIRouter(prefix="/api/bills")
 
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
 User = Annotated[CurrentUser, Depends(current_user)]
 
 # Na URL o número chega como texto, então aqui não pode ser StrictInt.

@@ -2,7 +2,6 @@
 
 import time
 
-import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
@@ -14,7 +13,7 @@ from nico.auth import (
     sign_session,
     verify_password,
 )
-from nico.db import get_conn
+from nico.db import Conn
 
 router = APIRouter(prefix="/api")
 
@@ -53,9 +52,7 @@ def _cookie_args() -> dict:
 
 
 @router.post("/login")
-def login(
-    body: LoginBody, response: Response, conn: psycopg.Connection = Depends(get_conn)
-) -> dict[str, str]:
+def login(body: LoginBody, response: Response, conn: Conn) -> dict[str, str]:
     if len(_recent_failures(body.username)) >= MAX_FAILURES:
         raise HTTPException(
             status_code=429, detail="Muitas tentativas. Tente de novo em alguns minutos."

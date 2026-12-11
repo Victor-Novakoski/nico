@@ -1,13 +1,13 @@
-from typing import Annotated
+import importlib
+import pkgutil
 
 import psycopg
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from nico.db import get_conn, lifespan
-
-Conn = Annotated[psycopg.Connection, Depends(get_conn)]
+import nico.routes
+from nico.db import Conn, get_conn, lifespan
 
 
 def _app() -> FastAPI:
@@ -40,6 +40,49 @@ def test_transaction_commits_and_rolls_back(db_url, monkeypatch):
         assert client.post("/person/Bia?fail=true").status_code == 500
     with psycopg.connect(db_url) as check:
         assert check.execute("select name from person").fetchall() == [("Ana",)]
+
+
+def test_commit_failure_is_not_a_success(db_url, monkeypatch):
+    """O commit vem antes da resposta: se ele falha, quem chamou recebe 500, nunca 200."""
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    with psycopg.connect(db_url) as setup:
+        # Só é conferida no commit, então o insert passa e o commit falha.
+        setup.execute(
+            "create table late_check (person_id uuid"
+            " references person (id) deferrable initially deferred)"
+        )
+    app = _app()
+
+    @app.post("/late")
+    def late(conn: Conn) -> dict[str, bool]:
+        conn.execute("insert into late_check values (gen_random_uuid())")
+        return {"ok": True}
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.post("/late").status_code == 500
+
+
+def _dependants(dependant):
+    for child in dependant.dependencies:
+        yield child
+        yield from _dependants(child)
+
+
+def test_every_route_commits_before_answering():
+    """Um `Depends(get_conn)` solto voltaria a gravar depois da resposta (e abriria 2 conexões)."""
+    modules = [
+        importlib.import_module(f"nico.routes.{m.name}")
+        for m in pkgutil.iter_modules(nico.routes.__path__)
+    ]
+    uses = [
+        (route.path, dep.scope)
+        for module in modules
+        for route in module.router.routes
+        for dep in _dependants(route.dependant)
+        if dep.call is get_conn
+    ]
+    assert len(uses) > 20
+    assert [u for u in uses if u[1] != "function"] == []
 
 
 def test_without_database_url_app_starts_and_conn_is_503(monkeypatch):
