@@ -200,6 +200,19 @@ export function leaveGroup(groupId: string): Promise<void> {
   );
 }
 
+export type PrivacyChange =
+  { show_expenses: "grupo" | "todos" } | { show_income: boolean };
+
+export function updateGroupPrivacy(
+  groupId: string,
+  change: PrivacyChange,
+): Promise<GroupDetail["my_privacy"]> {
+  return apiFetch(`/api/groups/${encodeURIComponent(groupId)}/members/me`, {
+    method: "PATCH",
+    body: JSON.stringify(change),
+  });
+}
+
 export type DraftSources = Record<string, "frase" | "padrao">;
 
 export type DraftSpan = { field: string; start: number; end: number };

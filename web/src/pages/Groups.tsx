@@ -12,6 +12,7 @@ import {
   type GroupDetail,
   type GroupSummary,
 } from "../api";
+import { GroupPrivacy } from "./GroupPrivacy";
 
 type Props = { personId: string | null };
 
@@ -172,6 +173,8 @@ function GroupView({
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
 
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+
   useEffect(() => {
     let active = true;
     getGroup(groupId)
@@ -276,6 +279,20 @@ function GroupView({
 
   const canShare = typeof navigator !== "undefined" && "share" in navigator;
 
+  if (privacyOpen && group) {
+    return (
+      <GroupPrivacy
+        groupId={groupId}
+        groupName={group.name}
+        privacy={group.my_privacy}
+        onChange={(privacy) =>
+          setGroup((g) => (g ? { ...g, my_privacy: privacy } : g))
+        }
+        onBack={() => setPrivacyOpen(false)}
+      />
+    );
+  }
+
   return (
     <main className="mx-auto max-w-[480px] p-4 pb-24">
       <Button
@@ -320,6 +337,15 @@ function GroupView({
               );
             })}
           </ul>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="mb-6 h-11 w-full"
+            onClick={() => setPrivacyOpen(true)}
+          >
+            O que este grupo vê de mim
+          </Button>
 
           {group.role === "dono" && (
             <section className="mb-6 flex flex-col gap-2">

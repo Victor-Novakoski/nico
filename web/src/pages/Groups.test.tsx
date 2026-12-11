@@ -197,4 +197,39 @@ describe("Groups", () => {
       await screen.findByRole("heading", { name: "Grupos" }),
     ).toBeInTheDocument();
   });
+
+  it("muda a privacidade pelo grupo, volta e reabre com o valor novo", async () => {
+    const fn = mockApi({
+      "PATCH /api/groups/g1/members/me": () =>
+        jsonResponse(200, { show_expenses: "todos", show_income: false }),
+    });
+    render(<Groups personId="p1" />);
+    await openGroup();
+    fireEvent.click(
+      screen.getByRole("button", { name: "O que este grupo vê de mim" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", {
+        name: "Mostrar todos os meus gastos",
+      }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent("Salvo.");
+    fireEvent.click(screen.getByRole("button", { name: "← Voltar" }));
+    expect(
+      await screen.findByRole("heading", { name: "Casa" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "O que este grupo vê de mim" }),
+    );
+    expect(
+      await screen.findByRole("switch", {
+        name: "Mostrar todos os meus gastos",
+      }),
+    ).toHaveAttribute("aria-checked", "true");
+    const patch = fn.mock.calls.find(([, i]) => i?.method === "PATCH");
+    expect(patch![0]).toBe("/api/groups/g1/members/me");
+    expect(JSON.parse(patch![1]!.body as string)).toEqual({
+      show_expenses: "todos",
+    });
+  });
 });
