@@ -1,14 +1,20 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   ApiError,
   type DraftSources,
+  type GroupDetail,
   type PaymentMethod,
-  type Person,
   type PurchaseStatus,
 } from "../api";
+import {
+  ScopePicker,
+  readLastScope,
+  rememberScope,
+  type Scope,
+} from "./ScopePicker";
 
 export type DraftValues = {
   description: string;
@@ -16,7 +22,6 @@ export type DraftValues = {
   methodId: string;
   date: string; // AAAA-MM-DD
   installments: string;
-  ownerId: string;
 };
 
 export type SaveInput = {
@@ -25,14 +30,15 @@ export type SaveInput = {
   methodId: string;
   date: string;
   installments: number;
-  ownerId: string;
+  scope: Scope;
 };
 
 type Props = {
   initial: DraftValues;
   sources?: DraftSources;
   methods: PaymentMethod[];
-  people: Person[];
+  personId: string | null;
+  groups: GroupDetail[];
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
 };
 
@@ -59,17 +65,28 @@ export function DraftCard({
   initial,
   sources,
   methods,
-  people,
+  personId,
+  groups,
   onSave,
 }: Props) {
   const [values, setValues] = useState<DraftValues>(initial);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<PurchaseStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Escolha da pessoa; enquanto for null vale o último escopo lembrado.
+  const [pickedScope, setPickedScope] = useState<Scope | null>(null);
   const methodRef = useRef<HTMLSelectElement>(null);
 
   const method = methods.find((m) => m.id === values.methodId);
   const isCash = method !== undefined && method.kind !== "credito";
+
+  // Lido uma vez por lista de grupos: salvar outro cartão não muda este.
+  const lastScope = useMemo(
+    () => readLastScope(personId, groups),
+    [personId, groups],
+  );
+  const scope = pickedScope ?? lastScope;
+  const group = groups.find((g) => g.id === scope.groupId);
 
   function set<K extends keyof DraftValues>(key: K, value: DraftValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
@@ -127,6 +144,10 @@ export function DraftCard({
       setError("Parcelas deve ser 1 ou mais.");
       return;
     }
+    if (scope.groupId && scope.shares.length === 0) {
+      setError(null); // O seletor já mostra "Marque quem participa."
+      return;
+    }
     setError(null);
     setSaving(true);
     try {
@@ -137,10 +158,11 @@ export function DraftCard({
           methodId: values.methodId,
           date: values.date,
           installments: isCash ? 1 : installments,
-          ownerId: values.ownerId,
+          scope,
         },
         status,
       );
+      rememberScope(personId, scope);
       setSaved(status);
     } catch (err) {
       setError(
@@ -159,6 +181,7 @@ export function DraftCard({
         <p>
           Salvo como {saved}: {values.description} (R${" "}
           <span className="font-display text-valor">{values.amount}</span>)
+          {group ? ` em ${group.name}` : ""}
         </p>
       </li>
     );
@@ -218,20 +241,8 @@ export function DraftCard({
           />
         </label>
       )}
-      <label className="flex flex-col gap-2 font-semibold">
-        De quem é
-        <Select
-          value={values.ownerId}
-          onChange={(e) => set("ownerId", e.target.value)}
-        >
-          {people.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {hint("person_id")}
+      <ScopePicker groups={groups} value={scope} onChange={setPickedScope} />
+      {pickedScope === null && groups.length > 0 && hint("person_id")}
       {error && (
         <p role="alert" className="m-0 text-destructive">
           {error}

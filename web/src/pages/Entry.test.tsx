@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Entry } from "./Entry";
 import { parseAmountCents } from "../components/DraftCard";
@@ -7,10 +7,16 @@ function jsonResponse(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status });
 }
 
-const PEOPLE = [
-  { id: "p1", name: "Ana" },
-  { id: "p2", name: "Beto" },
-];
+const GROUP = {
+  id: "g1",
+  name: "Casa",
+  role: "dono",
+  members: [
+    { id: "p1", name: "Ana", role: "dono" },
+    { id: "p2", name: "Beto", role: "membro" },
+  ],
+  my_privacy: { show_expenses: "todos", show_income: false },
+};
 
 const METHODS = [
   {
@@ -36,13 +42,24 @@ const DRAFT = {
   sources: { amount_cents: "frase", method_id: "frase", person_id: "padrao" },
 };
 
-function mockApi(parse: unknown) {
+function mockApi(parse: unknown, groups: "ok" | "none" | "fail" = "ok") {
   const fn = vi.fn((path: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${path}`;
     if (key === "GET /api/payment-methods")
       return Promise.resolve(jsonResponse(200, METHODS));
-    if (key === "GET /api/people")
-      return Promise.resolve(jsonResponse(200, PEOPLE));
+    if (key === "GET /api/groups")
+      return Promise.resolve(
+        groups === "fail"
+          ? jsonResponse(500, { detail: "erro" })
+          : jsonResponse(
+              200,
+              groups === "none"
+                ? []
+                : [{ id: "g1", name: "Casa", role: "dono" }],
+            ),
+      );
+    if (key === "GET /api/groups/g1")
+      return Promise.resolve(jsonResponse(200, GROUP));
     if (key === "POST /api/drafts/parse")
       return Promise.resolve(jsonResponse(200, parse));
     if (key === "POST /api/purchases")
@@ -62,7 +79,15 @@ async function typeAndParse(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
 }
 
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
+
+function postBody(fn: ReturnType<typeof mockApi>) {
+  const call = fn.mock.calls.find(
+    ([p, init]) => p === "/api/purchases" && init?.method === "POST",
+  );
+  return JSON.parse(call![1]!.body as string);
+}
 
 describe("Entry", () => {
   it("mostra a frase colorida com os trechos de cada rascunho", async () => {
@@ -100,7 +125,8 @@ describe("Entry", () => {
     expect(await screen.findByLabelText("Descrição")).toHaveValue("mercado");
     expect(screen.getByLabelText("Valor (R$)")).toHaveValue("120,00");
     expect(screen.getByLabelText("Parcelas")).toHaveValue(3);
-    expect(screen.getByLabelText("De quem é")).toHaveValue("p1");
+    await screen.findByLabelText("De quem é");
+    expect(screen.getByLabelText("De quem é")).toHaveValue("");
     expect(screen.getByText("Assumido pelo app, confira.")).toBeInTheDocument();
   });
 
@@ -111,7 +137,7 @@ describe("Entry", () => {
       "comprei uma coisa ontem",
     );
     expect(screen.getByLabelText("Valor (R$)")).toHaveValue("");
-    expect(screen.getByLabelText("De quem é")).toHaveValue("p1");
+    await screen.findByLabelText("De quem é");
   });
 
   it("salva com id aleatório e o status escolhido", async () => {
@@ -123,10 +149,7 @@ describe("Entry", () => {
     await waitFor(() =>
       expect(screen.getByText(/Salvo como conferido/)).toBeInTheDocument(),
     );
-    const call = fn.mock.calls.find(
-      ([p, init]) => p === "/api/purchases" && init?.method === "POST",
-    );
-    expect(JSON.parse(call![1]!.body as string)).toEqual({
+    expect(postBody(fn)).toEqual({
       id: uuid,
       payment_method_id: "m1",
       description: "mercado",
@@ -136,6 +159,65 @@ describe("Entry", () => {
       status: "conferido",
       shares: [{ person_id: "p1", weight: 1 }],
     });
+  });
+});
+
+describe("Entry: pessoal ou grupo", () => {
+  async function openCard(groups: "ok" | "none" | "fail" = "ok") {
+    const fn = mockApi({ understood: true, drafts: [DRAFT] }, groups);
+    await typeAndParse("120 mercado nubank 3x");
+    await screen.findByLabelText("Descrição");
+    return fn;
+  }
+
+  it("sem grupos o seletor não aparece e salva só meu", async () => {
+    const fn = await openCard("none");
+    expect(screen.queryByLabelText("De quem é")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    const body = postBody(fn);
+    expect(body.group_id).toBeUndefined();
+    expect(body.shares).toEqual([{ person_id: "p1", weight: 1 }]);
+  });
+
+  it("grupo manda group_id e as partes mudadas", async () => {
+    const fn = await openCard();
+    fireEvent.change(await screen.findByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mais partes para Beto" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/em Casa/);
+    const body = postBody(fn);
+    expect(body.group_id).toBe("g1");
+    expect(body.shares).toEqual([
+      { person_id: "p1", weight: 1 },
+      { person_id: "p2", weight: 2 },
+    ]);
+  });
+
+  it("grupos que falham mostram o aviso e ainda dá para salvar", async () => {
+    const fn = await openCard("fail");
+    expect(
+      await screen.findByText(/Não deu para carregar seus grupos/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Tentar de novo" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("De quem é")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    expect(postBody(fn).group_id).toBeUndefined();
+  });
+
+  it("lembra o último grupo no próximo rascunho", async () => {
+    localStorage.setItem("nico:scope:p1", JSON.stringify({ groupId: "g1" }));
+    await openCard();
+    await waitFor(() =>
+      expect(screen.getByLabelText("De quem é")).toHaveValue("g1"),
+    );
   });
 });
 

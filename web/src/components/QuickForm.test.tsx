@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QuickForm } from "./QuickForm";
-import type { PaymentMethod } from "../api";
+import type { GroupDetail, PaymentMethod } from "../api";
 
-const PEOPLE = [
-  { id: "p1", name: "Ana" },
-  { id: "p2", name: "Beto" },
-];
+const GROUP: GroupDetail = {
+  id: "g1",
+  name: "Casa",
+  role: "dono",
+  members: [
+    { id: "p1", name: "Ana", role: "dono" },
+    { id: "p2", name: "Beto", role: "membro" },
+  ],
+  my_privacy: { show_expenses: "todos", show_income: false },
+};
 
 function method(id: string, name: string, kind: PaymentMethod["kind"]) {
   return {
@@ -53,7 +59,7 @@ function setup(props: Props = {}) {
     <QuickForm
       personId="p1"
       methods={METHODS}
-      people={PEOPLE}
+      groups={[GROUP]}
       onSave={onSave}
       {...props}
     />
@@ -111,10 +117,103 @@ describe("QuickForm", () => {
     expect(screen.queryByLabelText("Parcelas")).toBeNull();
   });
 
-  it("dono começa na pessoa logada", () => {
+  it("começa em só meu e sem grupos não mostra o seletor", () => {
     mockSettings(null);
-    setup({ personId: "p2" });
-    expect(owner$()).toHaveValue("p2");
+    const { unmount } = setup();
+    expect(owner$()).toHaveValue("");
+    unmount();
+    setup({ groups: [] });
+    expect(screen.queryByLabelText("De quem é")).toBeNull();
+  });
+
+  it("salva só meu sem grupo", async () => {
+    mockSettings(null);
+    const { onSave } = setup();
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    fill("5", "Café");
+    pendente();
+    await screen.findByRole("status");
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: { groupId: null, shares: [] } }),
+      "pendente",
+    );
+  });
+
+  it("grupo sem ninguém marcado não salva", () => {
+    mockSettings(null);
+    const { onSave } = setup();
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    fireEvent.change(owner$(), { target: { value: "g1" } });
+    fireEvent.click(screen.getByLabelText("Ana"));
+    fireEvent.click(screen.getByLabelText("Beto"));
+    fill("5", "Café");
+    pendente();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Marque quem participa.",
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("lembra o último grupo, com as partes iguais de novo", async () => {
+    mockSettings(null);
+    const first = setup();
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    fireEvent.change(owner$(), { target: { value: "g1" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mais partes para Beto" }),
+    );
+    fill("5", "Café");
+    pendente();
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toMatch(/Salvo como pendente: Café .* em Casa/);
+    expect(first.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: {
+          groupId: "g1",
+          shares: [
+            { person_id: "p1", weight: 1 },
+            { person_id: "p2", weight: 2 },
+          ],
+        },
+      }),
+      "pendente",
+    );
+    expect(owner$()).toHaveValue("g1");
+    expect(screen.getByText("Partes iguais")).toBeInTheDocument();
+    first.unmount();
+    mockSettings(null);
+    setup();
+    expect(owner$()).toHaveValue("g1");
+  });
+
+  it("grupos que chegam depois entram no último escolhido, sem trocar a escolha da pessoa", () => {
+    mockSettings(null);
+    localStorage.setItem("nico:scope:p1", JSON.stringify({ groupId: "g1" }));
+    const { rerender } = setup({ groups: [] });
+    expect(screen.queryByLabelText("De quem é")).toBeNull();
+    const again = (groups: GroupDetail[]) => (
+      <QuickForm
+        personId="p1"
+        methods={METHODS}
+        groups={groups}
+        onSave={vi.fn()}
+      />
+    );
+    rerender(again([GROUP]));
+    expect(owner$()).toHaveValue("g1");
+    fireEvent.change(owner$(), { target: { value: "" } });
+    rerender(again([{ ...GROUP }]));
+    expect(owner$()).toHaveValue("");
+  });
+
+  it("ignora ownerId de um valor antigo", () => {
+    mockSettings(null);
+    localStorage.setItem(
+      "nico:quick-form:p1",
+      JSON.stringify({ methodId: "m3", ownerId: "p2" }),
+    );
+    setup();
+    expect(owner$()).toHaveValue("");
   });
 
   it("sem principal nem lembrado, o meio é Escolha…", async () => {
@@ -143,12 +242,11 @@ describe("QuickForm", () => {
   it("sem principal, vale o último usado", async () => {
     localStorage.setItem(
       "nico:quick-form:p1",
-      JSON.stringify({ methodId: "m3", ownerId: "p2" }),
+      JSON.stringify({ methodId: "m3" }),
     );
     mockSettings(null);
     setup();
     await waitFor(() => expect(method$()).toHaveValue("m3"));
-    expect(owner$()).toHaveValue("p2");
   });
 
   it("ignora meio e dono lembrados que não existem mais", async () => {
@@ -160,24 +258,23 @@ describe("QuickForm", () => {
     setup();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(method$()).toHaveValue("");
-    expect(owner$()).toHaveValue("p1");
   });
 
   it("tolera JSON inválido no armazenamento", async () => {
     localStorage.setItem("nico:quick-form:p1", "{quebrado");
     mockSettings(null);
     setup();
-    expect(owner$()).toHaveValue("p1");
+    expect(owner$()).toHaveValue("");
   });
 
   it("não sobrescreve a escolha da pessoa quando os dados chegam", async () => {
     mockSettings("m2");
-    const { rerender } = setup({ methods: [], people: [] });
+    const { rerender } = setup({ methods: [], groups: [] });
     rerender(
       <QuickForm
         personId="p1"
         methods={METHODS}
-        people={PEOPLE}
+        groups={[GROUP]}
         onSave={vi.fn()}
       />,
     );
@@ -187,11 +284,10 @@ describe("QuickForm", () => {
     expect(method$()).toHaveValue("m3");
   });
 
-  it("segundo lançamento vem com meio e dono do anterior, inclusive remontando", async () => {
+  it("segundo lançamento vem com o meio do anterior, inclusive remontando", async () => {
     mockSettings(null);
     const first = setup();
     fireEvent.change(method$(), { target: { value: "m3" } });
-    fireEvent.change(owner$(), { target: { value: "p2" } });
     fill("12,50", "Pão");
     pendente();
     const status = await screen.findByRole("status");
@@ -201,13 +297,11 @@ describe("QuickForm", () => {
     expect(screen.getByLabelText("Valor (R$)")).toHaveValue("");
     expect(screen.getByLabelText("Descrição")).toHaveValue("");
     expect(method$()).toHaveValue("m3");
-    expect(owner$()).toHaveValue("p2");
     expect(screen.getByLabelText("Valor (R$)")).toHaveFocus();
     expect(first.onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         totalCents: 1250,
         methodId: "m3",
-        ownerId: "p2",
         installments: 1,
       }),
       "pendente",
@@ -216,7 +310,6 @@ describe("QuickForm", () => {
     mockSettings(null);
     setup();
     await waitFor(() => expect(method$()).toHaveValue("m3"));
-    expect(owner$()).toHaveValue("p2");
   });
 
   it("a chave é separada por pessoa", async () => {
@@ -227,7 +320,7 @@ describe("QuickForm", () => {
     pendente();
     await screen.findByRole("status");
     expect(localStorage.getItem("nico:quick-form:p1")).toBe(
-      JSON.stringify({ methodId: "m3", ownerId: "p1" }),
+      JSON.stringify({ methodId: "m3" }),
     );
     expect(localStorage.getItem("nico:quick-form:p2")).toBeNull();
   });
