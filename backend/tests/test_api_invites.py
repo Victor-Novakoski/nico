@@ -1,0 +1,335 @@
+"""Convite e cadastro pelo app (decisão 013). Dados inventados."""
+
+import hashlib
+import json
+import logging
+import threading
+from types import SimpleNamespace
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from nico.auth import hash_password
+from nico.routes import invites
+
+PASSWORD = "senha-inventada-9"
+
+
+@pytest.fixture(autouse=True)
+def _reset_invite_limiter():
+    invites.reset_limiter()
+    yield
+    invites.reset_limiter()
+
+
+def _make_user(db_url, name: str) -> str:
+    with psycopg.connect(db_url) as conn:
+        person_id = conn.execute(
+            "insert into person (name) values (%s) returning id", (name,)
+        ).fetchone()[0]
+        conn.execute(
+            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
+            (person_id, name.lower(), hash_password(PASSWORD)),
+        )
+    return str(person_id)
+
+
+def _login(app, name: str) -> TestClient:
+    c = TestClient(app, base_url="https://testserver")
+    r = c.post("/api/login", json={"username": name.lower(), "password": PASSWORD})
+    assert r.status_code == 200
+    return c
+
+
+@pytest.fixture
+def world(client, db_url):
+    from nico.app import app
+
+    ids = {n: _make_user(db_url, n) for n in ("Ana", "Bia", "Caio")}
+    c = {n: _login(app, n) for n in ids}
+    anon = TestClient(app, base_url="https://testserver")
+    group = c["Ana"].post("/api/groups", json={"name": "Casa"}).json()["id"]
+    return SimpleNamespace(db=db_url, ids=ids, c=c, anon=anon, group=group, app=app)
+
+
+def _invite(w, who="Ana") -> str:
+    r = w.c[who].post(f"/api/groups/{w.group}/invites")
+    assert r.status_code == 201, r.text
+    return r.json()["token"]
+
+
+def _signup_body(token, username="novato", name="Davi Novato", password="outra-senha-77"):
+    return {"token": token, "username": username, "name": name, "password": password}
+
+
+def _rows(w, sql, args=()):
+    with psycopg.connect(w.db) as conn:
+        return conn.execute(sql, args).fetchall()
+
+
+def _used(w) -> bool:
+    return _rows(w, "select used_at is not null from group_invite")[0][0]
+
+
+def test_create_returns_token_once_and_stores_only_hash(world):
+    r = world.c["Ana"].post(f"/api/groups/{world.group}/invites")
+    assert r.status_code == 201
+    token = r.json()["token"]
+    assert len(token) >= 40 and r.json()["expires_at"]
+    stored = _rows(world, "select token_hash from group_invite")[0][0]
+    assert stored == hashlib.sha256(token.encode()).hexdigest()
+    assert token not in stored
+    days = _rows(world, "select extract(day from expires_at - now()) from group_invite")[0][0]
+    assert days in (6, 7)
+
+
+def test_only_owner_invites(world):
+    with psycopg.connect(world.db) as conn:
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
+            (world.group, world.ids["Bia"]),
+        )
+    assert world.c["Bia"].post(f"/api/groups/{world.group}/invites").status_code == 403
+    assert world.c["Caio"].post(f"/api/groups/{world.group}/invites").status_code == 404
+
+
+def test_lookup_shows_only_group_and_inviter(world):
+    token = _invite(world)
+    r = world.anon.post("/api/invites/lookup", json={"token": token})
+    assert r.status_code == 200
+    assert r.json() == {"group_name": "Casa", "invited_by": "Ana"}
+
+
+def test_unknown_token_404_and_bad_body_422(world):
+    assert world.anon.post("/api/invites/lookup", json={"token": "nao-existe"}).status_code == 404
+    assert world.anon.post("/api/invites/accept", json={"token": "x" * 500}).status_code == 422
+    assert world.anon.post("/api/invites/accept", json=[1]).status_code == 422
+
+
+def test_accept_logged_in_joins_as_member(world):
+    token = _invite(world)
+    r = world.c["Bia"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 200
+    assert r.json() == {"group_id": world.group, "group_name": "Casa", "username": "bia"}
+    role = _rows(world, "select role from group_member where person_id = %s", (world.ids["Bia"],))
+    assert role == [("membro",)]
+    row = _rows(world, "select used_by_person_id::text from group_invite")[0][0]
+    assert row == world.ids["Bia"]
+
+
+def test_logged_in_ignores_signup_fields(world):
+    token = _invite(world)
+    body = _signup_body(token, username="outro")
+    r = world.c["Bia"].post("/api/invites/accept", json=body)
+    assert r.status_code == 200 and r.json()["username"] == "bia"
+    assert _rows(world, "select count(*) from app_user where username = 'outro'")[0][0] == 0
+
+
+def test_accept_creating_account_logs_in(world):
+    token = _invite(world)
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"group_id": world.group, "group_name": "Casa", "username": "novato"}
+    assert "token" not in r.json()
+    me = world.anon.get("/api/me")
+    assert me.status_code == 200 and me.json()["username"] == "novato"
+    groups = world.anon.get("/api/groups").json()
+    assert [g["name"] for g in groups] == ["Casa"]
+    assert _rows(world, "select count(*) from person where name = 'Davi Novato'")[0][0] == 1
+    assert _used(world)
+
+
+def test_used_token_is_410(world):
+    token = _invite(world)
+    assert world.c["Bia"].post("/api/invites/accept", json={"token": token}).status_code == 200
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
+    r = world.c["Caio"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 410
+
+
+def test_expired_token_is_410(world):
+    token = _invite(world)
+    with psycopg.connect(world.db) as conn:
+        conn.execute("update group_invite set expires_at = now() - interval '1 minute'")
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token))
+    assert r.status_code == 410
+    assert _rows(world, "select count(*) from app_user")[0][0] == 4
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"password": "curta"},
+        {"password": "x" * 129},
+        {"username": "ab"},
+        {"username": "com espaco"},
+        {"username": "tab\tulado"},
+        {"name": "   "},
+        {"password": 12345678},
+        {"username": None},
+    ],
+)
+def test_invalid_signup_is_422_and_keeps_invite(world, changes):
+    token = _invite(world)
+    body = {**_signup_body(token), **changes}
+    r = world.anon.post("/api/invites/accept", json=body)
+    assert r.status_code == 422
+    assert not _used(world)
+    assert _rows(world, "select count(*) from app_user")[0][0] == 4
+
+
+def test_missing_signup_fields_is_422(world):
+    token = _invite(world)
+    assert world.anon.post("/api/invites/accept", json={"token": token}).status_code == 422
+
+
+def test_422_does_not_echo_password_or_token(world):
+    token = _invite(world)
+    secret = "segredo-que-nao-deve-voltar"
+    for body in (
+        {**_signup_body(token), "password": secret[:3]},
+        {**_signup_body(token), "username": "a", "password": secret},
+        {"token": token, "password": secret, "username": 5},
+        {"token": 123, "password": secret},
+    ):
+        r = world.anon.post("/api/invites/accept", json=body)
+        assert r.status_code == 422
+        assert secret not in r.text and token not in r.text and secret[:3] not in r.text
+
+
+def test_repeated_username_is_409_and_keeps_invite(world):
+    token = _invite(world)
+    for username in ("bia", "BIA"):
+        r = world.anon.post("/api/invites/accept", json=_signup_body(token, username=username))
+        assert r.status_code == 409
+    assert not _used(world)
+    assert _rows(world, "select count(*) from person")[0][0] == 4
+    ok = world.anon.post("/api/invites/accept", json=_signup_body(token))
+    assert ok.status_code == 200
+
+
+def test_already_member_does_not_spend_invite(world):
+    token = _invite(world)
+    r = world.c["Ana"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 200
+    assert not _used(world)
+
+
+def test_invalid_cookie_falls_back_to_signup(world):
+    token = _invite(world)
+    world.anon.cookies.set("nico_session", "lixo.lixo", domain="testserver.local")
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token))
+    assert r.status_code == 200 and r.json()["username"] == "novato"
+
+
+def test_rate_limit_on_failures(world):
+    for _ in range(invites.MAX_FAILURES):
+        assert world.anon.post("/api/invites/lookup", json={"token": "nada"}).status_code == 404
+    assert world.anon.post("/api/invites/lookup", json={"token": "nada"}).status_code == 429
+    token = _invite(world)
+    assert world.anon.post("/api/invites/accept", json=_signup_body(token)).status_code == 429
+
+
+def test_rate_limit_on_signups(world):
+    for i in range(invites.MAX_SIGNUPS):
+        token = _invite(world)
+        r = world.anon.post("/api/invites/accept", json=_signup_body(token, username=f"user{i}x"))
+        assert r.status_code == 200, r.text
+        world.anon.cookies.clear()
+    token = _invite(world)
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token, username="outrox"))
+    assert r.status_code == 429
+    unused = "select count(*) from group_invite where used_at is null"
+    assert _rows(world, unused)[0][0] == 1
+
+
+def test_limiter_does_not_grow_without_bound(monkeypatch):
+    monkeypatch.setattr(invites, "MAX_TRACKED_IPS", 5)
+    for i in range(50):
+        invites._record(invites._failures, f"10.0.0.{i}")
+    assert len(invites._failures) <= 5
+
+
+def test_token_never_in_logs_response_or_database(world, caplog):
+    caplog.set_level(logging.DEBUG)
+    token = _invite(world)
+    r1 = world.anon.post("/api/invites/lookup", json={"token": token})
+    r2 = world.anon.post("/api/invites/accept", json=_signup_body(token))
+    r3 = world.anon.post("/api/invites/accept", json=_signup_body(token))
+    for r in (r1, r2, r3):
+        assert token not in r.text
+    assert token not in caplog.text
+    with psycopg.connect(world.db) as conn:
+        for table in ("group_invite", "app_user", "person", "group_member"):
+            dump = conn.execute(f"select t::text from {table} t").fetchall()  # noqa: S608
+            assert token not in str(dump)
+
+
+def test_concurrent_accepts_only_one_wins(world):
+    token = _invite(world)
+    results: list[int] = []
+
+    def go(username):
+        c = TestClient(world.app, base_url="https://testserver")
+        results.append(
+            c.post("/api/invites/accept", json=_signup_body(token, username=username)).status_code
+        )
+
+    threads = [threading.Thread(target=go, args=(f"corrida{i}",)) for i in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == [200, 410]
+    assert _rows(world, "select count(*) from group_member where role = 'membro'")[0][0] == 1
+    assert _rows(world, "select count(*) from app_user where username like 'corrida%%'")[0][0] == 1
+
+
+def test_concurrent_usernames_differing_only_in_case_only_one_wins(world):
+    tokens = [_invite(world), _invite(world)]
+    results: list[int] = []
+
+    def go(token, username):
+        c = TestClient(world.app, base_url="https://testserver")
+        body = _signup_body(token, username=username)
+        results.append(c.post("/api/invites/accept", json=body).status_code)
+
+    pairs = zip(tokens, ("Davi", "davi"), strict=True)
+    threads = [threading.Thread(target=go, args=pair) for pair in pairs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == [200, 409]
+
+
+@pytest.mark.parametrize("field", ["token", "username", "name", "password"])
+def test_lone_surrogate_is_422_not_500(world, field):
+    body = _signup_body(_invite(world)) | {field: "inventado\ud800"}
+    raw = json.dumps(body)  # vira \ud800 no JSON, como um cliente malicioso mandaria
+    r = world.anon.post(
+        "/api/invites/accept", content=raw, headers={"Content-Type": "application/json"}
+    )
+    assert r.status_code == 422
+    assert not _used(world)
+
+
+def test_broken_json_does_not_echo_password_or_token(world):
+    token = _invite(world)
+    raw = json.dumps(_signup_body(token))[:-1]
+    for content_type in ("application/json", "text/plain"):
+        r = world.anon.post(
+            "/api/invites/accept", content=raw, headers={"Content-Type": content_type}
+        )
+        assert r.status_code == 422
+        assert token not in r.text and "outra-senha-77" not in r.text
+
+
+def test_invite_dies_when_owner_leaves(world):
+    token = _invite(world)
+    assert world.c["Ana"].delete(f"/api/groups/{world.group}/members/me").status_code == 204
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
+    r = world.c["Bia"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 410
