@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { listPurchases, logout, me, onUnauthorized } from "./api";
+import {
+  UnauthorizedError,
+  listPurchases,
+  logout,
+  me,
+  onUnauthorized,
+} from "./api";
+import { AcceptInvite } from "./pages/AcceptInvite";
 import { CashMonth } from "./pages/CashMonth";
 import { Entry } from "./pages/Entry";
 import { Invoice } from "./pages/Invoice";
@@ -19,6 +26,26 @@ type Tab = "entry" | "pending" | "month" | "more";
 type MonthView = "invoice" | "cash";
 type MoreView = "menu" | "groups" | "payment-methods" | "settings";
 
+const INVITE_PREFIX = "#convite=";
+
+// Só lê o endereço (idempotente, seguro no StrictMode). Hash sem convite: null.
+function inviteFromHash(): string | null {
+  const hash = window.location.hash;
+  if (!hash.startsWith(INVITE_PREFIX)) return null;
+  // O token só tem letras, números, "-" e "_": não precisa decodificar.
+  const token = hash.slice(INVITE_PREFIX.length).trim();
+  return token || null;
+}
+
+function clearInviteFromUrl(): void {
+  if (!window.location.hash.startsWith(INVITE_PREFIX)) return;
+  window.history.replaceState(
+    window.history.state,
+    "",
+    window.location.pathname + window.location.search,
+  );
+}
+
 const TABS: { id: Tab; label: string }[] = [
   { id: "entry", label: "Lançar" },
   { id: "pending", label: "Conferir" },
@@ -32,6 +59,9 @@ export function App() {
   const [monthView, setMonthView] = useState<MonthView>("invoice");
   const [moreView, setMoreView] = useState<MoreView>("menu");
   const [pendingCount, setPendingCount] = useState(0);
+  // O token do convite fica só em memória.
+  const [invite, setInvite] = useState<string | null>(inviteFromHash);
+  const [joinedGroupId, setJoinedGroupId] = useState<string | null>(null);
   const loggedIn = state.status === "in";
 
   useEffect(() => {
@@ -46,6 +76,18 @@ export function App() {
       active = false;
     };
   }, [loggedIn]);
+
+  useEffect(() => {
+    clearInviteFromUrl();
+    function onHashChange() {
+      const token = inviteFromHash();
+      if (!token) return;
+      setInvite(token);
+      clearInviteFromUrl();
+    }
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
 
   useEffect(() => {
     onUnauthorized(() => setState({ status: "out" }));
@@ -79,26 +121,70 @@ export function App() {
     setMoreView("menu");
   }
 
+  // No convite a saída precisa ter acontecido mesmo: com o cookie antigo ainda
+  // válido, o cadastro seguinte entraria no grupo com a conta errada.
+  async function handleInviteLogout() {
+    try {
+      await logout();
+    } catch (err) {
+      if (!(err instanceof UnauthorizedError)) throw err;
+    }
+    setState({ status: "out" });
+    setTab("entry");
+    setMoreView("menu");
+  }
+
+  function handleLoggedIn(username: string) {
+    setState({ status: "in", username, personId: null });
+    // O login não devolve a pessoa; busca para o dono padrão dos meios.
+    me()
+      .then((user) =>
+        setState({
+          status: "in",
+          username: user.username,
+          personId: user.person_id,
+        }),
+      )
+      .catch(() => {});
+  }
+
+  async function handleInviteAccepted(groupId: string) {
+    setInvite(null);
+    setTab("more");
+    setMoreView("groups");
+    setJoinedGroupId(groupId);
+    // Sem sessão antes (cadastro): espera o me() em vez de piscar o login.
+    setState((s) => (s.status === "out" ? { status: "loading" } : s));
+    try {
+      const user = await me();
+      setState({
+        status: "in",
+        username: user.username,
+        personId: user.person_id,
+      });
+    } catch {
+      // Entrou no grupo mas a sessão não veio: o login aparece e resolve.
+      setState((s) => (s.status === "loading" ? { status: "out" } : s));
+    }
+  }
+
   if (state.status === "loading")
     return <p className="p-4 text-center text-muted-foreground">Carregando…</p>;
-  if (state.status === "out") {
+  if (invite) {
     return (
-      <Login
-        onLoggedIn={(username) => {
-          setState({ status: "in", username, personId: null });
-          // O login não devolve a pessoa; busca para o dono padrão dos meios.
-          me()
-            .then((user) =>
-              setState({
-                status: "in",
-                username: user.username,
-                personId: user.person_id,
-              }),
-            )
-            .catch(() => {});
-        }}
+      <AcceptInvite
+        key={invite}
+        token={invite}
+        username={state.status === "in" ? state.username : null}
+        onLoggedIn={handleLoggedIn}
+        onLogout={handleInviteLogout}
+        onAccepted={(result) => void handleInviteAccepted(result.group_id)}
+        onDismiss={() => setInvite(null)}
       />
     );
+  }
+  if (state.status === "out") {
+    return <Login onLoggedIn={handleLoggedIn} />;
   }
   return (
     <>
@@ -135,7 +221,7 @@ export function App() {
         </>
       )}
       {tab === "more" && moreView === "groups" && (
-        <Groups personId={state.personId} />
+        <Groups personId={state.personId} initialGroupId={joinedGroupId} />
       )}
       {tab === "more" && moreView === "payment-methods" && (
         <PaymentMethods personId={state.personId} />
@@ -149,7 +235,10 @@ export function App() {
               type="button"
               variant="outline"
               className="h-12 justify-start"
-              onClick={() => setMoreView("groups")}
+              onClick={() => {
+                setJoinedGroupId(null);
+                setMoreView("groups");
+              }}
             >
               Grupos
             </Button>
@@ -199,6 +288,7 @@ export function App() {
                 }`}
                 onClick={() => {
                   setTab(id);
+                  setJoinedGroupId(null);
                   if (id === "more") setMoreView("menu");
                 }}
               >

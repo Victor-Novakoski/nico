@@ -400,3 +400,34 @@ export function updateSettings(data: SettingsPatch): Promise<Settings> {
     body: JSON.stringify(data),
   });
 }
+
+export type InviteInfo = { group_name: string; invited_by: string };
+
+export type InviteSignup = { username: string; name: string; password: string };
+
+export type InviteAccepted = {
+  group_id: string;
+  group_name: string;
+  username: string;
+};
+
+// O token vai só no corpo, nunca no endereço.
+export function lookupInvite(token: string): Promise<InviteInfo> {
+  return apiFetch<InviteInfo>(
+    "/api/invites/lookup",
+    { method: "POST", body: JSON.stringify({ token }) },
+    { handleUnauthorized: false },
+  );
+}
+
+// Sem login, `signup` cria a conta e já abre a sessão.
+export function acceptInvite(
+  token: string,
+  signup?: InviteSignup,
+): Promise<InviteAccepted> {
+  return apiFetch<InviteAccepted>(
+    "/api/invites/accept",
+    { method: "POST", body: JSON.stringify({ token, ...signup }) },
+    { handleUnauthorized: false },
+  );
+}
