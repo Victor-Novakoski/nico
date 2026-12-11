@@ -174,4 +174,14 @@ describe("App", () => {
       await screen.findByRole("heading", { name: "Meios de pagamento" }),
     ).toBeInTheDocument();
   });
+
+  it("abre a tela de grupos por Mais", async () => {
+    stubSession();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mais" }));
+    fireEvent.click(screen.getByRole("button", { name: "Grupos" }));
+    expect(
+      await screen.findByRole("heading", { name: "Grupos" }),
+    ).toBeInTheDocument();
+  });
 });
