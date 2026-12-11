@@ -35,7 +35,9 @@ cd backend && DATABASE_URL=postgresql://nico@localhost:5433/nico .venv/bin/pytho
 
 ## Usuários
 
-Não há tela de cadastro. Crie à mão (pede a senha duas vezes, mínimo 8 caracteres; nunca por argumento). A pessoa é criada se ainda não existir. A senha é guardada com scrypt (`nico.auth`, parâmetros dentro do hash).
+Cadastro pelo app é só por convite (decisão 013, `routes/invites.py`): o dono cria o convite (`POST /api/groups/{id}/invites`; devolve o token uma vez, no banco fica o hash SHA-256, validade 7 dias) e quem recebe usa `POST /api/invites/lookup` e `/accept` (abertas; token no corpo, nunca no endereço; sem login cria usuário e pessoa novos e já grava o cookie). A validação é feita dentro da rota para o 422 não devolver senha nem token. Limite por IP (10 falhas e 5 cadastros em 15 min, em memória) usa o IP direto da conexão: atrás de proxy precisa ajustar (issue #42).
+
+Para criar o primeiro usuário à mão (pede a senha duas vezes, mínimo 8 caracteres; nunca por argumento). A pessoa é criada se ainda não existir. A senha é guardada com scrypt (`nico.auth`, parâmetros dentro do hash).
 
 ```
 cd backend && DATABASE_URL=postgresql://nico@localhost:5433/nico .venv/bin/python -m nico.create_user <username> <nome da pessoa>

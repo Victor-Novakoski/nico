@@ -57,7 +57,7 @@ def test_token_needs_secret(monkeypatch):
 def test_every_api_route_except_open_ones_requires_login(monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.setenv("NICO_SECRET_KEY", SESSION_TEST_SECRET)
-    open_paths = {"/api/health", "/api/login"}
+    open_paths = {"/api/health", "/api/login", "/api/invites/lookup", "/api/invites/accept"}
     seen = 0
     with TestClient(app, base_url="https://testserver") as client:
         # O OpenAPI lista as rotas de routers incluídos (app.routes os esconde).
