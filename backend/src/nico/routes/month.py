@@ -46,11 +46,15 @@ def cash_month(
 ) -> CashOut:
     start = date(year, month, 1)
     end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    # O total do mês é meu: gasto pessoal de outra pessoa, visível só por show_expenses='todos',
+    # é leitura e não entra na soma.
     rows = conn.execute(
         "select p.id, p.description, p.purchase_date, p.total_cents, p.status, p.payment_method_id"
         " from purchase p join payment_method m on m.id = p.payment_method_id"
         " where m.kind <> 'credito' and p.purchase_date >= %(start)s"
         f" and p.purchase_date < %(end)s and {scope.READABLE_PURCHASE}"
+        " and (p.group_id is not null or p.created_by_person_id = %(me)s"
+        " or m.owner_person_id = %(me)s)"
         " order by p.purchase_date, p.description, p.id",
         {"start": start, "end": end, "me": user.person_id},
     ).fetchall()

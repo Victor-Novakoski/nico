@@ -173,9 +173,17 @@ def _message(error: ValueError) -> str:
 
 @router.get("")
 def list_purchases(conn: Conn, user: User, status: Status | None = None) -> list[dict]:
+    # "Conferir" (pendente) só traz o que a pessoa pode conferir: pessoal de outra pessoa, visível
+    # só por show_expenses='todos', é somente leitura.
+    only_checkable = (
+        " and (p.group_id is not null or p.created_by_person_id = %(me)s)"
+        if status == "pendente"
+        else ""
+    )
     rows = conn.execute(
         "select p.id from purchase p where (%(status)s::text is null or p.status = %(status)s)"
-        f" and {scope.READABLE_PURCHASE} order by p.purchase_date desc, p.created_at desc, p.id",
+        f" and {scope.READABLE_PURCHASE}{only_checkable}"
+        " order by p.purchase_date desc, p.created_at desc, p.id",
         {"status": status, "me": user.person_id},
     ).fetchall()
     return [_get(conn, r[0]) for r in rows]
