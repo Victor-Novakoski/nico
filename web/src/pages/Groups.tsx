@@ -12,6 +12,7 @@ import {
   type GroupDetail,
   type GroupSummary,
 } from "../api";
+import { GroupBalance } from "./GroupBalance";
 import { GroupPrivacy } from "./GroupPrivacy";
 
 type Props = { personId: string | null; initialGroupId?: string | null };
@@ -174,6 +175,7 @@ function GroupView({
   const [leaveError, setLeaveError] = useState<string | null>(null);
 
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [balanceOpen, setBalanceOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -293,6 +295,18 @@ function GroupView({
     );
   }
 
+  if (balanceOpen && group) {
+    return (
+      <GroupBalance
+        groupId={groupId}
+        groupName={group.name}
+        members={group.members}
+        personId={personId}
+        onBack={() => setBalanceOpen(false)}
+      />
+    );
+  }
+
   return (
     <main className="mx-auto max-w-[480px] p-4 pb-24">
       <Button
@@ -338,6 +352,14 @@ function GroupView({
             })}
           </ul>
 
+          <Button
+            type="button"
+            variant="outline"
+            className="mb-2 h-11 w-full"
+            onClick={() => setBalanceOpen(true)}
+          >
+            Saldo e gastos
+          </Button>
           <Button
             type="button"
             variant="outline"

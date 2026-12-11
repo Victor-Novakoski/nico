@@ -431,3 +431,88 @@ export function acceptInvite(
     { handleUnauthorized: false },
   );
 }
+
+export type BalanceMember = {
+  person_id: string;
+  name: string;
+  balance_cents: number;
+};
+
+export type BalanceTransfer = {
+  from_person_id: string;
+  from_name: string;
+  to_person_id: string;
+  to_name: string;
+  amount_cents: number;
+};
+
+export type Settlement = {
+  id: string;
+  from_person_id: string;
+  from_name: string;
+  to_person_id: string;
+  to_name: string;
+  amount_cents: number;
+  paid_on: string;
+  can_delete: boolean;
+};
+
+export type GroupBalance = {
+  members: BalanceMember[];
+  transfers: BalanceTransfer[];
+  settlements: Settlement[];
+};
+
+export function getGroupBalance(groupId: string): Promise<GroupBalance> {
+  return apiFetch<GroupBalance>(
+    `/api/groups/${encodeURIComponent(groupId)}/balance`,
+  );
+}
+
+export type NewSettlement = {
+  to_person_id: string;
+  amount_cents: number;
+  paid_on?: string;
+  from_person_id?: string;
+};
+
+export function createSettlement(
+  groupId: string,
+  data: NewSettlement,
+): Promise<{ id: string }> {
+  return apiFetch(`/api/groups/${encodeURIComponent(groupId)}/settlements`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export function deleteSettlement(
+  groupId: string,
+  settlementId: string,
+): Promise<void> {
+  return apiFetch<void>(
+    `/api/groups/${encodeURIComponent(groupId)}/settlements/${encodeURIComponent(settlementId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export type GroupPurchase = {
+  id: string;
+  description: string;
+  purchase_date: string;
+  total_cents: number;
+  installments: number;
+  status: PurchaseStatus;
+  paid_by: { person_id: string; name: string };
+  shares: { person_id: string; name: string; weight: number }[];
+};
+
+export function getGroupPurchases(
+  groupId: string,
+  year: number,
+  month: number,
+): Promise<GroupPurchase[]> {
+  return apiFetch<GroupPurchase[]>(
+    `/api/groups/${encodeURIComponent(groupId)}/purchases/${year}/${month}`,
+  );
+}
