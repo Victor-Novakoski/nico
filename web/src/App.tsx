@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { logout, me, onUnauthorized } from "./api";
+import { listPurchases, logout, me, onUnauthorized } from "./api";
 import { CashMonth } from "./pages/CashMonth";
 import { Entry } from "./pages/Entry";
 import { Invoice } from "./pages/Invoice";
@@ -30,6 +30,21 @@ export function App() {
   const [tab, setTab] = useState<Tab>("entry");
   const [monthView, setMonthView] = useState<MonthView>("invoice");
   const [moreView, setMoreView] = useState<MoreView>("menu");
+  const [pendingCount, setPendingCount] = useState(0);
+  const loggedIn = state.status === "in";
+
+  useEffect(() => {
+    if (!loggedIn) return;
+    let active = true;
+    listPurchases("pendente")
+      .then((list) => {
+        if (active) setPendingCount(list.length);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [loggedIn]);
 
   useEffect(() => {
     onUnauthorized(() => setState({ status: "out" }));
@@ -86,8 +101,13 @@ export function App() {
   }
   return (
     <>
-      {tab === "entry" && <Entry personId={state.personId} />}
-      {tab === "pending" && <Pending />}
+      {tab === "entry" && (
+        <Entry
+          personId={state.personId}
+          onPendingSaved={() => setPendingCount((n) => n + 1)}
+        />
+      )}
+      {tab === "pending" && <Pending onCountChange={setPendingCount} />}
       {tab === "month" && (
         <>
           <div className="mx-auto flex max-w-[480px] gap-2 px-4 pt-4">
@@ -160,7 +180,7 @@ export function App() {
                 key={id}
                 type="button"
                 aria-current={active ? "page" : undefined}
-                className={`flex min-h-12 flex-1 flex-col items-center justify-center gap-1 text-sm ${
+                className={`relative flex min-h-12 flex-1 flex-col items-center justify-center gap-1 text-sm ${
                   active
                     ? "font-semibold text-foreground"
                     : "text-muted-foreground"
@@ -175,6 +195,14 @@ export function App() {
                   className={`size-[5px] rounded-full ${active ? "bg-valor" : "bg-transparent"}`}
                 />
                 {label}
+                {id === "pending" && pendingCount > 0 && (
+                  <span
+                    aria-label={`${pendingCount} pra conferir`}
+                    className="absolute top-0.5 left-1/2 ml-2 min-w-4 rounded-full bg-valor px-1 text-center text-[11px] leading-4 font-semibold text-background"
+                  >
+                    {pendingCount}
+                  </span>
+                )}
               </button>
             );
           })}
