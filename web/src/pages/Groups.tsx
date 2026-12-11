@@ -14,7 +14,7 @@ import {
 } from "../api";
 import { GroupPrivacy } from "./GroupPrivacy";
 
-type Props = { personId: string | null };
+type Props = { personId: string | null; initialGroupId?: string | null };
 
 type Invite = { link: string; expiresAt: string };
 
@@ -32,8 +32,8 @@ function formatDay(iso: string): string {
   return `${dd}/${mm}`;
 }
 
-export function Groups({ personId }: Props) {
-  const [groupId, setGroupId] = useState<string | null>(null);
+export function Groups({ personId, initialGroupId = null }: Props) {
+  const [groupId, setGroupId] = useState<string | null>(initialGroupId);
 
   if (groupId) {
     return (
