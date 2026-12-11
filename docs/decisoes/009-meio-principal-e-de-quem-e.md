@@ -15,6 +15,7 @@ Muita frase não diz o meio de pagamento ("30 uber"), e deixar o campo em branco
 - Principal fixo, nunca "o último usado": o último usado muda sozinho e engana.
 - No formulário rápido, sem principal, vale o último usado, sempre visível na tela (ajuste de 11/12/2026, #23).
 - **"De quem é" padrão = quem está lançando**, não o dono do cartão. Só muda quando a frase diz ("esse é de fulano", "metade é minha").
+- Na tela de lançar, "De quem é" agora é "Só meu" ou um grupo, com a divisão entre os membros (decisão 013; ajuste de 11/12/2026, #165 e #210). Começa no último escopo usado, sempre visível.
 
 ## Consequência
 
