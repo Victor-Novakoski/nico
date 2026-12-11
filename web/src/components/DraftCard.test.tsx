@@ -1,11 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { DraftCard, type DraftValues } from "./DraftCard";
+import type { GroupDetail } from "../api";
 
-const PEOPLE = [
-  { id: "p1", name: "Ana" },
-  { id: "p2", name: "Beto" },
-];
+const GROUP: GroupDetail = {
+  id: "g1",
+  name: "Casa",
+  role: "dono",
+  members: [
+    { id: "p1", name: "Ana", role: "dono" },
+    { id: "p2", name: "Beto", role: "membro" },
+  ],
+  my_privacy: { show_expenses: "todos", show_income: false },
+};
 
 const METHODS = [
   {
@@ -34,22 +41,28 @@ const INITIAL: DraftValues = {
   methodId: "m2",
   date: "2026-11-26",
   installments: "1",
-  ownerId: "p1",
 };
 
-function renderCard(sources: Record<string, "frase" | "padrao">) {
+function renderCard(
+  sources: Record<string, "frase" | "padrao">,
+  groups: GroupDetail[] = [GROUP],
+  onSave = vi.fn(() => Promise.resolve()),
+) {
   return render(
     <DraftCard
       initial={INITIAL}
       sources={sources}
       methods={METHODS}
-      people={PEOPLE}
-      onSave={vi.fn(() => Promise.resolve())}
+      personId="p1"
+      groups={groups}
+      onSave={onSave}
     />,
   );
 }
 
 describe("DraftCard", () => {
+  beforeEach(() => localStorage.clear());
+
   it("meio vindo do padrão mostra o aviso e foca a escolha ao tocar", () => {
     renderCard({ method_id: "padrao" });
     const aviso = screen.getByRole("button", {
@@ -74,6 +87,85 @@ describe("DraftCard", () => {
   it("pessoa vinda do padrão mantém o aviso genérico", () => {
     renderCard({ person_id: "padrao" });
     expect(screen.getByText("Assumido pelo app, confira.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    expect(
+      screen.queryByText("Assumido pelo app, confira."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("sem grupos não há seletor nem aviso de pessoa", () => {
+    renderCard({ person_id: "padrao" }, []);
+    expect(screen.queryByLabelText("De quem é")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Assumido pelo app, confira."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("salva em grupo com as partes mudadas e avisa o grupo", async () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    renderCard({}, [GROUP], onSave);
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Mais partes para Beto" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido: mercado .* em Casa/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scope: {
+          groupId: "g1",
+          shares: [
+            { person_id: "p1", weight: 1 },
+            { person_id: "p2", weight: 2 },
+          ],
+        },
+      }),
+      "conferido",
+    );
+    expect(localStorage.getItem("nico:scope:p1")).toBe(
+      JSON.stringify({ groupId: "g1" }),
+    );
+  });
+
+  it("salvar um cartão em um grupo não muda o padrão dos outros abertos", async () => {
+    const groups = [GROUP];
+    const card = (key: string) => (
+      <DraftCard
+        key={key}
+        initial={INITIAL}
+        methods={METHODS}
+        personId="p1"
+        groups={groups}
+        onSave={vi.fn(() => Promise.resolve())}
+      />
+    );
+    const { rerender } = render(<>{[card("a"), card("b")]}</>);
+    fireEvent.change(screen.getAllByLabelText("De quem é")[0], {
+      target: { value: "g1" },
+    });
+    fireEvent.click(screen.getAllByRole("button", { name: "Conferido" })[0]);
+    await screen.findByText(/Salvo como conferido/);
+    rerender(<>{[card("a"), card("b")]}</>);
+    expect(screen.getByLabelText("De quem é")).toHaveValue("");
+  });
+
+  it("grupo sem ninguém marcado não salva", () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    renderCard({}, [GROUP], onSave);
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    fireEvent.click(screen.getByLabelText("Ana"));
+    fireEvent.click(screen.getByLabelText("Beto"));
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Marque quem participa.",
+    );
+    expect(onSave).not.toHaveBeenCalled();
     expect(
       screen.queryByText("seu principal, você não disse"),
     ).not.toBeInTheDocument();

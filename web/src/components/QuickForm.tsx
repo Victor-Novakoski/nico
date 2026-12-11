@@ -1,42 +1,48 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   ApiError,
   getSettings,
+  type GroupDetail,
   type PaymentMethod,
-  type Person,
   type PurchaseStatus,
 } from "../api";
 import { formatCents } from "../lib/money";
 import { parseAmountCents, type SaveInput } from "./DraftCard";
+import {
+  PERSONAL,
+  ScopePicker,
+  equalShares,
+  readLastScope,
+  rememberScope,
+  type Scope,
+} from "./ScopePicker";
 
 type Props = {
   personId: string | null;
   methods: PaymentMethod[];
-  people: Person[];
+  groups: GroupDetail[];
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
 };
 
-type Remembered = { methodId: string; ownerId: string };
+type Remembered = { methodId: string };
 
 function storageKey(personId: string | null): string {
   return `nico:quick-form:${personId ?? "anon"}`;
 }
 
 function readRemembered(personId: string | null): Remembered {
-  const empty = { methodId: "", ownerId: "" };
+  const empty = { methodId: "" };
   try {
     const raw = window.localStorage.getItem(storageKey(personId));
     if (!raw) return empty;
     const data: unknown = JSON.parse(raw);
     if (typeof data !== "object" || data === null) return empty;
-    const { methodId, ownerId } = data as Record<string, unknown>;
-    return {
-      methodId: typeof methodId === "string" ? methodId : "",
-      ownerId: typeof ownerId === "string" ? ownerId : "",
-    };
+    // Um valor antigo pode ter ownerId; é ignorado.
+    const { methodId } = data as Record<string, unknown>;
+    return { methodId: typeof methodId === "string" ? methodId : "" };
   } catch {
     return empty;
   }
@@ -57,7 +63,7 @@ function today(): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-export function QuickForm({ personId, methods, people, onSave }: Props) {
+export function QuickForm({ personId, methods, groups, onSave }: Props) {
   const [remembered] = useState(() => readRemembered(personId));
   // undefined = ainda carregando; null = sem principal (ou falhou).
   const [principal, setPrincipal] = useState<string | null | undefined>(
@@ -65,7 +71,7 @@ export function QuickForm({ personId, methods, people, onSave }: Props) {
   );
   // Escolha da pessoa; enquanto for null vale o padrão calculado.
   const [pickedMethod, setPickedMethod] = useState<string | null>(null);
-  const [pickedOwner, setPickedOwner] = useState<string | null>(null);
+  const [pickedScope, setPickedScope] = useState<Scope | null>(null);
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [installments, setInstallments] = useState("1");
@@ -104,11 +110,13 @@ export function QuickForm({ personId, methods, people, onSave }: Props) {
   }
   const methodId = pickedMethod ?? defaultMethod;
 
-  const ownerId =
-    pickedOwner ??
-    (people.some((p) => p.id === remembered.ownerId)
-      ? remembered.ownerId
-      : (personId ?? ""));
+  // Lido uma vez por lista de grupos: salvar outro cartão não muda este.
+  const lastScope = useMemo(
+    () => readLastScope(personId, groups),
+    [personId, groups],
+  );
+  const scope = pickedScope ?? lastScope;
+  const group = groups.find((g) => g.id === scope.groupId);
 
   const method = methods.find((m) => m.id === methodId);
   const isCredit = method?.kind === "credito";
@@ -133,6 +141,10 @@ export function QuickForm({ personId, methods, people, onSave }: Props) {
       setError("Parcelas deve ser 1 ou mais.");
       return;
     }
+    if (scope.groupId && scope.shares.length === 0) {
+      setError(null); // O seletor já mostra "Marque quem participa."
+      return;
+    }
     setError(null);
     setMessage(null);
     busy.current = true;
@@ -146,14 +158,20 @@ export function QuickForm({ personId, methods, people, onSave }: Props) {
           methodId,
           date,
           installments: isCredit ? parcels : 1,
-          ownerId,
+          scope,
         },
         status,
       );
-      writeRemembered(personId, { methodId, ownerId });
+      writeRemembered(personId, { methodId });
+      rememberScope(personId, scope);
       setPickedMethod(methodId);
-      setPickedOwner(ownerId);
-      setMessage(`Salvo como ${status}: ${desc} (${formatCents(totalCents)})`);
+      // A escolha continua; as partes voltam a iguais.
+      setPickedScope(
+        group ? { groupId: group.id, shares: equalShares(group) } : PERSONAL,
+      );
+      setMessage(
+        `Salvo como ${status}: ${desc} (${formatCents(totalCents)})${group ? ` em ${group.name}` : ""}`,
+      );
       setAmount("");
       setDescription("");
       setInstallments("1");
@@ -218,19 +236,7 @@ export function QuickForm({ personId, methods, people, onSave }: Props) {
           />
         </label>
       )}
-      <label className="flex flex-col gap-2 font-semibold">
-        De quem é
-        <Select
-          value={ownerId}
-          onChange={(e) => setPickedOwner(e.target.value)}
-        >
-          {people.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </Select>
-      </label>
+      <ScopePicker groups={groups} value={scope} onChange={setPickedScope} />
       <label className="flex flex-col gap-2 font-semibold">
         Data
         <Input

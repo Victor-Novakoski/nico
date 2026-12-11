@@ -5,10 +5,11 @@ import {
   ApiError,
   createPurchase,
   listPaymentMethods,
-  listPeople,
+  getGroup,
+  listGroups,
   parseDrafts,
+  type GroupDetail,
   type PaymentMethod,
-  type Person,
 } from "../api";
 import {
   DraftCard,
@@ -33,7 +34,9 @@ function today(): string {
 
 export function Entry({ personId, onPendingSaved }: Props) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
+  const [groups, setGroups] = useState<GroupDetail[]>([]);
+  const [groupsFailed, setGroupsFailed] = useState(false);
+  const [groupsTry, setGroupsTry] = useState(0);
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,11 +51,9 @@ export function Entry({ personId, onPendingSaved }: Props) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listPaymentMethods(), listPeople()])
-      .then(([ms, ps]) => {
-        if (!active) return;
-        setMethods(Array.isArray(ms) ? ms : []);
-        setPeople(Array.isArray(ps) ? ps : []);
+    listPaymentMethods()
+      .then((ms) => {
+        if (active) setMethods(Array.isArray(ms) ? ms : []);
       })
       .catch(() => {});
     return () => {
@@ -60,7 +61,25 @@ export function Entry({ personId, onPendingSaved }: Props) {
     };
   }, []);
 
-  const defaultOwner = personId ?? "";
+  // Os grupos (com membros) carregam à parte: falhar não derruba os meios.
+  useEffect(() => {
+    let active = true;
+    listGroups()
+      .then((list) => Promise.all(list.map((g) => getGroup(g.id))))
+      .then((details) => {
+        if (!active) return;
+        setGroups(details);
+        setGroupsFailed(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setGroups([]);
+        setGroupsFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [groupsTry]);
 
   async function handleParse(e: FormEvent) {
     e.preventDefault();
@@ -87,7 +106,6 @@ export function Entry({ personId, onPendingSaved }: Props) {
               methodId: "",
               date: today(),
               installments: "1",
-              ownerId: defaultOwner,
             },
           },
         ]);
@@ -107,8 +125,6 @@ export function Entry({ personId, onPendingSaved }: Props) {
               methodId: d.method_id ?? "",
               date: d.purchase_date,
               installments: String(d.installments),
-              // "De quem é" começa com a pessoa logada (decisão 009).
-              ownerId: defaultOwner || d.person_id,
             },
           })),
         );
@@ -133,9 +149,11 @@ export function Entry({ personId, onPendingSaved }: Props) {
       purchase_date: input.date,
       installments: input.installments,
       status,
-      ...(input.ownerId
-        ? { shares: [{ person_id: input.ownerId, weight: 1 }] }
-        : {}),
+      ...(input.scope.groupId
+        ? { group_id: input.scope.groupId, shares: input.scope.shares }
+        : personId
+          ? { shares: [{ person_id: personId, weight: 1 }] }
+          : {}),
     });
     if (status === "pendente") onPendingSaved?.();
   }
@@ -165,6 +183,22 @@ export function Entry({ personId, onPendingSaved }: Props) {
           {parsing ? "Lendo…" : "Montar lançamentos"}
         </Button>
       </form>
+      {groupsFailed && (
+        <p
+          role="status"
+          className="mt-2 flex flex-wrap items-center gap-2 text-sm text-aviso"
+        >
+          Não deu para carregar seus grupos. O gasto será salvo como só seu.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setGroupsTry((n) => n + 1)}
+          >
+            Tentar de novo
+          </Button>
+        </p>
+      )}
       <Button
         type="button"
         variant="outline"
@@ -181,7 +215,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
           <QuickForm
             personId={personId}
             methods={methods}
-            people={people}
+            groups={groups}
             onSave={save}
           />
         </div>
@@ -206,7 +240,8 @@ export function Entry({ personId, onPendingSaved }: Props) {
                 initial={c.values}
                 sources={c.sources}
                 methods={methods}
-                people={people}
+                personId={personId}
+                groups={groups}
                 onSave={save}
               />
             ))}

@@ -253,6 +253,7 @@ export type NewPurchase = {
   purchase_date: string;
   installments: number;
   status: PurchaseStatus;
+  group_id?: string | null;
   shares?: { person_id: string; weight: number }[];
 };
 
