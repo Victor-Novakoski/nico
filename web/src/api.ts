@@ -139,6 +139,67 @@ export function listPeople(): Promise<Person[]> {
   return apiFetch<Person[]>("/api/people");
 }
 
+export type GroupSummary = {
+  id: string;
+  name: string;
+  role: "dono" | "membro";
+};
+
+export type GroupMember = {
+  id: string;
+  name: string;
+  role: "dono" | "membro";
+  has_login?: boolean;
+};
+
+export type GroupDetail = {
+  id: string;
+  name: string;
+  role: "dono" | "membro";
+  members: GroupMember[];
+  my_privacy: { show_expenses: "grupo" | "todos"; show_income: boolean };
+};
+
+export function listGroups(): Promise<GroupSummary[]> {
+  return apiFetch<GroupSummary[]>("/api/groups");
+}
+
+export function createGroup(name: string): Promise<GroupDetail> {
+  return apiFetch<GroupDetail>("/api/groups", {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function getGroup(id: string): Promise<GroupDetail> {
+  return apiFetch<GroupDetail>(`/api/groups/${encodeURIComponent(id)}`);
+}
+
+export function addGroupPerson(
+  groupId: string,
+  name: string,
+): Promise<{ id: string; name: string }> {
+  return apiFetch(`/api/groups/${encodeURIComponent(groupId)}/people`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function createInvite(
+  groupId: string,
+): Promise<{ token: string; expires_at: string }> {
+  return apiFetch(`/api/groups/${encodeURIComponent(groupId)}/invites`, {
+    method: "POST",
+  });
+}
+
+export function leaveGroup(groupId: string): Promise<void> {
+  return apiFetch<void>(
+    `/api/groups/${encodeURIComponent(groupId)}/members/me`,
+    { method: "DELETE" },
+  );
+}
+
 export type DraftSources = Record<string, "frase" | "padrao">;
 
 export type DraftSpan = { field: string; start: number; end: number };

@@ -6,6 +6,7 @@ import { Entry } from "./pages/Entry";
 import { Invoice } from "./pages/Invoice";
 import { Login } from "./pages/Login";
 import { Pending } from "./pages/Pending";
+import { Groups } from "./pages/Groups";
 import { PaymentMethods } from "./pages/PaymentMethods";
 import { Settings } from "./pages/Settings";
 
@@ -16,7 +17,7 @@ type State =
 
 type Tab = "entry" | "pending" | "month" | "more";
 type MonthView = "invoice" | "cash";
-type MoreView = "menu" | "payment-methods" | "settings";
+type MoreView = "menu" | "groups" | "payment-methods" | "settings";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "entry", label: "Lançar" },
@@ -133,6 +134,9 @@ export function App() {
           {monthView === "invoice" ? <Invoice /> : <CashMonth />}
         </>
       )}
+      {tab === "more" && moreView === "groups" && (
+        <Groups personId={state.personId} />
+      )}
       {tab === "more" && moreView === "payment-methods" && (
         <PaymentMethods personId={state.personId} />
       )}
@@ -141,6 +145,14 @@ export function App() {
         <main className="mx-auto max-w-[480px] p-4 pb-24">
           <h1 className="mb-4 font-display text-3xl font-semibold">Mais</h1>
           <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 justify-start"
+              onClick={() => setMoreView("groups")}
+            >
+              Grupos
+            </Button>
             <Button
               type="button"
               variant="outline"
