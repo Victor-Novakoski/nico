@@ -205,7 +205,7 @@ def test_others_choices_never_exposed(world):
     _set(world, "Ana", world.a, show_expenses="todos", show_income=True)
     body = world.c["Caio"].get(f"/api/groups/{world.a}").json()
     assert body["my_privacy"] == {"show_expenses": "grupo", "show_income": False}
-    assert all(set(m) == {"id", "name", "role"} for m in body["members"])
+    assert all(set(m) == {"id", "name", "role", "has_login"} for m in body["members"])
     assert "todos" not in world.c["Caio"].get(f"/api/groups/{world.a}").text
     for response in (
         world.c["Caio"].get("/api/groups"),

@@ -83,7 +83,9 @@ def test_create_makes_creator_owner(world):
     body = response.json()
     assert body["name"] == "Casa"
     assert body["role"] == "dono"
-    assert body["members"] == [{"id": world.ids["Ana"], "name": "Ana", "role": "dono"}]
+    assert body["members"] == [
+        {"id": world.ids["Ana"], "name": "Ana", "role": "dono", "has_login": True}
+    ]
 
 
 def test_create_rejects_empty_name_and_extra_fields(world):
@@ -112,7 +114,7 @@ def test_get_shows_members_with_name_and_role_only(world):
     _join(world.db, group, world.ids["Bia"])
     body = world.c["Bia"].get(f"/api/groups/{group}").json()
     assert {m["name"]: m["role"] for m in body["members"]} == {"Ana": "dono", "Bia": "membro"}
-    assert all(set(m) == {"id", "name", "role"} for m in body["members"])
+    assert all(set(m) == {"id", "name", "role", "has_login"} for m in body["members"])
 
 
 def test_rename_by_owner_and_refused_for_member(world):
@@ -130,7 +132,7 @@ def test_add_person_without_login(world):
     assert response.status_code == 201
     person_id = response.json()["id"]
     members = world.c["Ana"].get(f"/api/groups/{group}").json()["members"]
-    assert {"id": person_id, "name": "Dona Lia", "role": "membro"} in members
+    assert {"id": person_id, "name": "Dona Lia", "role": "membro", "has_login": False} in members
     with psycopg.connect(world.db) as conn:
         count = conn.execute("select count(*) from app_user where person_id = %s", (person_id,))
         assert count.fetchone()[0] == 0

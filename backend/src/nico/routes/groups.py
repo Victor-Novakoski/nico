@@ -36,6 +36,7 @@ class MemberOut(BaseModel):
     id: UUID
     name: str
     role: str
+    has_login: bool
 
 
 class GroupOut(BaseModel):
@@ -85,11 +86,12 @@ def _my_role(conn: psycopg.Connection, group_id: UUID, me: str) -> str:
 def _detail(conn: psycopg.Connection, group_id: UUID, role: str, me: str) -> GroupDetailOut:
     name = conn.execute("select name from expense_group where id = %s", (group_id,)).fetchone()[0]
     rows = conn.execute(
-        "select p.id, p.name, gm.role from group_member gm join person p on p.id = gm.person_id"
+        "select p.id, p.name, gm.role, exists (select 1 from app_user u where u.person_id = p.id)"
+        " from group_member gm join person p on p.id = gm.person_id"
         " where gm.group_id = %s order by lower(p.name), p.name, p.id",
         (group_id,),
     ).fetchall()
-    members = [MemberOut(id=r[0], name=r[1], role=r[2]) for r in rows]
+    members = [MemberOut(id=r[0], name=r[1], role=r[2], has_login=r[3]) for r in rows]
     # Só a escolha de quem está lendo; a dos outros membros nunca sai da API.
     mine = conn.execute(
         "select show_expenses, show_income from group_member"
@@ -100,8 +102,8 @@ def _detail(conn: psycopg.Connection, group_id: UUID, role: str, me: str) -> Gro
     return GroupDetailOut(id=group_id, name=name, role=role, members=members, my_privacy=privacy)
 
 
-def _balance(conn: psycopg.Connection, group_id: UUID, person_id: str) -> int:
-    """Saldo da pessoa no grupo em centavos (compras do grupo e acertos)."""
+def group_balances(conn: psycopg.Connection, group_id: UUID) -> dict[str, int]:
+    """Saldo de cada pessoa que aparece em gastos ou acertos do grupo, em centavos."""
     expenses: dict[UUID, groups.GroupExpense] = {}
     rows = conn.execute(
         "select p.id, pm.owner_person_id, p.total_cents, s.person_id, s.weight"
@@ -119,7 +121,12 @@ def _balance(conn: psycopg.Connection, group_id: UUID, person_id: str) -> int:
             (group_id,),
         )
     ]
-    return groups.balances(expenses.values(), settlements).get(person_id, 0)
+    return groups.balances(expenses.values(), settlements)
+
+
+def _balance(conn: psycopg.Connection, group_id: UUID, person_id: str) -> int:
+    """Saldo da pessoa no grupo em centavos (compras do grupo e acertos)."""
+    return group_balances(conn, group_id).get(person_id, 0)
 
 
 @router.post("", status_code=201)

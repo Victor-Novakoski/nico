@@ -17,6 +17,7 @@ from nico.routes import (
     purchases,
     session,
     settings,
+    settlements,
 )
 
 app = FastAPI(title="Nico", lifespan=lifespan)
@@ -46,5 +47,6 @@ app.include_router(bill_payments.router, dependencies=PROTECTED)
 app.include_router(income_month.router, dependencies=PROTECTED)
 app.include_router(incomes.router, dependencies=PROTECTED)
 app.include_router(invites.router, dependencies=PROTECTED)
+app.include_router(settlements.router, dependencies=PROTECTED)
 # Consultar e aceitar convite são abertos: quem aceita pode ainda não ter conta.
 app.include_router(invites.open_router)
