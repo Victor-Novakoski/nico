@@ -232,4 +232,21 @@ describe("Groups", () => {
       show_expenses: "todos",
     });
   });
+
+  it("abre o saldo do grupo e volta para o grupo aberto", async () => {
+    mockApi({
+      "GET /api/groups/g1/balance": () =>
+        jsonResponse(200, { members: [], transfers: [], settlements: [] }),
+    });
+    render(<Groups personId="p1" />);
+    await openGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Saldo e gastos" }));
+    expect(
+      await screen.findByText("Tudo acertado no grupo."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "← Voltar" }));
+    expect(
+      await screen.findByRole("heading", { name: "Casa" }),
+    ).toBeInTheDocument();
+  });
 });
