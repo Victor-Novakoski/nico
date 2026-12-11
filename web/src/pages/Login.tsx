@@ -1,11 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ApiError, login } from "../api";
 
-type Props = { onLoggedIn: (username: string) => void };
+type Props = { onLoggedIn: (username: string) => void; footer?: ReactNode };
 
-export function Login({ onLoggedIn }: Props) {
+export function Login({ onLoggedIn, footer }: Props) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -66,6 +66,7 @@ export function Login({ onLoggedIn }: Props) {
           {submitting ? "Entrando…" : "Entrar"}
         </Button>
       </form>
+      {footer}
     </main>
   );
 }
