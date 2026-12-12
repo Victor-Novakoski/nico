@@ -3,6 +3,14 @@ import {
   ApiError,
   UnauthorizedError,
   addAlias,
+  closeBill,
+  createBill,
+  getMonthBills,
+  getMonthSummary,
+  listBills,
+  markBillPaid,
+  unmarkBillPaid,
+  updateBill,
   apiFetch,
   createPaymentMethod,
   getCashMonth,
@@ -207,5 +215,55 @@ describe("telas do marco 2", () => {
       ai_enabled: false,
       default_method_id: null,
     });
+  });
+
+  it("cadastra, edita, lista e encerra contas fixas", async () => {
+    const bill = {
+      name: "Internet",
+      due_day: 10,
+      amount_cents: null,
+      payment_method_id: "m1",
+    };
+    const fetchMock = mockFetch(reply(200, {}));
+    fetchMock.mockImplementation(() => Promise.resolve(reply(200, {})));
+    await listBills();
+    await createBill(bill);
+    await updateBill("b1", { amount_cents: 9000 });
+    fetchMock.mockImplementation(() => Promise.resolve(reply(204)));
+    await closeBill("b1");
+    const calls = fetchMock.mock.calls.map(([path, init]) => [
+      path,
+      init.method ?? "GET",
+      init.body ? JSON.parse(init.body) : null,
+    ]);
+    expect(calls).toEqual([
+      ["/api/bills", "GET", null],
+      ["/api/bills", "POST", bill],
+      ["/api/bills/b1", "PATCH", { amount_cents: 9000 }],
+      ["/api/bills/b1", "DELETE", null],
+    ]);
+  });
+
+  it("lê as contas do mês, marca e desmarca", async () => {
+    const fetchMock = mockFetch(reply(200, []));
+    await getMonthBills(2026, 12);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/bills/month/2026/12");
+    fetchMock.mockResolvedValue(reply(201, {}));
+    await markBillPaid("b1", 2026, 12, 9000);
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/bills/b1/payments/2026/12");
+    expect(fetchMock.mock.calls[1][1].method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      amount_cents: 9000,
+    });
+    fetchMock.mockResolvedValue(reply(204));
+    await unmarkBillPaid("b1", 2026, 12);
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/bills/b1/payments/2026/12");
+    expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
+  });
+
+  it("busca o resumo do mês", async () => {
+    const fetchMock = mockFetch(reply(200, {}));
+    await getMonthSummary(2026, 12);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/months/2026/12/summary");
   });
 });
