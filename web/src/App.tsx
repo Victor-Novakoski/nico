@@ -194,7 +194,9 @@ export function App() {
           onPendingSaved={() => setPendingCount((n) => n + 1)}
         />
       )}
-      {tab === "pending" && <Pending onCountChange={setPendingCount} />}
+      {tab === "pending" && (
+        <Pending personId={state.personId} onCountChange={setPendingCount} />
+      )}
       {tab === "month" && (
         <>
           <div className="mx-auto flex max-w-[480px] gap-2 px-4 pt-4">
