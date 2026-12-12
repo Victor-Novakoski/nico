@@ -47,13 +47,15 @@ def _shares_of(conn: psycopg.Connection, purchase_ids: list[UUID]) -> dict[UUID,
     return result
 
 
-def my_spending(
+def spending_by_source(
     conn: psycopg.Connection, person_id: UUID | str, year: int, month: int
-) -> tuple[int, bool]:
-    """(centavos, estimado): a parte da pessoa nos gastos do mês.
+) -> tuple[dict[str, int], bool]:
+    """({cards, bills, cash}, estimado): a parte da pessoa no mês, por origem.
 
-    `estimado` é verdadeiro se alguma conta "varia" a pagar entrou por estimativa; sem histórico
-    ela conta 0 e também marca estimado.
+    `cards`: parcelas de fatura do mês e contas fixas no crédito a pagar. `bills`: contas fixas
+    em outros meios (pagas, pela compra ligada em `bill_payment`, ou a pagar). `cash`: o resto
+    do à vista. `estimado` é verdadeiro se alguma conta "varia" a pagar entrou por estimativa;
+    sem histórico ela conta 0 e também marca estimado.
     """
     me = UUID(str(person_id))
     start = date(year, month, 1)
@@ -69,20 +71,31 @@ def my_spending(
         f" and {_MINE}",  # noqa: S608
         params,
     ).fetchall()
-    cash = conn.execute(
-        "select p.id, p.total_cents from purchase p"
-        " join payment_method m on m.id = p.payment_method_id"
+    vista = conn.execute(
+        "select p.id, p.total_cents,"
+        " exists (select 1 from bill_payment bp where bp.purchase_id = p.id)"
+        " from purchase p join payment_method m on m.id = p.payment_method_id"
         " where m.kind <> 'credito' and p.purchase_date >= %(start)s"
         f" and p.purchase_date < %(end)s and {_MINE}",  # noqa: S608
         params,
     ).fetchall()
-    shares = _shares_of(conn, list({r[0] for r in installments + cash}))
-    cents = _part(installments, shares, me, 1) + _part(cash, shares, me, 1)
+    shares = _shares_of(conn, list({r[0] for r in installments + vista}))
+    by_source = {
+        "cards": _part(installments, shares, me, 1),
+        "bills": _part([r for r in vista if r[2]], shares, me, 1),
+        "cash": _part([r for r in vista if not r[2]], shares, me, 1),
+    }
 
     estimated = False
-    for bill in _month_items(conn, me, year, month):
-        if bill["status"] != TO_PAY:
-            continue
+    bills = [b for b in _month_items(conn, me, year, month) if b["status"] == TO_PAY]
+    credit = {
+        r[0]
+        for r in conn.execute(
+            "select id from payment_method where kind = 'credito' and id = any(%s)",
+            ([b["payment_method_id"] for b in bills],),
+        )
+    }
+    for bill in bills:
         estimated = estimated or bill["estimated"]
         weights = _payment_shares(conn, {"id": bill["bill_id"], "group_id": bill["group_id"]})
         if not weights and bill["group_id"] is None:
@@ -91,5 +104,14 @@ def my_spending(
             parts = billing.split_by_shares(
                 bill["amount_cents"] or 0, {str(p): w for p, w in weights.items()}
             )
-            cents += parts[str(me)]
-    return cents, estimated
+            origin = "cards" if bill["payment_method_id"] in credit else "bills"
+            by_source[origin] += parts[str(me)]
+    return by_source, estimated
+
+
+def my_spending(
+    conn: psycopg.Connection, person_id: UUID | str, year: int, month: int
+) -> tuple[int, bool]:
+    """(centavos, estimado): a parte da pessoa nos gastos do mês, somando todas as origens."""
+    by_source, estimated = spending_by_source(conn, person_id, year, month)
+    return sum(by_source.values()), estimated
