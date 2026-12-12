@@ -56,8 +56,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     try:
         create_user(url, username, person_name, password)
-    except psycopg.errors.UniqueViolation:
-        print(f"O usuário '{username}' já existe.", file=sys.stderr)
+    except psycopg.errors.UniqueViolation as exc:
+        if exc.diag.constraint_name == "app_user_person_id_key":
+            print(f"{person_name} já tem um usuário.", file=sys.stderr)
+        else:
+            print(f"O usuário '{username}' já existe.", file=sys.stderr)
         return 1
     except psycopg.Error:
         print("Não foi possível gravar no banco.", file=sys.stderr)

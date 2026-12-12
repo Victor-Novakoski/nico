@@ -72,6 +72,7 @@ def test_migrate_is_idempotent(conn):
         ("004_apelido_por_dono.sql",),
         ("005_contas_fixas.sql",),
         ("006_renda.sql",),
+        ("007_convite_de_membro.sql",),
     ]
     tables = {
         r[0] for r in conn.execute("select tablename from pg_tables where schemaname = 'public'")
@@ -90,6 +91,7 @@ def test_first_run_reports_applied_file():
         "004_apelido_por_dono.sql",
         "005_contas_fixas.sql",
         "006_renda.sql",
+        "007_convite_de_membro.sql",
     ]
 
 
