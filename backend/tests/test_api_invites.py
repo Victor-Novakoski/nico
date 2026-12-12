@@ -333,3 +333,128 @@ def test_invite_dies_when_owner_leaves(world):
     assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
     r = world.c["Bia"].post("/api/invites/accept", json={"token": token})
     assert r.status_code == 410
+
+
+def _invite_id(w, token) -> str:
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    return _rows(w, "select id::text from group_invite where token_hash = %s", (digest,))[0][0]
+
+
+def _make_member(w, who, role="membro"):
+    with psycopg.connect(w.db) as conn:
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, %s)",
+            (w.group, w.ids[who], role),
+        )
+
+
+def test_list_shows_only_open_invites_without_token_or_hash(world):
+    open_token = _invite(world)
+    used_token = _invite(world)
+    expired_token = _invite(world)
+    assert world.c["Bia"].post("/api/invites/accept", json={"token": used_token}).status_code == 200
+    with psycopg.connect(world.db) as conn:
+        conn.execute(
+            "update group_invite set expires_at = now() - interval '1 minute' where id = %s",
+            (_invite_id(world, expired_token),),
+        )
+    r = world.c["Ana"].get(f"/api/groups/{world.group}/invites")
+    assert r.status_code == 200
+    assert [i["id"] for i in r.json()] == [_invite_id(world, open_token)]
+    assert set(r.json()[0]) == {"id", "created_by", "expires_at"}
+    assert r.json()[0]["created_by"] == "Ana"
+    stored = _rows(world, "select token_hash from group_invite where used_at is null")[0][0]
+    assert open_token not in r.text and stored not in r.text
+
+
+def test_list_orders_by_expiry(world):
+    first = _invite(world)
+    second = _invite(world)
+    with psycopg.connect(world.db) as conn:
+        conn.execute(
+            "update group_invite set expires_at = now() + interval '5 days' where id = %s",
+            (_invite_id(world, first),),
+        )
+        conn.execute(
+            "update group_invite set expires_at = now() + interval '2 days' where id = %s",
+            (_invite_id(world, second),),
+        )
+    ids = [i["id"] for i in world.c["Ana"].get(f"/api/groups/{world.group}/invites").json()]
+    assert ids == [_invite_id(world, second), _invite_id(world, first)]
+
+
+def test_list_excludes_invite_from_creator_who_is_no_longer_owner(world):
+    _invite(world)
+    _make_member(world, "Bia", role="membro")
+    with psycopg.connect(world.db) as conn:
+        conn.execute(
+            "update group_member set role = 'membro' where group_id = %s and person_id = %s",
+            (world.group, world.ids["Ana"]),
+        )
+        conn.execute(
+            "update group_member set role = 'dono' where group_id = %s and person_id = %s",
+            (world.group, world.ids["Bia"]),
+        )
+    r = world.c["Bia"].get(f"/api/groups/{world.group}/invites")
+    assert r.status_code == 200 and r.json() == []
+
+
+def test_cancel_then_lookup_and_accept_are_404(world):
+    token = _invite(world)
+    invite_id = _invite_id(world, token)
+    r = world.c["Ana"].delete(f"/api/groups/{world.group}/invites/{invite_id}")
+    assert r.status_code == 204
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 404
+    assert world.anon.post("/api/invites/accept", json=_signup_body(token)).status_code == 404
+    assert world.c["Bia"].post("/api/invites/accept", json={"token": token}).status_code == 404
+    assert _rows(world, "select count(*) from app_user")[0][0] == 4
+    assert _rows(world, "select count(*) from group_member where role = 'membro'")[0][0] == 0
+    listed = world.c["Ana"].get(f"/api/groups/{world.group}/invites")
+    assert listed.json() == []
+
+
+def test_member_is_403_and_non_member_is_404_on_both_routes(world):
+    token = _invite(world)
+    url = f"/api/groups/{world.group}/invites"
+    invite_id = _invite_id(world, token)
+    _make_member(world, "Bia")
+    assert world.c["Bia"].get(url).status_code == 403
+    assert world.c["Bia"].delete(f"{url}/{invite_id}").status_code == 403
+    assert world.c["Caio"].get(url).status_code == 404
+    assert world.c["Caio"].delete(f"{url}/{invite_id}").status_code == 404
+    assert world.anon.get(url).status_code == 401
+    assert world.anon.delete(f"{url}/{invite_id}").status_code == 401
+    assert _rows(world, "select count(*) from group_invite where used_at is null")[0][0] == 1
+
+
+def test_no_login_is_401(world):
+    token = _invite(world)
+    url = f"/api/groups/{world.group}/invites"
+    assert world.anon.get(url).status_code == 401
+    assert world.anon.delete(f"{url}/{_invite_id(world, token)}").status_code == 401
+
+
+def test_cancel_invite_from_other_group_is_404_and_stays_valid(world):
+    token = _invite(world)
+    other = world.c["Ana"].post("/api/groups", json={"name": "Outra"}).json()["id"]
+    r = world.c["Ana"].delete(f"/api/groups/{other}/invites/{_invite_id(world, token)}")
+    assert r.status_code == 404
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 200
+    assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() != []
+
+
+def test_cancel_used_invite_is_404_and_keeps_membership(world):
+    token = _invite(world)
+    invite_id = _invite_id(world, token)
+    assert world.c["Bia"].post("/api/invites/accept", json={"token": token}).status_code == 200
+    r = world.c["Ana"].delete(f"/api/groups/{world.group}/invites/{invite_id}")
+    assert r.status_code == 404
+    assert _used(world)
+    assert _rows(world, "select count(*) from group_member where role = 'membro'")[0][0] == 1
+
+
+def test_cancel_twice_is_404_on_second(world):
+    token = _invite(world)
+    url = f"/api/groups/{world.group}/invites/{_invite_id(world, token)}"
+    assert world.c["Ana"].delete(url).status_code == 204
+    assert world.c["Ana"].delete(url).status_code == 404
