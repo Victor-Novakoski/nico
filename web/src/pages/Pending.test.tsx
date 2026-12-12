@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Pending } from "./Pending";
 
@@ -26,6 +26,37 @@ const METHODS = [
     aliases: [],
   },
 ];
+
+const GROUPS = [
+  { id: "g1", name: "Casa", role: "dono" },
+  { id: "g2", name: "Viagem", role: "membro" },
+];
+
+function groupDetail(id: string, name: string) {
+  return {
+    id,
+    name,
+    role: "dono",
+    members: [
+      { id: "p1", name: "Ana", role: "dono" },
+      { id: "p2", name: "Bia", role: "membro" },
+    ],
+    my_privacy: { show_expenses: "grupo", show_income: false },
+  };
+}
+
+const CASA = groupDetail("g1", "Casa");
+const VIAGEM = groupDetail("g2", "Viagem");
+
+const EQUAL = [
+  { person_id: "p1", weight: 1 },
+  { person_id: "p2", weight: 1 },
+];
+
+function patchBody(fn: ReturnType<typeof vi.fn>) {
+  const call = fn.mock.calls.find(([, init]) => init?.method === "PATCH");
+  return JSON.parse(call![1]!.body as string);
+}
 
 function purchase(id: string, over: Record<string, unknown> = {}) {
   return {
@@ -55,6 +86,12 @@ function mockApi(
     if (extra[key]) return Promise.resolve(extra[key](init));
     if (key === "GET /api/purchases?status=pendente")
       return Promise.resolve(jsonResponse(200, items));
+    if (key === "GET /api/groups")
+      return Promise.resolve(jsonResponse(200, GROUPS));
+    if (key === "GET /api/groups/g1")
+      return Promise.resolve(jsonResponse(200, CASA));
+    if (key === "GET /api/groups/g2")
+      return Promise.resolve(jsonResponse(200, VIAGEM));
     if (key === "GET /api/payment-methods")
       return Promise.resolve(jsonResponse(200, METHODS));
     return Promise.resolve(jsonResponse(404, { detail: "Não encontrado" }));
@@ -62,6 +99,18 @@ function mockApi(
   vi.stubGlobal("fetch", fn);
   return fn;
 }
+
+// O Checkbox do Radix, dentro de um formulário, usa ResizeObserver.
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -160,5 +209,129 @@ describe("Pending", () => {
       "Informe um valor válido.",
     );
     expect(fn.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(false);
+  });
+
+  it("mostra o nome do grupo na linha de detalhes", async () => {
+    mockApi([purchase("a", { group_id: "g1", shares: EQUAL })]);
+    render(<Pending personId="p1" />);
+    expect(
+      await screen.findByText(/20\/11\/2026 · Roxinho · 3x · Casa/),
+    ).toBeInTheDocument();
+  });
+
+  it("muda para outro grupo e manda grupo e divisão", async () => {
+    const fn = mockApi([purchase("a")], {
+      "PATCH /api/purchases/a": () => jsonResponse(200, purchase("a")),
+    });
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    fireEvent.change(await screen.findByLabelText("De quem é"), {
+      target: { value: "g2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({ group_id: "g2", shares: EQUAL }),
+    );
+  });
+
+  it("muda só a divisão e manda só shares", async () => {
+    const fn = mockApi([purchase("a", { group_id: "g1", shares: EQUAL })], {
+      "PATCH /api/purchases/a": () => jsonResponse(200, purchase("a")),
+    });
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    fireEvent.click(await screen.findByLabelText("Mais partes para Ana"));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({
+        shares: [
+          { person_id: "p1", weight: 2 },
+          { person_id: "p2", weight: 1 },
+        ],
+      }),
+    );
+  });
+
+  it("voltar para Só meu manda só group_id nulo", async () => {
+    const fn = mockApi([purchase("a", { group_id: "g1", shares: EQUAL })], {
+      "PATCH /api/purchases/a": () => jsonResponse(200, purchase("a")),
+    });
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    fireEvent.change(await screen.findByLabelText("De quem é"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patchBody(fn)).toEqual({ group_id: null }));
+  });
+
+  it("começa no grupo do gasto e não manda escopo se nada mudou", async () => {
+    const fn = mockApi(
+      [purchase("a", { group_id: "g1", shares: [...EQUAL].reverse() })],
+      { "PATCH /api/purchases/a": () => jsonResponse(200, purchase("a")) },
+    );
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    expect(await screen.findByLabelText("De quem é")).toHaveValue("g1");
+    fireEvent.change(screen.getByLabelText("Descrição"), {
+      target: { value: "Feira" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({ description: "Feira" }),
+    );
+  });
+
+  it("gasto de outra pessoa abre só para leitura e manda só o status", async () => {
+    const fn = mockApi(
+      [
+        purchase("a", {
+          group_id: "g1",
+          payment_method_id: "m9",
+          created_by_person_id: "p2",
+          shares: [
+            { person_id: "p1", weight: 1 },
+            { person_id: "p9", weight: 2 },
+          ],
+        }),
+      ],
+      {
+        "PATCH /api/purchases/a": () =>
+          jsonResponse(200, purchase("a", { status: "conferido" })),
+      },
+    );
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    expect(screen.queryByText(/—/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Descrição")).not.toBeInTheDocument();
+    expect(screen.getByText("Bia")).toBeInTheDocument();
+    expect(screen.getByText(/alguém que saiu do grupo/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Conferir" }));
+    await waitFor(() => expect(patchBody(fn)).toEqual({ status: "conferido" }));
+  });
+
+  it("dono do meio edita o gasto do grupo, mas não muda de quem é", async () => {
+    mockApi([purchase("a", { group_id: "g1", created_by_person_id: "p2" })]);
+    render(<Pending personId="p1" />);
+    expect(await screen.findByText(/· Casa/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Mercado/ }));
+    expect(screen.getByLabelText("Descrição")).toBeInTheDocument();
+    expect(screen.queryByLabelText("De quem é")).not.toBeInTheDocument();
+  });
+
+  it("falha ao carregar grupos não derruba a lista", async () => {
+    mockApi([purchase("a")], {
+      "GET /api/groups": () => jsonResponse(500, { detail: "Erro" }),
+    });
+    render(<Pending personId="p1" />);
+    expect(await screen.findByText("Mercado")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Não deu para carregar/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Tentar de novo" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Mercado/ }));
+    expect(screen.queryByLabelText("De quem é")).not.toBeInTheDocument();
   });
 });

@@ -5,15 +5,22 @@ import { Select } from "@/components/ui/select";
 import { formatCents } from "@/lib/money";
 import {
   ApiError,
+  getGroup,
+  listGroups,
   listPaymentMethods,
   listPurchases,
   updatePurchase,
+  type GroupDetail,
   type PaymentMethod,
   type Purchase,
   type PurchasePatch,
+  type PurchaseShare,
 } from "../api";
+import { ScopePicker, type Scope } from "../components/ScopePicker";
 
-type Props = { onCountChange?: (n: number) => void };
+type Props = { personId?: string | null; onCountChange?: (n: number) => void };
+
+const LEFT_GROUP = "alguém que saiu do grupo";
 
 type Draft = {
   description: string;
@@ -21,12 +28,21 @@ type Draft = {
   date: string;
   methodId: string;
   installments: string;
+  // Null: a pessoa não mexeu no escopo, e ele não vai no PATCH.
+  scope: Scope | null;
 };
 
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
     ? err.message
     : "Sem conexão com o servidor. Tente de novo.";
+}
+
+function sameShares(a: PurchaseShare[], b: PurchaseShare[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((x) =>
+    b.some((y) => y.person_id === x.person_id && y.weight === x.weight),
+  );
 }
 
 function toDraft(p: Purchase): Draft {
@@ -36,6 +52,7 @@ function toDraft(p: Purchase): Draft {
     date: p.purchase_date,
     methodId: p.payment_method_id,
     installments: String(p.installments),
+    scope: null,
   };
 }
 
@@ -54,7 +71,7 @@ function formatDate(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
-export function Pending({ onCountChange }: Props) {
+export function Pending({ personId = null, onCountChange }: Props) {
   const [items, setItems] = useState<Purchase[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,6 +80,29 @@ export function Pending({ onCountChange }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [groups, setGroups] = useState<GroupDetail[]>([]);
+  const [groupsFailed, setGroupsFailed] = useState(false);
+  const [groupsTry, setGroupsTry] = useState(0);
+
+  // Os grupos (com membros) carregam à parte: falhar não derruba a lista.
+  useEffect(() => {
+    let active = true;
+    listGroups()
+      .then((list) => Promise.all(list.map((g) => getGroup(g.id))))
+      .then((details) => {
+        if (!active) return;
+        setGroups(details);
+        setGroupsFailed(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setGroups([]);
+        setGroupsFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [groupsTry]);
 
   useEffect(() => {
     let active = true;
@@ -87,8 +127,25 @@ export function Pending({ onCountChange }: Props) {
     if (!loading && !error) onCountChange?.(items.length);
   }, [items.length, loading, error, onCountChange]);
 
-  const methodName = (id: string) =>
-    methods.find((m) => m.id === id)?.name ?? "—";
+  // Meio de outra pessoa não está na lista: não aparece.
+  const methodName = (id: string) => methods.find((m) => m.id === id)?.name;
+
+  const groupOf = (p: Purchase) =>
+    p.group_id ? groups.find((g) => g.id === p.group_id) : undefined;
+
+  const isMine = (p: Purchase) =>
+    personId === null || p.created_by_person_id === personId;
+
+  // Quem lançou ou o dono do meio edita; os outros membros só conferem.
+  const canEdit = (p: Purchase) =>
+    isMine(p) || methodName(p.payment_method_id) !== undefined;
+
+  const personName = (group: GroupDetail, id: string) =>
+    group.members.find((m) => m.id === id)?.name ?? LEFT_GROUP;
+
+  // Sem o grupo do gasto na lista, o seletor some e o escopo não é enviado.
+  const canEditScope = (p: Purchase) =>
+    isMine(p) && groups.length > 0 && (!p.group_id || groupOf(p) !== undefined);
 
   function open(p: Purchase) {
     setEditingId(p.id);
@@ -118,12 +175,27 @@ export function Pending({ onCountChange }: Props) {
     if (d.methodId !== p.payment_method_id)
       patch.payment_method_id = d.methodId;
     if (installments !== p.installments) patch.installments = installments;
+    const scope = d.scope;
+    if (scope) {
+      if (scope.groupId !== null && scope.shares.length === 0)
+        return "Marque quem participa.";
+      if (scope.groupId !== (p.group_id ?? null)) {
+        patch.group_id = scope.groupId;
+        if (scope.groupId !== null) patch.shares = scope.shares;
+      } else if (
+        scope.groupId !== null &&
+        !sameShares(scope.shares, p.shares)
+      ) {
+        patch.shares = scope.shares;
+      }
+    }
     return patch;
   }
 
   async function submit(p: Purchase, confirm: boolean) {
     if (!draft) return;
-    const patch = buildPatch(p, draft);
+    // Quem só confere manda só o status, nada do que está na tela.
+    const patch = canEdit(p) ? buildPatch(p, draft) : {};
     if (typeof patch === "string") {
       setEditError(patch);
       return;
@@ -162,7 +234,25 @@ export function Pending({ onCountChange }: Props) {
         <p role="alert" className="text-destructive">
           {error}
         </p>
-      ) : items.length === 0 ? (
+      ) : null}
+      {!loading && !error && groupsFailed && (
+        <p
+          role="status"
+          className="mb-3 flex flex-wrap items-center gap-2 text-sm text-aviso"
+        >
+          Não deu para carregar seus grupos. Dá para conferir, mas não para
+          mudar o grupo ou a divisão.
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setGroupsTry((n) => n + 1)}
+          >
+            Tentar de novo
+          </Button>
+        </p>
+      )}
+      {loading || error ? null : items.length === 0 ? (
         <p className="text-muted-foreground">Nada pra conferir.</p>
       ) : (
         <ul className="flex list-none flex-col gap-3 p-0">
@@ -171,7 +261,58 @@ export function Pending({ onCountChange }: Props) {
               key={p.id}
               className="rounded-xl border border-border bg-card text-card-foreground"
             >
-              {editingId === p.id && draft ? (
+              {editingId === p.id && draft && !canEdit(p) ? (
+                <div className="flex flex-col gap-2 p-3">
+                  <h2 className="m-0 font-display text-lg">{p.description}</h2>
+                  <dl className="m-0 flex flex-col gap-1">
+                    <ReadRow label="Valor" value={formatCents(p.total_cents)} />
+                    <ReadRow label="Data" value={formatDate(p.purchase_date)} />
+                    <ReadRow label="Parcelas" value={String(p.installments)} />
+                    {groupOf(p) && (
+                      <>
+                        <ReadRow label="Grupo" value={groupOf(p)!.name} />
+                        <ReadRow
+                          label="Lançado por"
+                          value={personName(
+                            groupOf(p)!,
+                            p.created_by_person_id,
+                          )}
+                        />
+                        <ReadRow
+                          label="Quem divide"
+                          value={p.shares
+                            .map(
+                              (s) =>
+                                `${personName(groupOf(p)!, s.person_id)} (${s.weight} ${s.weight === 1 ? "parte" : "partes"})`,
+                            )
+                            .join(", ")}
+                        />
+                      </>
+                    )}
+                  </dl>
+                  {editError && (
+                    <p role="alert" className="m-0 text-destructive">
+                      {editError}
+                    </p>
+                  )}
+                  <Button
+                    type="button"
+                    size="lg"
+                    disabled={saving}
+                    onClick={() => submit(p, true)}
+                  >
+                    Conferir
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={close}
+                  >
+                    Cancelar
+                  </Button>
+                </div>
+              ) : editingId === p.id && draft ? (
                 <form
                   className="flex flex-col gap-2 p-3"
                   onSubmit={(e: FormEvent) => {
@@ -230,6 +371,15 @@ export function Pending({ onCountChange }: Props) {
                     value={draft.installments}
                     onChange={(e) => set("installments", e.target.value)}
                   />
+                  {canEditScope(p) && (
+                    <ScopePicker
+                      groups={groups}
+                      value={
+                        draft.scope ?? { groupId: p.group_id, shares: p.shares }
+                      }
+                      onChange={(scope) => set("scope", scope)}
+                    />
+                  )}
                   {editError && (
                     <p role="alert" className="m-0 text-destructive">
                       {editError}
@@ -277,9 +427,11 @@ export function Pending({ onCountChange }: Props) {
                     </span>
                   </span>
                   <span className="text-muted-foreground">
-                    {formatDate(p.purchase_date)} ·{" "}
-                    {methodName(p.payment_method_id)}
+                    {formatDate(p.purchase_date)}
+                    {methodName(p.payment_method_id) &&
+                      ` · ${methodName(p.payment_method_id)}`}
                     {p.installments > 1 && ` · ${p.installments}x`}
+                    {groupOf(p) && ` · ${groupOf(p)!.name}`}
                   </span>
                 </button>
               )}
@@ -288,5 +440,14 @@ export function Pending({ onCountChange }: Props) {
         </ul>
       )}
     </main>
+  );
+}
+
+function ReadRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-wrap justify-between gap-2">
+      <dt className="font-semibold">{label}</dt>
+      <dd className="m-0">{value}</dd>
+    </div>
   );
 }
