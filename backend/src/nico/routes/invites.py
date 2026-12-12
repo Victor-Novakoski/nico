@@ -110,17 +110,28 @@ class InviteCreated(BaseModel):
     expires_at: datetime
 
 
-@router.post("/{group_id}/invites", status_code=201)
-def create_invite(group_id: UUID, conn: Conn, user: User) -> InviteCreated:
-    """Só o dono convida; o token aparece só nesta resposta (no banco fica o hash)."""
+class OpenInvite(BaseModel):
+    id: UUID
+    created_by: str
+    expires_at: datetime
+
+
+def _require_owner(conn: psycopg.Connection, group_id: UUID, person_id: str) -> None:
+    """Não membro: 404 (igual ao resto da API). Membro comum: 403. Dono: segue."""
     row = conn.execute(
         "select role from group_member where group_id = %s and person_id = %s",
-        (group_id, user.person_id),
+        (group_id, person_id),
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Grupo não encontrado")
     if row[0] != "dono":
-        raise HTTPException(status_code=403, detail="Só o dono do grupo pode convidar")
+        raise HTTPException(status_code=403, detail="Só o dono do grupo pode gerenciar convites")
+
+
+@router.post("/{group_id}/invites", status_code=201)
+def create_invite(group_id: UUID, conn: Conn, user: User) -> InviteCreated:
+    """Só o dono convida; o token aparece só nesta resposta (no banco fica o hash)."""
+    _require_owner(conn, group_id, user.person_id)
     token = secrets.token_urlsafe(32)
     expires_at = conn.execute(
         "insert into group_invite (group_id, token_hash, expires_at, created_by_person_id)"
@@ -128,6 +139,35 @@ def create_invite(group_id: UUID, conn: Conn, user: User) -> InviteCreated:
         (group_id, _hash_token(token), VALID_DAYS, user.person_id),
     ).fetchone()[0]
     return InviteCreated(token=token, expires_at=expires_at)
+
+
+@router.get("/{group_id}/invites")
+def list_open_invites(group_id: UUID, conn: Conn, user: User) -> list[OpenInvite]:
+    """Convites abertos (mesma regra de `_LOOKUP_SQL`), do que vence antes ao que vence depois."""
+    _require_owner(conn, group_id, user.person_id)
+    rows = conn.execute(
+        "select i.id, p.name, i.expires_at from group_invite i"
+        " join person p on p.id = i.created_by_person_id"
+        " where i.group_id = %s and i.used_at is null and i.expires_at > now() and exists ("
+        " select 1 from group_member gm where gm.group_id = i.group_id"
+        " and gm.person_id = i.created_by_person_id and gm.role = 'dono')"
+        " order by i.expires_at",
+        (group_id,),
+    ).fetchall()
+    return [OpenInvite(id=r[0], created_by=r[1], expires_at=r[2]) for r in rows]
+
+
+@router.delete("/{group_id}/invites/{invite_id}", status_code=204)
+def cancel_invite(group_id: UUID, invite_id: UUID, conn: Conn, user: User) -> Response:
+    """Apaga o convite se ainda não foi usado. Inexistente, de outro grupo ou usado: 404."""
+    _require_owner(conn, group_id, user.person_id)
+    row = conn.execute(
+        "delete from group_invite where id = %s and group_id = %s and used_at is null returning id",
+        (invite_id, group_id),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Convite não encontrado")
+    return Response(status_code=204)
 
 
 def _token_from(body: Any, ip: str) -> str:
