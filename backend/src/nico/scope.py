@@ -87,6 +87,18 @@ def can_edit_purchase(conn: psycopg.Connection, person_id: UUID | str, purchase_
     return me in (created_by, method_owner) and is_member(conn, me, group_id)
 
 
+def can_confirm_purchase(
+    conn: psycopg.Connection, person_id: UUID | str, purchase_id: UUID
+) -> bool:
+    """Conferir (só `pendente` para `conferido`): compra de grupo e a pessoa é membro hoje."""
+    row = conn.execute(
+        "select 1 from purchase p join group_member gm on gm.group_id = p.group_id"
+        " where p.id = %s and gm.person_id = %s",
+        (purchase_id, person_id),
+    ).fetchone()
+    return row is not None
+
+
 def owns_method(conn: psycopg.Connection, person_id: UUID | str, method_id: UUID) -> bool:
     return (
         conn.execute(

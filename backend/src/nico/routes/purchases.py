@@ -198,11 +198,34 @@ def get_purchase(purchase_id: UUID, conn: Conn, user: User) -> dict:
     return data
 
 
+def _confirm_only(
+    conn: psycopg.Connection, me: UUID, purchase_id: UUID, body: PurchasePatch
+) -> dict:
+    """Membro do grupo sem permissão de edição só pode marcar como conferido (decisão 013).
+
+    Qualquer outro corpo, ou quem não é membro, responde 404. Grava só o `status`; o `update`
+    confere a pertença de novo, para não haver corrida entre a checagem e a gravação.
+    """
+    if body.model_fields_set != {"status"} or body.status != "conferido":
+        raise _not_found()
+    if not scope.can_confirm_purchase(conn, me, purchase_id):
+        raise _not_found()
+    conn.execute(
+        "update purchase set status = 'conferido' where id = %s and status = 'pendente'"
+        " and group_id in (select group_id from group_member where person_id = %s)",
+        (purchase_id, me),
+    )
+    data = _get(conn, purchase_id)
+    if data is None:
+        raise _not_found()
+    return data
+
+
 @router.patch("/{purchase_id}")
 def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: User) -> dict:
     me = UUID(user.person_id)
     if not scope.can_edit_purchase(conn, me, purchase_id):
-        raise _not_found()
+        return _confirm_only(conn, me, purchase_id, body)
     group_id, owner_id, created_by = conn.execute(
         "select p.group_id, pm.owner_person_id, p.created_by_person_id from purchase p"
         " join payment_method pm on pm.id = p.payment_method_id where p.id = %s",
