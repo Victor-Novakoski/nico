@@ -8,10 +8,14 @@ import {
   onUnauthorized,
 } from "./api";
 import { AcceptInvite } from "./pages/AcceptInvite";
+import { Bills } from "./pages/Bills";
+import { BillsSettings } from "./pages/BillsSettings";
 import { CashMonth } from "./pages/CashMonth";
 import { Entry } from "./pages/Entry";
-import { Invoice } from "./pages/Invoice";
+import { Invoice, type InvoiceTarget } from "./pages/Invoice";
+import { currentPeriod, type Period } from "./lib/period";
 import { Login } from "./pages/Login";
+import { MonthOverview } from "./pages/MonthOverview";
 import { Pending } from "./pages/Pending";
 import { Groups } from "./pages/Groups";
 import { PaymentMethods } from "./pages/PaymentMethods";
@@ -23,8 +27,8 @@ type State =
   | { status: "in"; username: string; personId: string | null };
 
 type Tab = "entry" | "pending" | "month" | "more";
-type MonthView = "invoice" | "cash";
-type MoreView = "menu" | "groups" | "payment-methods" | "settings";
+type MonthView = "all" | "invoice" | "cash" | "bills";
+type MoreView = "menu" | "groups" | "payment-methods" | "bills" | "settings";
 
 const INVITE_PREFIX = "#convite=";
 
@@ -53,10 +57,22 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "more", label: "Mais" },
 ];
 
+const MONTH_VIEWS: { id: MonthView; label: string }[] = [
+  { id: "all", label: "Tudo" },
+  { id: "invoice", label: "Fatura" },
+  { id: "cash", label: "À vista" },
+  { id: "bills", label: "Contas" },
+];
+
 export function App() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [tab, setTab] = useState<Tab>("entry");
-  const [monthView, setMonthView] = useState<MonthView>("invoice");
+  const [monthView, setMonthView] = useState<MonthView>("all");
+  // Mês compartilhado entre Tudo e Contas.
+  const [period, setPeriod] = useState<Period>(currentPeriod);
+  const [invoiceTarget, setInvoiceTarget] = useState<InvoiceTarget | null>(
+    null,
+  );
   const [moreView, setMoreView] = useState<MoreView>("menu");
   const [pendingCount, setPendingCount] = useState(0);
   // O token do convite fica só em memória.
@@ -199,27 +215,44 @@ export function App() {
       )}
       {tab === "month" && (
         <>
-          <div className="mx-auto flex max-w-[480px] gap-2 px-4 pt-4">
-            <Button
-              type="button"
-              variant={monthView === "invoice" ? "default" : "outline"}
-              className="flex-1"
-              aria-pressed={monthView === "invoice"}
-              onClick={() => setMonthView("invoice")}
-            >
-              Fatura
-            </Button>
-            <Button
-              type="button"
-              variant={monthView === "cash" ? "default" : "outline"}
-              className="flex-1"
-              aria-pressed={monthView === "cash"}
-              onClick={() => setMonthView("cash")}
-            >
-              À vista
-            </Button>
+          <div className="mx-auto flex max-w-[480px] gap-1.5 px-4 pt-4">
+            {MONTH_VIEWS.map(({ id, label }) => (
+              <Button
+                key={id}
+                type="button"
+                variant={monthView === id ? "default" : "outline"}
+                className="h-11 flex-1 px-2"
+                aria-pressed={monthView === id}
+                onClick={() => {
+                  setInvoiceTarget(null);
+                  setMonthView(id);
+                }}
+              >
+                {label}
+              </Button>
+            ))}
           </div>
-          {monthView === "invoice" ? <Invoice /> : <CashMonth />}
+          {monthView === "all" && (
+            <MonthOverview
+              period={period}
+              onPeriodChange={setPeriod}
+              onOpenInvoice={(cardId) => {
+                setInvoiceTarget({ cardId, period });
+                setMonthView("invoice");
+              }}
+              onOpenBills={() => setMonthView("bills")}
+            />
+          )}
+          {monthView === "invoice" && (
+            <Invoice
+              key={invoiceTarget ? "target" : "current"}
+              target={invoiceTarget}
+            />
+          )}
+          {monthView === "cash" && <CashMonth />}
+          {monthView === "bills" && (
+            <Bills period={period} onPeriodChange={setPeriod} />
+          )}
         </>
       )}
       {tab === "more" && moreView === "groups" && (
@@ -228,6 +261,7 @@ export function App() {
       {tab === "more" && moreView === "payment-methods" && (
         <PaymentMethods personId={state.personId} />
       )}
+      {tab === "more" && moreView === "bills" && <BillsSettings />}
       {tab === "more" && moreView === "settings" && <Settings />}
       {tab === "more" && moreView === "menu" && (
         <main className="mx-auto max-w-[480px] p-4 pb-24">
@@ -251,6 +285,14 @@ export function App() {
               onClick={() => setMoreView("payment-methods")}
             >
               Meios de pagamento
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 justify-start"
+              onClick={() => setMoreView("bills")}
+            >
+              Contas fixas
             </Button>
             <Button
               type="button"

@@ -8,6 +8,24 @@ function jsonResponse(status: number, body?: unknown) {
   });
 }
 
+const SUMMARY = {
+  year: 2026,
+  month: 12,
+  total_cents: 0,
+  estimated: false,
+  by_source: { cards: 0, bills: 0, cash: 0 },
+  cards: [],
+  bills: { paid_count: 0, count: 0, total_cents: 0 },
+  income: {
+    received_cents: 0,
+    expected_cents: 0,
+    leftover_cents: 0,
+    estimated: false,
+    people: [],
+    groups: [],
+  },
+};
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("App", () => {
@@ -47,7 +65,9 @@ describe("App", () => {
           ? jsonResponse(204)
           : path === "/api/me"
             ? jsonResponse(200, { username: "ana", person_id: "p1" })
-            : jsonResponse(200, []),
+            : path.endsWith("/summary")
+              ? jsonResponse(200, SUMMARY)
+              : jsonResponse(200, []),
       ),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -126,18 +146,35 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
-  it("em Mês alterna entre Fatura e À vista", async () => {
+  it("Mês abre em Tudo e alterna entre Fatura, À vista e Contas", async () => {
     stubSession();
     render(<App />);
     await screen.findByRole("heading", { name: "Lançar gastos" });
     fireEvent.click(tab("Mês"));
-    expect(screen.getByRole("heading", { name: "Fatura" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "O mês inteiro" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Contas" }));
+    expect(
+      screen.getByRole("heading", { name: "Contas do mês" }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "À vista" }));
     expect(
       screen.getByRole("heading", { name: "À vista" }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Fatura" }));
     expect(screen.getByRole("heading", { name: "Fatura" })).toBeInTheDocument();
+  });
+
+  it("abre Contas fixas por Mais", async () => {
+    stubSession();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Lançar gastos" });
+    fireEvent.click(tab("Mais"));
+    fireEvent.click(screen.getByRole("button", { name: "Contas fixas" }));
+    expect(
+      screen.getByRole("heading", { name: "Contas fixas" }),
+    ).toBeInTheDocument();
   });
 
   it("abre Configurações por Mais", async () => {

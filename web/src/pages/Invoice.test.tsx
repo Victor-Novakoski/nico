@@ -169,4 +169,19 @@ describe("Invoice", () => {
       await screen.findByText("Nada nesta fatura ainda."),
     ).toBeInTheDocument();
   });
+
+  it("abre no cartão e no mês pedidos", async () => {
+    const fetchMock = mockApi([CARD, { ...CARD, id: "m3", name: "Verdinho" }]);
+    render(
+      <Invoice target={{ cardId: "m3", period: { year: 2026, month: 10 } }} />,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Fatura de outubro de 2026" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Cartão")).toHaveValue("m3");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/payment-methods/m3/invoices/2026/10",
+      expect.anything(),
+    );
+  });
 });

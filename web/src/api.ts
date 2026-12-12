@@ -549,3 +549,147 @@ export function getGroupPurchases(
     `/api/groups/${encodeURIComponent(groupId)}/purchases/${year}/${month}`,
   );
 }
+
+export type Bill = {
+  id: string;
+  name: string;
+  due_day: number;
+  // null: "varia", o valor entra a cada mês.
+  amount_cents: number | null;
+  payment_method_id: string;
+  group_id: string | null;
+  created_by_person_id: string;
+  installments_total: number | null;
+  start_year: number | null;
+  start_month: number | null;
+  active: boolean;
+  shares: PurchaseShare[];
+};
+
+export type NewBill = {
+  name: string;
+  due_day: number;
+  amount_cents: number | null;
+  payment_method_id: string;
+  group_id?: string | null;
+  installments_total?: number | null;
+  start_year?: number | null;
+  start_month?: number | null;
+  shares?: PurchaseShare[];
+};
+
+// O grupo da conta não muda depois de criada.
+export type BillPatch = Partial<Omit<NewBill, "group_id">>;
+
+export function listBills(): Promise<Bill[]> {
+  return apiFetch<Bill[]>("/api/bills");
+}
+
+export function createBill(data: NewBill): Promise<Bill> {
+  return apiFetch<Bill>("/api/bills", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateBill(id: string, data: BillPatch): Promise<Bill> {
+  return apiFetch<Bill>(`/api/bills/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+}
+
+// Encerra a conta: os pagamentos antigos ficam.
+export function closeBill(id: string): Promise<void> {
+  return apiFetch<void>(`/api/bills/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export type MonthBill = {
+  bill_id: string;
+  name: string;
+  due_date: string;
+  status: "paga" | "a_pagar";
+  // null: "varia" ainda sem histórico para estimar.
+  amount_cents: number | null;
+  estimated: boolean;
+  installment_number: number | null;
+  installment_total: number | null;
+  payment_method_id: string;
+  group_id: string | null;
+  purchase_id: string | null;
+  can_edit: boolean;
+};
+
+export function getMonthBills(
+  year: number,
+  month: number,
+): Promise<MonthBill[]> {
+  return apiFetch<MonthBill[]>(`/api/bills/month/${year}/${month}`);
+}
+
+export function markBillPaid(
+  id: string,
+  year: number,
+  month: number,
+  amountCents: number,
+): Promise<MonthBill> {
+  return apiFetch<MonthBill>(
+    `/api/bills/${encodeURIComponent(id)}/payments/${year}/${month}`,
+    { method: "PUT", body: JSON.stringify({ amount_cents: amountCents }) },
+  );
+}
+
+export function unmarkBillPaid(
+  id: string,
+  year: number,
+  month: number,
+): Promise<void> {
+  return apiFetch<void>(
+    `/api/bills/${encodeURIComponent(id)}/payments/${year}/${month}`,
+    { method: "DELETE" },
+  );
+}
+
+export type MonthCard = {
+  payment_method_id: string;
+  name: string;
+  total_cents: number;
+  closing_date: string;
+  due_date: string;
+  status: "aberta" | "fechada";
+};
+
+export type MonthSummary = {
+  year: number;
+  month: number;
+  // A parte de quem pede; by_source soma exatamente este total.
+  total_cents: number;
+  estimated: boolean;
+  by_source: { cards: number; bills: number; cash: number };
+  // Cartões e contas trazem o valor cheio, o que é cobrado.
+  cards: MonthCard[];
+  bills: { paid_count: number; count: number; total_cents: number };
+  income: {
+    received_cents: number;
+    expected_cents: number;
+    leftover_cents: number;
+    estimated: boolean;
+    people: {
+      person_id: string;
+      name: string;
+      shared: boolean;
+      total_cents: number | null;
+    }[];
+    // total_cents null: alguém do grupo não mostra a renda.
+    groups: { group_id: string; name: string; total_cents: number | null }[];
+  };
+};
+
+export function getMonthSummary(
+  year: number,
+  month: number,
+): Promise<MonthSummary> {
+  return apiFetch<MonthSummary>(`/api/months/${year}/${month}/summary`);
+}

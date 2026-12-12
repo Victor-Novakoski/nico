@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { formatCents } from "@/lib/money";
+import { MONTHS, shiftPeriod, type Period } from "@/lib/period";
 import {
   ApiError,
   getCurrentInvoice,
@@ -12,23 +13,6 @@ import {
   type PaymentMethod,
   type Person,
 } from "../api";
-
-const MONTHS = [
-  "janeiro",
-  "fevereiro",
-  "março",
-  "abril",
-  "maio",
-  "junho",
-  "julho",
-  "agosto",
-  "setembro",
-  "outubro",
-  "novembro",
-  "dezembro",
-];
-
-type Period = { year: number; month: number };
 
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
@@ -42,20 +26,20 @@ function formatDayMonth(iso: string): string {
   return `${day}/${month}`;
 }
 
-function shiftPeriod(p: Period, delta: number): Period {
-  const index = p.year * 12 + (p.month - 1) + delta;
-  return { year: Math.floor(index / 12), month: (index % 12) + 1 };
-}
+// Cartão e mês em que a tela abre; sem isso, a fatura aberta do primeiro cartão.
+export type InvoiceTarget = { cardId: string; period: Period };
 
-export function Invoice() {
+export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
   const [cards, setCards] = useState<PaymentMethod[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [cardId, setCardId] = useState("");
   // null = open (current) invoice
-  const [period, setPeriod] = useState<Period | null>(null);
+  const [period, setPeriod] = useState<Period | null>(target?.period ?? null);
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
+
+  const targetCardId = target?.cardId;
 
   useEffect(() => {
     let active = true;
@@ -65,7 +49,8 @@ export function Invoice() {
         const credit = methods.filter((m) => m.kind === "credito");
         setCards(credit);
         setPeople(ppl);
-        setCardId(credit[0]?.id ?? "");
+        const wanted = credit.find((c) => c.id === targetCardId);
+        setCardId((wanted ?? credit[0])?.id ?? "");
         if (credit.length === 0) setLoading(false);
       })
       .catch((err) => {
@@ -76,7 +61,7 @@ export function Invoice() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [targetCardId]);
 
   useEffect(() => {
     if (!cardId) return;
