@@ -1,15 +1,19 @@
 """Gastos à vista (débito, Pix e dinheiro) de um mês, com total por pessoa (decisão 010)."""
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path
 from pydantic import BaseModel
 
-from nico import billing, scope
+from nico import billing, dates, scope, spending
+from nico import bills as bills_core
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.routes.bill_payments import _month_items
+from nico.routes.income_month import income_month
+from nico.routes.invoices import _build, _card
 
 router = APIRouter(prefix="/api/months")
 
@@ -82,3 +86,61 @@ def cash_month(
         pending_count=sum(1 for i in items if i.status == "pendente"),
         items=items,
     )
+
+
+@router.get("/{year}/{month}/summary")
+def month_summary(
+    year: Annotated[int, Path(ge=2000, le=2100)],
+    month: Annotated[int, Path(ge=1, le=12)],
+    conn: Conn,
+    user: User,
+) -> dict[str, Any]:
+    """O mês inteiro de quem pede: total (igual ao do `my_spending`), origens, cartões e contas."""
+    me = UUID(user.person_id)
+    by_source, estimated = spending.spending_by_source(conn, me, year, month)
+
+    today = dates.today_sp()
+    cards = []
+    for method_id, name in conn.execute(
+        "select id, name from payment_method"
+        " where kind = 'credito' and owner_person_id = %s order by name, id",
+        (me,),
+    ).fetchall():
+        invoice = _build(conn, method_id, _card(conn, method_id, user.person_id), year, month)
+        cards.append(
+            {
+                "payment_method_id": method_id,
+                "name": name,
+                "total_cents": invoice.total_cents,
+                "closing_date": invoice.closing_date,
+                "due_date": invoice.due_date,
+                "status": "fechada" if today >= invoice.closing_date else "aberta",
+            }
+        )
+
+    items = _month_items(conn, me, year, month)
+    income = income_month(year, month, conn, user)
+    return {
+        "year": year,
+        "month": month,
+        "total_cents": sum(by_source.values()),
+        "estimated": estimated,
+        "by_source": by_source,
+        "cards": cards,
+        "bills": {
+            "paid_count": sum(1 for b in items if b["status"] == bills_core.PAID),
+            "count": len(items),
+            "total_cents": sum(b["amount_cents"] or 0 for b in items),
+        },
+        "income": {
+            k: income[k]
+            for k in (
+                "received_cents",
+                "expected_cents",
+                "leftover_cents",
+                "estimated",
+                "people",
+                "groups",
+            )
+        },
+    }
