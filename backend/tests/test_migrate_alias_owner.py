@@ -56,6 +56,7 @@ def test_existing_aliases_get_the_method_owner(conn, old_dir):
         "004_apelido_por_dono.sql",
         "005_contas_fixas.sql",
         "006_renda.sql",
+        "007_convite_de_membro.sql",
     ]
 
     rows = dict(conn.execute("select alias, owner_person_id from payment_method_alias"))

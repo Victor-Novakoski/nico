@@ -90,6 +90,15 @@ def test_duplicate_username_is_refused_without_leaking(db, monkeypatch, capsys):
     assert PASSWORD not in out.out + out.err
 
 
+@needs_db
+def test_person_with_login_is_refused_with_own_message(db, monkeypatch, capsys):
+    _run(monkeypatch, capsys, [PASSWORD, PASSWORD])
+    code, out = _run(monkeypatch, capsys, [PASSWORD, PASSWORD], args=("outro", "Ana Teste"))
+    assert code == 1 and "já tem um usuário" in out.err
+    assert PASSWORD not in out.out + out.err
+    assert db.execute("select count(*) from app_user").fetchone()[0] == 1
+
+
 def test_missing_database_url_is_clear(monkeypatch, capsys):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert cu.main(["ana", "Ana Teste"]) == 1

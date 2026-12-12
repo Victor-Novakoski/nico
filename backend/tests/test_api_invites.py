@@ -98,7 +98,7 @@ def test_lookup_shows_only_group_and_inviter(world):
     token = _invite(world)
     r = world.anon.post("/api/invites/lookup", json={"token": token})
     assert r.status_code == 200
-    assert r.json() == {"group_name": "Casa", "invited_by": "Ana"}
+    assert r.json() == {"group_name": "Casa", "invited_by": "Ana", "person_name": None}
 
 
 def test_unknown_token_404_and_bad_body_422(world):
@@ -361,7 +361,8 @@ def test_list_shows_only_open_invites_without_token_or_hash(world):
     r = world.c["Ana"].get(f"/api/groups/{world.group}/invites")
     assert r.status_code == 200
     assert [i["id"] for i in r.json()] == [_invite_id(world, open_token)]
-    assert set(r.json()[0]) == {"id", "created_by", "expires_at"}
+    assert set(r.json()[0]) == {"id", "created_by", "expires_at", "person_name"}
+    assert r.json()[0]["person_name"] is None
     assert r.json()[0]["created_by"] == "Ana"
     stored = _rows(world, "select token_hash from group_invite where used_at is null")[0][0]
     assert open_token not in r.text and stored not in r.text
@@ -458,3 +459,224 @@ def test_cancel_twice_is_404_on_second(world):
     url = f"/api/groups/{world.group}/invites/{_invite_id(world, token)}"
     assert world.c["Ana"].delete(url).status_code == 204
     assert world.c["Ana"].delete(url).status_code == 404
+
+
+# --- Convite ligado a um membro sem login (#202) ---
+
+
+def _add_person(w, name="Eva Semlogin", group=None) -> str:
+    with psycopg.connect(w.db) as conn:
+        pid = conn.execute("insert into person (name) values (%s) returning id", (name,)).fetchone()
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
+            (group or w.group, pid[0]),
+        )
+    return str(pid[0])
+
+
+def _linked(w, person_id) -> str:
+    r = w.c["Ana"].post(f"/api/groups/{w.group}/invites", json={"person_id": person_id})
+    assert r.status_code == 201, r.text
+    return r.json()["token"]
+
+
+def _login_body(token, username="eva", password="outra-senha-77"):
+    return {"token": token, "username": username, "password": password}
+
+
+def _give_login(w, person_id, username="eva-antiga"):
+    with psycopg.connect(w.db) as conn:
+        conn.execute(
+            "insert into app_user (person_id, username, password_hash) values (%s, %s, 'x')",
+            (person_id, username),
+        )
+
+
+def test_linked_happy_path_gives_login_to_same_person(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    members_before = _rows(world, "select group_id, person_id, role from group_member order by 2")
+    people_before = _rows(world, "select count(*) from person")[0][0]
+    r = world.anon.post("/api/invites/accept", json=_login_body(token))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"group_id": world.group, "group_name": "Casa", "username": "eva"}
+    assert _rows(world, "select person_id::text from app_user where username = 'eva'") == [(eva,)]
+    assert _rows(world, "select name from person where id = %s", (eva,)) == [("Eva Semlogin",)]
+    assert _rows(world, "select count(*) from person")[0][0] == people_before
+    after = _rows(world, "select group_id, person_id, role from group_member order by 2")
+    assert after == members_before
+    assert _rows(world, "select ai_enabled from app_user where username = 'eva'") == [(False,)]
+    assert _used(world)
+    me = world.anon.get("/api/me")
+    assert me.status_code == 200 and me.json()["username"] == "eva"
+    assert [g["name"] for g in world.anon.get("/api/groups").json()] == ["Casa"]
+
+
+def test_linked_ignores_name_sent(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.anon.post("/api/invites/accept", json={**_login_body(token), "name": "Outro Nome"})
+    assert r.status_code == 200
+    assert _rows(world, "select name from person where id = %s", (eva,)) == [("Eva Semlogin",)]
+    assert _rows(world, "select count(*) from person where name = 'Outro Nome'")[0][0] == 0
+
+
+def test_linked_lookup_and_list_show_person_name(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.anon.post("/api/invites/lookup", json={"token": token})
+    assert r.json() == {"group_name": "Casa", "invited_by": "Ana", "person_name": "Eva Semlogin"}
+    listed = world.c["Ana"].get(f"/api/groups/{world.group}/invites").json()
+    assert [i["person_name"] for i in listed] == ["Eva Semlogin"]
+
+
+def test_linked_person_gained_login_after_invite_is_410(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    _give_login(world, eva)
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
+    r = world.anon.post("/api/invites/accept", json=_login_body(token))
+    assert r.status_code == 410
+    assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
+    assert _rows(world, "select count(*) from app_user where username = 'eva'")[0][0] == 0
+
+
+def test_linked_person_left_group_is_410(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    with psycopg.connect(world.db) as conn:
+        conn.execute("delete from group_member where person_id = %s", (eva,))
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
+    assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 410
+    assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
+
+
+def test_linked_person_joined_other_group_after_invite_is_410(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    other = world.c["Bia"].post("/api/groups", json={"name": "Outra"}).json()["id"]
+    with psycopg.connect(world.db) as conn:
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
+            (other, eva),
+        )
+    assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
+    assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 410
+    assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
+    assert _rows(world, "select count(*) from app_user where username = 'eva'")[0][0] == 0
+
+
+def test_create_for_person_of_other_group_is_404(world):
+    other = world.c["Bia"].post("/api/groups", json={"name": "Outra"}).json()["id"]
+    zeca = _add_person(world, "Zeca Alheio", group=other)
+    r = world.c["Ana"].post(f"/api/groups/{world.group}/invites", json={"person_id": zeca})
+    assert r.status_code == 404
+    unknown = "00000000-0000-4000-8000-000000000001"
+    r = world.c["Ana"].post(f"/api/groups/{world.group}/invites", json={"person_id": unknown})
+    assert r.status_code == 404
+    assert _rows(world, "select count(*) from group_invite")[0][0] == 0
+
+
+def test_create_for_person_in_two_groups_is_409(world):
+    eva = _add_person(world)
+    other = world.c["Bia"].post("/api/groups", json={"name": "Outra"}).json()["id"]
+    with psycopg.connect(world.db) as conn:
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
+            (other, eva),
+        )
+    r = world.c["Ana"].post(f"/api/groups/{world.group}/invites", json={"person_id": eva})
+    assert r.status_code == 409
+    assert _rows(world, "select count(*) from group_invite")[0][0] == 0
+
+
+def test_create_for_person_with_login_is_409(world):
+    _make_member(world, "Bia")
+    r = world.c["Ana"].post(
+        f"/api/groups/{world.group}/invites", json={"person_id": world.ids["Bia"]}
+    )
+    assert r.status_code == 409
+    assert _rows(world, "select count(*) from group_invite")[0][0] == 0
+
+
+def test_create_linked_as_plain_member_is_403_and_extra_field_is_422(world):
+    eva = _add_person(world)
+    _make_member(world, "Bia")
+    url = f"/api/groups/{world.group}/invites"
+    assert world.c["Bia"].post(url, json={"person_id": eva}).status_code == 403
+    assert world.c["Ana"].post(url, json={"person_id": eva, "extra": 1}).status_code == 422
+    assert world.c["Ana"].post(url, json={"person_id": "nao-e-uuid"}).status_code == 422
+    assert _rows(world, "select count(*) from group_invite")[0][0] == 0
+
+
+def test_create_with_empty_object_is_a_plain_invite(world):
+    r = world.c["Ana"].post(f"/api/groups/{world.group}/invites", json={})
+    assert r.status_code == 201
+    assert _rows(world, "select person_id from group_invite") == [(None,)]
+
+
+def test_linked_accept_while_logged_in_is_409_and_keeps_invite(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.c["Bia"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 409
+    assert "conta nova" in r.json()["detail"]
+    assert not _used(world)
+    assert (
+        _rows(world, "select count(*) from group_member where person_id = %s", (world.ids["Bia"],))[
+            0
+        ][0]
+        == 0
+    )
+    assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 200
+
+
+def test_linked_repeated_username_is_409_and_keeps_invite(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.anon.post("/api/invites/accept", json=_login_body(token, username="BIA"))
+    assert r.status_code == 409
+    assert not _used(world)
+    assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 200
+
+
+@pytest.mark.parametrize("changes", [{"password": "curta"}, {"username": "ab"}, {"username": None}])
+def test_linked_invalid_fields_422_without_echo(world, changes):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.anon.post("/api/invites/accept", json={**_login_body(token), **changes})
+    assert r.status_code == 422
+    assert token not in r.text and "outra-senha-77" not in r.text and "curta" not in r.text
+    assert not _used(world)
+
+
+def test_linked_concurrent_invites_for_same_person_only_one_wins(world):
+    eva = _add_person(world)
+    tokens = [_linked(world, eva), _linked(world, eva)]
+    results: list[int] = []
+
+    def go(token, username):
+        c = TestClient(world.app, base_url="https://testserver")
+        results.append(
+            c.post("/api/invites/accept", json=_login_body(token, username=username)).status_code
+        )
+
+    threads = [
+        threading.Thread(target=go, args=pair)
+        for pair in zip(tokens, ("eva1x", "eva2x"), strict=True)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == [200, 410]
+    assert _rows(world, "select count(*) from app_user where person_id = %s", (eva,))[0][0] == 1
+
+
+def test_cancel_linked_invite(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.c["Ana"].delete(f"/api/groups/{world.group}/invites/{_invite_id(world, token)}")
+    assert r.status_code == 204
+    assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 404
+    assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
