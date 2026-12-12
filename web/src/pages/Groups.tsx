@@ -4,20 +4,23 @@ import { Input } from "@/components/ui/input";
 import {
   ApiError,
   addGroupPerson,
+  cancelInvite,
   createGroup,
   createInvite,
   getGroup,
   leaveGroup,
   listGroups,
+  listInvites,
   type GroupDetail,
   type GroupSummary,
+  type OpenInvite,
 } from "../api";
 import { GroupBalance } from "./GroupBalance";
 import { GroupPrivacy } from "./GroupPrivacy";
 
 type Props = { personId: string | null; initialGroupId?: string | null };
 
-type Invite = { link: string; expiresAt: string };
+type Invite = { link: string; expiresAt: string; personName: string | null };
 
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
@@ -170,6 +173,14 @@ function GroupView({
   const [notice, setNotice] = useState<string | null>(null);
   const linkRef = useRef<HTMLInputElement>(null);
 
+  // null: ainda não carregou ou falhou (invitesError diz qual).
+  const [openInvites, setOpenInvites] = useState<OpenInvite[] | null>(null);
+  const [invitesError, setInvitesError] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const isOwner = group?.role === "dono";
+
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState<string | null>(null);
@@ -190,6 +201,33 @@ function GroupView({
       active = false;
     };
   }, [groupId]);
+
+  async function loadInvites() {
+    try {
+      setOpenInvites(await listInvites(groupId));
+      setInvitesError(null);
+    } catch {
+      setInvitesError("Não deu para carregar os convites abertos.");
+    }
+  }
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let active = true;
+    listInvites(groupId)
+      .then((list) => {
+        if (!active) return;
+        setOpenInvites(list);
+        setInvitesError(null);
+      })
+      .catch(() => {
+        if (active)
+          setInvitesError("Não deu para carregar os convites abertos.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [groupId, isOwner]);
 
   async function handleAddPerson(e: FormEvent) {
     e.preventDefault();
@@ -222,20 +260,45 @@ function GroupView({
     setAdding(false);
   }
 
-  async function handleInvite() {
+  async function handleInvite(member?: { id: string; name: string }) {
     setInviting(true);
     setInviteError(null);
     setNotice(null);
     try {
-      const res = await createInvite(groupId);
+      const res = await createInvite(groupId, member?.id);
       setInvite({
         link: `${window.location.origin}/#convite=${res.token}`,
         expiresAt: res.expires_at,
+        personName: member?.name ?? null,
       });
+      void loadInvites();
     } catch (err) {
       setInviteError(errorMessage(err));
     }
     setInviting(false);
+  }
+
+  async function handleCancelInvite(inviteId: string) {
+    setCancellingId(inviteId);
+    setCancelError(null);
+    try {
+      await cancelInvite(groupId, inviteId);
+      setOpenInvites((list) => (list ?? []).filter((i) => i.id !== inviteId));
+      // A lista não traz o token: não dá para saber se o link na tela é este.
+      setInvite(null);
+      setNotice(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        // Já foi usado ou cancelado em outro lugar.
+        setInvite(null);
+        setNotice(null);
+        await loadInvites();
+      } else {
+        setCancelError(errorMessage(err));
+      }
+    }
+    setConfirmCancelId(null);
+    setCancellingId(null);
   }
 
   async function handleShare() {
@@ -342,11 +405,25 @@ function GroupView({
                   className="flex min-h-11 items-center justify-between rounded-xl border border-border bg-card p-3 text-card-foreground"
                 >
                   <span>{m.name}</span>
-                  {tags.length > 0 && (
-                    <span className="text-muted-foreground">
-                      {tags.join(" · ")}
-                    </span>
-                  )}
+                  <span className="flex items-center gap-2">
+                    {tags.length > 0 && (
+                      <span className="text-muted-foreground">
+                        {tags.join(" · ")}
+                      </span>
+                    )}
+                    {isOwner && m.has_login === false && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11"
+                        aria-label={`Convidar ${m.name}`}
+                        disabled={inviting}
+                        onClick={() => void handleInvite(m)}
+                      >
+                        Convidar
+                      </Button>
+                    )}
+                  </span>
                 </li>
               );
             })}
@@ -376,13 +453,18 @@ function GroupView({
                 <Button
                   type="button"
                   disabled={inviting}
-                  onClick={handleInvite}
+                  onClick={() => void handleInvite()}
                 >
                   {inviting ? "Gerando…" : "Convidar"}
                 </Button>
               )}
               {invite && (
                 <>
+                  {invite.personName && (
+                    <p className="m-0">
+                      Link para {invite.personName} criar a própria conta
+                    </p>
+                  )}
                   <label htmlFor="invite-link" className="font-semibold">
                     Link do convite
                   </label>
@@ -412,7 +494,7 @@ function GroupView({
                     type="button"
                     variant="ghost"
                     disabled={inviting}
-                    onClick={handleInvite}
+                    onClick={() => void handleInvite()}
                   >
                     {inviting ? "Gerando…" : "Gerar link para outra pessoa"}
                   </Button>
@@ -427,6 +509,77 @@ function GroupView({
                 <p role="alert" className="m-0 text-destructive">
                   {inviteError}
                 </p>
+              )}
+
+              {invitesError && (
+                <p role="status" className="m-0 text-muted-foreground">
+                  {invitesError}
+                </p>
+              )}
+              {openInvites && openInvites.length > 0 && (
+                <>
+                  <h3 className="mt-2 font-semibold">Convites abertos</h3>
+                  {cancelError && (
+                    <p role="alert" className="m-0 text-destructive">
+                      {cancelError}
+                    </p>
+                  )}
+                  <ul className="flex list-none flex-col gap-2 p-0">
+                    {openInvites.map((i) => (
+                      <li
+                        key={i.id}
+                        className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground"
+                      >
+                        <span>
+                          {i.person_name
+                            ? `Para ${i.person_name}`
+                            : "Para alguém novo"}
+                          <span className="text-muted-foreground">
+                            {" "}
+                            · vale até {formatDay(i.expires_at)}
+                          </span>
+                        </span>
+                        {confirmCancelId === i.id ? (
+                          <>
+                            <p className="m-0">Cancelar este convite?</p>
+                            <Button
+                              type="button"
+                              variant="destructive"
+                              className="min-h-11"
+                              disabled={cancellingId === i.id}
+                              onClick={() => void handleCancelInvite(i.id)}
+                            >
+                              {cancellingId === i.id
+                                ? "Cancelando…"
+                                : "Sim, cancelar convite"}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="min-h-11"
+                              disabled={cancellingId === i.id}
+                              onClick={() => setConfirmCancelId(null)}
+                            >
+                              Manter convite
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11"
+                            onClick={() => {
+                              setCancelError(null);
+                              setConfirmCancelId(i.id);
+                            }}
+                          >
+                            Cancelar
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               )}
             </section>
           )}

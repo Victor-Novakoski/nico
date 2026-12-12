@@ -9,6 +9,7 @@ import {
   me,
   type InviteAccepted,
   type InviteInfo,
+  type InviteSignup,
 } from "../api";
 import { Login } from "./Login";
 
@@ -93,11 +94,7 @@ export function AcceptInvite({
     };
   }, [token, attempt]);
 
-  async function submit(signup?: {
-    username: string;
-    name: string;
-    password: string;
-  }) {
+  async function submit(signup?: InviteSignup) {
     if (busy.current) return;
     busy.current = true;
     setSubmitting(true);
@@ -149,11 +146,12 @@ export function AcceptInvite({
 
   function handleSignup(e: FormEvent) {
     e.preventDefault();
-    void submit({
-      username: signupUsername.trim(),
-      name: name.trim(),
-      password,
-    });
+    const base = { username: signupUsername.trim(), password };
+    void submit(
+      lookup.status === "ok" && lookup.info.person_name
+        ? base
+        : { ...base, name: name.trim() },
+    );
   }
 
   if (lookup.status === "loading") {
@@ -206,6 +204,44 @@ export function AcceptInvite({
 
   const { info } = lookup;
   const title = `${info.invited_by} te convidou para ${info.group_name}`;
+  const linkedName = info.person_name || null;
+
+  if (username && linkedName) {
+    return (
+      <main className="mx-auto max-w-[400px] px-4 py-8">
+        <h1 className="mb-2 font-display text-3xl font-semibold">{title}</h1>
+        <p className="mb-4 text-muted-foreground">
+          Este convite é para criar a conta de {linkedName}. Para usar o link,
+          saia da conta atual ({username}).
+        </p>
+        {error && (
+          <p role="alert" className="mb-2 text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button
+            type="button"
+            size="lg"
+            className="min-h-11"
+            disabled={submitting}
+            onClick={() => void handleLogout()}
+          >
+            {submitting ? "Saindo…" : "Sair e criar a conta"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11"
+            disabled={submitting}
+            onClick={onDismiss}
+          >
+            Agora não
+          </Button>
+        </div>
+      </main>
+    );
+  }
 
   if (username) {
     return (
@@ -253,7 +289,7 @@ export function AcceptInvite({
     );
   }
 
-  if (showLogin) {
+  if (showLogin && !linkedName) {
     return (
       <Login
         onLoggedIn={onLoggedIn}
@@ -275,7 +311,9 @@ export function AcceptInvite({
     <main className="mx-auto max-w-[400px] px-4 py-8">
       <h1 className="mb-2 font-display text-3xl font-semibold">{title}</h1>
       <p className="mb-4 text-muted-foreground">
-        Crie sua conta para entrar no grupo.
+        {linkedName
+          ? `Você vai entrar como ${linkedName}. Escolha um usuário e uma senha.`
+          : "Crie sua conta para entrar no grupo."}
       </p>
       <form onSubmit={handleSignup} className="flex flex-col gap-2">
         <label htmlFor="signup-username" className="font-semibold">
@@ -294,18 +332,22 @@ export function AcceptInvite({
           value={signupUsername}
           onChange={(e) => setSignupUsername(e.target.value)}
         />
-        <label htmlFor="signup-name" className="font-semibold">
-          Seu nome
-        </label>
-        <Input
-          id="signup-name"
-          name="name"
-          autoComplete="name"
-          required
-          maxLength={80}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
+        {!linkedName && (
+          <>
+            <label htmlFor="signup-name" className="font-semibold">
+              Seu nome
+            </label>
+            <Input
+              id="signup-name"
+              name="name"
+              autoComplete="name"
+              required
+              maxLength={80}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </>
+        )}
         <label htmlFor="signup-password" className="font-semibold">
           Senha
         </label>
@@ -335,14 +377,16 @@ export function AcceptInvite({
               ? "Tentar de novo"
               : "Criar conta e entrar"}
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={submitting}
-          onClick={() => setShowLogin(true)}
-        >
-          Já tenho conta
-        </Button>
+        {!linkedName && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={submitting}
+            onClick={() => setShowLogin(true)}
+          >
+            Já tenho conta
+          </Button>
+        )}
       </form>
     </main>
   );

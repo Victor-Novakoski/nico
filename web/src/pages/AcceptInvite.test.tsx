@@ -371,4 +371,104 @@ describe("AcceptInvite", () => {
     expect(calls(fn, "POST /api/invites/lookup")[1]).toContain("outro-token");
     expect(window.location.hash).toBe("");
   });
+
+  describe("convite ligado a um membro", () => {
+    const LINKED = {
+      "POST /api/invites/lookup": () =>
+        jsonResponse(200, {
+          group_name: "Casa",
+          invited_by: "Beto",
+          person_name: "Bia",
+        }),
+    };
+
+    it("sem login: mostra o nome, pede só usuário e senha e envia só isso", async () => {
+      const fn = mockApi({ loggedIn: false }, LINKED);
+      render(<App />);
+      await screen.findByRole("heading", {
+        name: "Beto te convidou para Casa",
+      });
+      expect(
+        screen.getByText(
+          "Você vai entrar como Bia. Escolha um usuário e uma senha.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText("Seu nome")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Já tenho conta" }),
+      ).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Usuário"), {
+        target: { value: "bia" },
+      });
+      fireEvent.change(screen.getByLabelText("Senha"), {
+        target: { value: "senha-de-teste" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Criar conta e entrar" }),
+      );
+      await screen.findByRole("heading", { name: "Casa" });
+      expect(JSON.parse(calls(fn, "POST /api/invites/accept")[0])).toEqual({
+        token: TOKEN,
+        username: "bia",
+        password: "senha-de-teste",
+      });
+    });
+
+    it("409 no cadastro mostra a mensagem da API", async () => {
+      mockApi(
+        { loggedIn: false },
+        {
+          ...LINKED,
+          "POST /api/invites/accept": () =>
+            jsonResponse(409, { detail: "Esse usuário já existe." }),
+        },
+      );
+      render(<App />);
+      await screen.findByLabelText("Usuário");
+      fireEvent.change(screen.getByLabelText("Usuário"), {
+        target: { value: "bia" },
+      });
+      fireEvent.change(screen.getByLabelText("Senha"), {
+        target: { value: "senha-de-teste" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Criar conta e entrar" }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Esse usuário já existe.",
+      );
+    });
+
+    it("com login aberto: explica, sai da conta e não oferece entrar no grupo", async () => {
+      const fn = mockApi({ loggedIn: true }, LINKED);
+      render(<App />);
+      await screen.findByRole("heading", {
+        name: "Beto te convidou para Casa",
+      });
+      expect(
+        screen.getByText(/criar a conta de Bia.*saia da conta atual/),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Entrar no grupo" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Agora não" })).toBeVisible();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Sair e criar a conta" }),
+      );
+      await screen.findByText(
+        "Você vai entrar como Bia. Escolha um usuário e uma senha.",
+      );
+      expect(calls(fn, "POST /api/logout")).toHaveLength(1);
+      expect(calls(fn, "POST /api/invites/accept")).toHaveLength(0);
+    });
+
+    it("convite comum continua pedindo o nome e oferecendo Já tenho conta", async () => {
+      mockApi({ loggedIn: false });
+      render(<App />);
+      await screen.findByLabelText("Seu nome");
+      expect(
+        screen.getByRole("button", { name: "Já tenho conta" }),
+      ).toBeInTheDocument();
+    });
+  });
 });

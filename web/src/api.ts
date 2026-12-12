@@ -185,12 +185,35 @@ export function addGroupPerson(
   });
 }
 
+// Com `personId`, o convite é para um membro sem login; sem ele, é comum.
 export function createInvite(
   groupId: string,
+  personId?: string,
 ): Promise<{ token: string; expires_at: string }> {
   return apiFetch(`/api/groups/${encodeURIComponent(groupId)}/invites`, {
     method: "POST",
+    ...(personId ? { body: JSON.stringify({ person_id: personId }) } : {}),
   });
+}
+
+export type OpenInvite = {
+  id: string;
+  created_by: string;
+  expires_at: string;
+  person_name: string | null;
+};
+
+export function listInvites(groupId: string): Promise<OpenInvite[]> {
+  return apiFetch<OpenInvite[]>(
+    `/api/groups/${encodeURIComponent(groupId)}/invites`,
+  );
+}
+
+export function cancelInvite(groupId: string, inviteId: string): Promise<void> {
+  return apiFetch<void>(
+    `/api/groups/${encodeURIComponent(groupId)}/invites/${encodeURIComponent(inviteId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function leaveGroup(groupId: string): Promise<void> {
@@ -401,9 +424,19 @@ export function updateSettings(data: SettingsPatch): Promise<Settings> {
   });
 }
 
-export type InviteInfo = { group_name: string; invited_by: string };
+export type InviteInfo = {
+  group_name: string;
+  invited_by: string;
+  // Nome do membro para quem o convite foi feito (null: convite comum).
+  person_name?: string | null;
+};
 
-export type InviteSignup = { username: string; name: string; password: string };
+// Em convite ligado a um membro, o nome já existe e não é enviado.
+export type InviteSignup = {
+  username: string;
+  name?: string;
+  password: string;
+};
 
 export type InviteAccepted = {
   group_id: string;
