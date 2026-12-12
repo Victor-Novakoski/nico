@@ -130,3 +130,64 @@ def test_only_who_launched_with_own_method_moves_scope(logged_client, db_url):
     response = logged_client.patch(f"{URL}/{created['id']}", json={"group_id": None})
     assert response.status_code == 404
     assert logged_client.get(f"{URL}/{created['id']}").json()["group_id"] == group
+
+
+def _snapshot(client, purchase_id) -> dict:
+    data = client.get(f"{URL}/{purchase_id}").json()
+    return {k: v for k, v in data.items() if k != "status"}
+
+
+def test_member_confirms_group_purchase_only(logged_client, db_url):
+    group, _, _, method = _setup(logged_client, db_url)
+    created = logged_client.post(URL, json=body(method, group_id=group, installments=3)).json()
+    assert created["status"] == "pendente"
+    before = _snapshot(logged_client, created["id"])
+    caio = _login_as("Caio")
+    url = f"{URL}/{created['id']}"
+    response = caio.patch(url, json={"status": "conferido"})
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "conferido"
+    assert _snapshot(logged_client, created["id"]) == before
+    again = caio.patch(url, json={"status": "conferido"})
+    assert again.status_code == 200
+    assert again.json()["status"] == "conferido"
+
+
+def test_member_confirm_with_other_field_or_back_to_pending_is_404(logged_client, db_url):
+    group, _, _, method = _setup(logged_client, db_url)
+    created = logged_client.post(URL, json=body(method, group_id=group)).json()
+    url = f"{URL}/{created['id']}"
+    caio = _login_as("Caio")
+    mixed = caio.patch(url, json={"status": "conferido", "description": "X"})
+    assert mixed.status_code == 404
+    assert logged_client.get(url).json()["status"] == "pendente"
+    assert logged_client.get(url).json()["description"] == "Mercado"
+    assert caio.patch(url, json={"status": "conferido"}).status_code == 200
+    assert caio.patch(url, json={"status": "pendente"}).status_code == 404
+    assert logged_client.get(url).json()["status"] == "conferido"
+
+
+def test_non_member_and_ex_member_cannot_confirm(logged_client, db_url):
+    group, caio, duda, method = _setup(logged_client, db_url)
+    created = logged_client.post(URL, json=body(method, group_id=group)).json()
+    url = f"{URL}/{created['id']}"
+    assert _login_as("Duda").patch(url, json={"status": "conferido"}).status_code == 404
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "delete from group_member where group_id = %s and person_id = %s", (group, caio)
+        )
+    assert _login_as("Caio").patch(url, json={"status": "conferido"}).status_code == 404
+    assert logged_client.get(url).json()["status"] == "pendente"
+
+
+def test_member_cannot_confirm_visible_personal_purchase(logged_client, db_url):
+    group, caio, _, method = _setup(logged_client, db_url)
+    me = logged_client.get("/api/me").json()["person_id"]
+    with psycopg.connect(db_url) as conn:
+        conn.execute("update group_member set show_expenses = 'todos' where person_id = %s", (me,))
+    created = logged_client.post(URL, json=body(method)).json()
+    url = f"{URL}/{created['id']}"
+    caio_client = _login_as("Caio")
+    assert caio_client.get(url).status_code == 200
+    assert caio_client.patch(url, json={"status": "conferido"}).status_code == 404
+    assert logged_client.get(url).json()["status"] == "pendente"
