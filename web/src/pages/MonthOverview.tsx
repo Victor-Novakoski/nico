@@ -119,8 +119,7 @@ function Summary({
   const { income, by_source: bySource, bills, cards } = summary;
   const tilde = (estimated: boolean) => (estimated ? "~" : "");
   const sourceTotal = bySource.cards + bySource.bills + bySource.cash;
-  // Renda "varia" sem histórico vem com 0 e estimada: ainda é uma entrada.
-  const noIncome = income.expected_cents === 0 && !income.estimated;
+  const noIncome = income.expected_cents === 0;
   const differs = income.received_cents !== income.expected_cents;
   const short = income.leftover_cents < 0;
   const leftoverLabel = short ? "Falta" : differs ? "Sobra prevista" : "Sobra";
@@ -187,10 +186,7 @@ function Summary({
             {differs && (
               <li className="flex justify-between">
                 <span>Previsto</span>
-                <span>
-                  {tilde(income.estimated)}
-                  {formatCents(income.expected_cents)}
-                </span>
+                <span>{formatCents(income.expected_cents)}</span>
               </li>
             )}
             <li className="flex justify-between font-semibold">
