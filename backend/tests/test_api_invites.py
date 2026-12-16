@@ -698,3 +698,15 @@ def test_cancel_linked_invite(world):
     assert r.status_code == 204
     assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 404
     assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
+
+
+def test_expired_token_is_410_even_when_logged_in(world):
+    token = _invite(world)
+    with psycopg.connect(world.db) as conn:
+        conn.execute("update group_invite set expires_at = now() - interval '1 minute'")
+    r = world.c["Bia"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 410
+    assert _rows(
+        world, "select count(*) from group_member where person_id = %s", (world.ids["Bia"],)
+    ) == [(0,)]
+    assert not _used(world)
