@@ -1,6 +1,6 @@
 # Evals da IA
 
-Frases com o rascunho esperado, para medir a IA a cada troca de prompt ou modelo (decisões 002 e 005).
+Frases com o rascunho esperado, para medir a IA a cada troca de prompt ou modelo (decisões 002 e 005). Métricas, notas mínimas, base medida e o roteiro dos dados reais estão na decisão 014.
 
 ## Arquivos
 
