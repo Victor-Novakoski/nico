@@ -13,7 +13,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
-from nico import groups
+from nico import groups, scope
 from nico.auth import CurrentUser, current_user
 from nico.dates import today_sp
 from nico.db import Conn
@@ -58,10 +58,6 @@ class BalanceOut(BaseModel):
     members: list[MemberBalanceOut]
     transfers: list[TransferOut]
     settlements: list[SettlementOut]
-
-
-def _lock_group(conn: psycopg.Connection, group_id: UUID) -> None:
-    conn.execute("select 1 from expense_group where id = %s for update", (group_id,))
 
 
 def _member_ids(conn: psycopg.Connection, group_id: UUID) -> set[str]:
@@ -130,7 +126,7 @@ def get_balance(group_id: UUID, conn: Conn, user: User) -> BalanceOut:
 def create_settlement(group_id: UUID, body: SettlementIn, conn: Conn, user: User) -> SettlementOut:
     me = user.person_id
     _my_role(conn, group_id, me)
-    _lock_group(conn, group_id)
+    scope.lock_group(conn, group_id)
     members = _member_ids(conn, group_id)
     payer = str(body.from_person_id) if body.from_person_id else me
     receiver = str(body.to_person_id)
@@ -186,7 +182,7 @@ def delete_settlement(group_id: UUID, settlement_id: UUID, conn: Conn, user: Use
         raise HTTPException(status_code=404, detail="Acerto não encontrado")
     if str(row[2]) != me:
         raise HTTPException(status_code=403, detail="Só quem registrou o acerto pode desfazer")
-    _lock_group(conn, group_id)
+    scope.lock_group(conn, group_id)
     members = _member_ids(conn, group_id)
     if str(row[0]) not in members or str(row[1]) not in members:
         raise HTTPException(

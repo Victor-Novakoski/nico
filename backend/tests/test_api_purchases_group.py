@@ -1,5 +1,6 @@
 """Gasto de grupo pela API: lançar, divisão padrão e quem pode alterar (decisão 013)."""
 
+import threading
 import uuid
 
 import psycopg
@@ -191,3 +192,46 @@ def test_member_cannot_confirm_visible_personal_purchase(logged_client, db_url):
     assert caio_client.get(url).status_code == 200
     assert caio_client.patch(url, json={"status": "conferido"}).status_code == 404
     assert logged_client.get(url).json()["status"] == "pendente"
+
+
+def test_group_purchase_waits_for_group_lock(logged_client, db_url):
+    """Gravar compra de grupo trava a linha do grupo: espera quem já a segura (#246)."""
+    group, _, _, method = _setup(logged_client, db_url)
+    done = threading.Event()
+    result = {}
+
+    def post():
+        result["r"] = logged_client.post(URL, json=body(method, group_id=group))
+        done.set()
+
+    with psycopg.connect(db_url) as other:
+        other.execute("select 1 from expense_group where id = %s for update", (group,))
+        thread = threading.Thread(target=post)
+        thread.start()
+        assert not done.wait(1.0), "a gravação não esperou o lock do grupo"
+        other.commit()
+    assert done.wait(10)
+    thread.join()
+    assert result["r"].status_code == 201, result["r"].text
+
+
+def test_delete_group_purchase_waits_for_group_lock(logged_client, db_url):
+    """Apagar compra de grupo também muda o saldo: espera o lock do grupo (#246)."""
+    group, _, _, method = _setup(logged_client, db_url)
+    created = logged_client.post(URL, json=body(method, group_id=group)).json()
+    done = threading.Event()
+    result = {}
+
+    def delete():
+        result["r"] = logged_client.delete(f"{URL}/{created['id']}")
+        done.set()
+
+    with psycopg.connect(db_url) as other:
+        other.execute("select 1 from expense_group where id = %s for update", (group,))
+        thread = threading.Thread(target=delete)
+        thread.start()
+        assert not done.wait(1.0), "o delete não esperou o lock do grupo"
+        other.commit()
+    assert done.wait(10)
+    thread.join()
+    assert result["r"].status_code == 204, result["r"].text
