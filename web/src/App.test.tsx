@@ -146,7 +146,7 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
-  it("Mês abre em Tudo e alterna entre Fatura, À vista e Contas", async () => {
+  it("Mês abre em Tudo e alterna entre Fatura, À vista, Contas e Entradas", async () => {
     stubSession();
     render(<App />);
     await screen.findByRole("heading", { name: "Lançar gastos" });
@@ -157,6 +157,10 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Contas" }));
     expect(
       screen.getByRole("heading", { name: "Contas do mês" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Entradas" }));
+    expect(
+      screen.getByRole("heading", { name: "Entradas do mês" }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "À vista" }));
     expect(

@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { AcceptInvite } from "./pages/AcceptInvite";
 import { Bills } from "./pages/Bills";
+import { Incomes } from "./pages/Incomes";
 import { BillsSettings } from "./pages/BillsSettings";
 import { CashMonth } from "./pages/CashMonth";
 import { Entry } from "./pages/Entry";
@@ -27,7 +28,7 @@ type State =
   | { status: "in"; username: string; personId: string | null };
 
 type Tab = "entry" | "pending" | "month" | "more";
-type MonthView = "all" | "invoice" | "cash" | "bills";
+type MonthView = "all" | "invoice" | "cash" | "bills" | "incomes";
 type MoreView = "menu" | "groups" | "payment-methods" | "bills" | "settings";
 
 const INVITE_PREFIX = "#convite=";
@@ -62,13 +63,14 @@ const MONTH_VIEWS: { id: MonthView; label: string }[] = [
   { id: "invoice", label: "Fatura" },
   { id: "cash", label: "À vista" },
   { id: "bills", label: "Contas" },
+  { id: "incomes", label: "Entradas" },
 ];
 
 export function App() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [tab, setTab] = useState<Tab>("entry");
   const [monthView, setMonthView] = useState<MonthView>("all");
-  // Mês compartilhado entre Tudo e Contas.
+  // Mês compartilhado entre Tudo, Contas e Entradas.
   const [period, setPeriod] = useState<Period>(currentPeriod);
   const [invoiceTarget, setInvoiceTarget] = useState<InvoiceTarget | null>(
     null,
@@ -252,6 +254,9 @@ export function App() {
           {monthView === "cash" && <CashMonth />}
           {monthView === "bills" && (
             <Bills period={period} onPeriodChange={setPeriod} />
+          )}
+          {monthView === "incomes" && (
+            <Incomes period={period} onPeriodChange={setPeriod} />
           )}
         </>
       )}
