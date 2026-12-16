@@ -538,3 +538,92 @@ def test_same_alias_for_different_people_without_leaking(world):
     for who in ("Ana", "Bia", "Caio"):
         [draft] = _parse(world.c[who], "50 mercado no nubank")["drafts"]
         assert draft["method_id"] == world.card[who]
+
+
+# ---- renda, contas fixas e pagamentos de conta ----
+
+
+def _income(client, **fields) -> str:
+    body = {
+        "id": str(uuid.uuid4()),
+        "description": "Freela",
+        "amount_cents": 123400,
+        "received_on": DAY,
+        "status": "conferido",
+    }
+    body.update(fields)
+    response = client.post("/api/incomes", json=body)
+    assert response.status_code == 201, response.text
+    return body["id"]
+
+
+def _recurring_income(client) -> str:
+    response = client.post(
+        "/api/incomes/recurring", json={"name": "Salário", "day": 5, "amount_cents": 500000}
+    )
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def _bill(client, method, **fields) -> str:
+    body = {"name": "Internet", "due_day": 10, "amount_cents": 9990, "payment_method_id": method}
+    body.update(fields)
+    response = client.post("/api/bills", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+@pytest.mark.parametrize("who", ["Bia", "Caio"])
+def test_cannot_edit_or_delete_someone_elses_income(world, who):
+    income = _income(world.c["Ana"])
+    recurring = _recurring_income(world.c["Ana"])
+    c = world.c[who]
+    denied = [
+        c.patch(f"/api/incomes/{income}", json={"amount_cents": 1}),
+        c.delete(f"/api/incomes/{income}"),
+        c.patch(f"/api/incomes/recurring/{recurring}", json={"amount_cents": 1}),
+        c.delete(f"/api/incomes/recurring/{recurring}"),
+        c.put(f"/api/incomes/recurring/{recurring}/2026/3", json={"amount_cents": 1}),
+        c.delete(f"/api/incomes/recurring/{recurring}/2026/3"),
+    ]
+    assert [r.status_code for r in denied] == [404] * 6
+    missing = c.patch(f"/api/incomes/{uuid.uuid4()}", json={"amount_cents": 1})
+    assert denied[0].json() == missing.json()
+    assert _row(world.db, "select amount_cents from income where id = %s", income)[0] == 123400
+    assert _row(world.db, "select active from recurring_income where id = %s", recurring)[0]
+    assert _row(world.db, "select count(*) from income")[0] == 1
+
+
+@pytest.mark.parametrize("who", ["Bia", "Caio"])
+def test_cannot_edit_or_delete_someone_elses_bill(world, who):
+    personal = _bill(world.c["Ana"], world.pix["Ana"])
+    shared = _bill(world.c["Ana"], world.pix["Ana"], name="Luz", group_id=world.group_a)
+    c = world.c[who]
+    # Caio lê a de grupo, mas não edita nem apaga (não cadastrou nem é dono do meio).
+    for bill in (personal, shared):
+        assert c.patch(f"/api/bills/{bill}", json={"amount_cents": 1}).status_code == 404
+        assert c.delete(f"/api/bills/{bill}").status_code == 404
+    assert _row(world.db, "select count(*) from recurring_bill where active")[0] == 2
+    assert _row(world.db, "select count(*) from recurring_bill where amount_cents = 1")[0] == 0
+
+
+@pytest.mark.parametrize("who", ["Bia", "Caio"])
+def test_cannot_mark_or_unmark_someone_elses_bill_payment(world, who):
+    ana = world.c["Ana"]
+    personal = _bill(ana, world.pix["Ana"])
+    shared = _bill(ana, world.pix["Ana"], name="Luz", group_id=world.group_a)
+    for bill in (personal, shared):
+        paid = ana.put(
+            f"/api/bills/{bill}/payments/2026/3", json={"amount_cents": 9990, "paid_on": DAY}
+        )
+        assert paid.status_code == 201
+    purchases_before = _row(world.db, "select count(*) from purchase")[0]
+    c = world.c[who]
+    for bill in (personal, shared):
+        put = c.put(f"/api/bills/{bill}/payments/2026/4", json={"amount_cents": 1})
+        delete = c.delete(f"/api/bills/{bill}/payments/2026/3")
+        assert (put.status_code, delete.status_code) == (404, 404)
+    missing = c.delete(f"/api/bills/{uuid.uuid4()}/payments/2026/3")
+    assert delete.json() == missing.json()
+    assert _row(world.db, "select count(*) from bill_payment")[0] == 2
+    assert _row(world.db, "select count(*) from purchase")[0] == purchases_before

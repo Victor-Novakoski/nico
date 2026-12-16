@@ -324,3 +324,89 @@ def test_negative_leftover(logged_client):
     body = month(client)
     assert body["leftover_cents"] == -12000
     assert body["expected_cents"] == 0
+
+
+def _two_groups(logged_client, db_url):
+    """Fulana está nos grupos G1 e G2; Ana só no G1 e Beto só no G2; os dois com renda."""
+    g1 = make_group(db_url, logged_client)
+    ana = second_client(logged_client, db_url, "ana")
+    beto = second_client(logged_client, db_url, "beto")
+    add_member(db_url, g1, ana.person)
+    with psycopg.connect(db_url) as conn:
+        g2 = conn.execute(
+            "insert into expense_group (name, created_by_person_id) values ('Outro', %s)"
+            " returning id",
+            (person_id(logged_client),),
+        ).fetchone()[0]
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, 'dono')",
+            (g2, person_id(logged_client)),
+        )
+    add_member(db_url, g2, beto.person)
+    add_income(db_url, ana.person, 123456)
+    add_income(db_url, beto.person, 987654)
+    return g1, str(g2), ana, beto
+
+
+def test_person_in_two_groups_income_follows_each_group(logged_client, db_url):
+    g1, g2, ana, beto = _two_groups(logged_client, db_url)
+    me = person_id(logged_client)
+    # Fulana compartilha nos dois; Ana só no G1 (compartilha); Beto no G2 não compartilha.
+    show_income(db_url, g1, me)
+    show_income(db_url, g2, me)
+    show_income(db_url, g1, ana.person)
+    people = {p["name"]: p for p in month(logged_client)["people"]}
+    assert people["Ana"]["total_cents"] == 123456
+    assert people["Beto"]["total_cents"] is None
+    assert "987654" not in logged_client.get(URL).text
+    # Beto e Ana não se enxergam: não há grupo em comum.
+    assert "123456" not in beto.get(URL).text
+    assert "987654" not in ana.get(URL).text
+    assert "Beto" not in ana.get(URL).text
+
+
+def test_sharing_in_one_group_does_not_leak_to_the_other(logged_client, db_url):
+    g1, g2, ana, beto = _two_groups(logged_client, db_url)
+    # Beto compartilha só em um grupo sem a Fulana (ele cria o G3); no G2 não.
+    with psycopg.connect(db_url) as conn:
+        g3 = conn.execute(
+            "insert into expense_group (name, created_by_person_id) values ('Terceiro', %s)"
+            " returning id",
+            (beto.person,),
+        ).fetchone()[0]
+        conn.execute(
+            "insert into group_member (group_id, person_id, role, show_income)"
+            " values (%s, %s, 'dono', true)",
+            (g3, beto.person),
+        )
+    show_income(db_url, g1, ana.person)
+    body = month(logged_client)
+    by_name = {p["name"]: p for p in body["people"]}
+    assert by_name["Beto"]["shared"] is False and by_name["Beto"]["total_cents"] is None
+    assert by_name["Ana"]["total_cents"] == 123456
+    assert "987654" not in logged_client.get(URL).text
+
+
+def test_income_hidden_after_person_leaves_the_sharing_group(logged_client, db_url):
+    group, ana, _ = trio(logged_client, db_url)
+    add_income(db_url, ana.person, 123456)
+    show_income(db_url, group, ana.person)
+    assert {p["name"]: p["total_cents"] for p in month(logged_client)["people"]}["Ana"] == 123456
+    left = ana.delete(f"/api/groups/{group}/members/me")
+    assert left.status_code == 204
+    body = month(logged_client)
+    assert all(p["name"] != "Ana" for p in body["people"])
+    assert "123456" not in logged_client.get(URL).text
+    assert "Ana" not in logged_client.get(URL).text
+
+
+def test_income_hidden_from_former_group_after_member_leaves_with_two_groups(logged_client, db_url):
+    g1, g2, ana, _ = _two_groups(logged_client, db_url)
+    show_income(db_url, g1, ana.person)
+    assert ana.delete(f"/api/groups/{g1}/members/me").status_code == 204
+    # Ana não está mais em grupo nenhum com a Fulana: a renda dela some.
+    assert "123456" not in logged_client.get(URL).text
+    assert "Ana" not in logged_client.get(URL).text
+    # E quem saiu também deixa de ver a renda de quem ficou.
+    show_income(db_url, g1, person_id(logged_client))
+    assert "Fulana" not in ana.get(URL).text
