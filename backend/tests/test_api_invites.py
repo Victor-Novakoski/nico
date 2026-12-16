@@ -306,6 +306,15 @@ def test_concurrent_usernames_differing_only_in_case_only_one_wins(world):
 
 
 @pytest.mark.parametrize("field", ["token", "username", "name", "password"])
+def test_nul_is_422_not_500(world, field):
+    body = _signup_body(_invite(world)) | {field: "inventado\u0000x"}
+    r = world.anon.post("/api/invites/accept", json=body)
+    assert r.status_code == 422
+    assert "inventado" not in r.text
+    assert not _used(world)
+
+
+@pytest.mark.parametrize("field", ["token", "username", "name", "password"])
 def test_lone_surrogate_is_422_not_500(world, field):
     body = _signup_body(_invite(world)) | {field: "inventado\ud800"}
     raw = json.dumps(body)  # vira \ud800 no JSON, como um cliente malicioso mandaria

@@ -9,17 +9,29 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 
 from nico import groups, scope
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.routes.people import PersonOut, add_person
+from nico.text import check_text
 
 router = APIRouter(prefix="/api/groups")
 
 User = Annotated[CurrentUser, Depends(current_user)]
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    AfterValidator(check_text),
+]
 
 
 class GroupIn(BaseModel):

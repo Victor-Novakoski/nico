@@ -93,6 +93,12 @@ def test_create_rejects_empty_name_and_extra_fields(world):
     assert world.c["Ana"].post("/api/groups", json={"name": "A", "x": 1}).status_code == 422
 
 
+def test_nul_in_name_is_422_not_500(world):
+    r = world.c["Ana"].post("/api/groups", json={"name": "Ca\u0000sa"})
+    assert r.status_code == 422
+    assert "Ca" not in r.text
+
+
 def test_list_only_mine(world):
     mine = _create(world.c["Ana"], "Casa")
     _create(world.c["Bia"], "Viagem")

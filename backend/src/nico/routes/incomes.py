@@ -12,19 +12,36 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
 from nico import bills as bills_core
 from nico import dates
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.limits import MAX_CENTS
+from nico.text import check_text
 
 router = APIRouter(prefix="/api/incomes")
 
 User = Annotated[CurrentUser, Depends(current_user)]
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    AfterValidator(check_text),
+]
+Description = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(check_text),
+]
 Day = Annotated[StrictInt, Field(ge=1, le=31)]
 Cents = Annotated[StrictInt, Field(gt=0, le=MAX_CENTS)]
 Status = Annotated[str, Field(pattern="^(pendente|conferido)$")]

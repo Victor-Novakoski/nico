@@ -29,6 +29,7 @@ from nico.auth import (
 from nico.create_user import MIN_PASSWORD
 from nico.db import Conn
 from nico.routes.session import _cookie_args
+from nico.text import is_safe_text
 
 # Protegido (exige login): criar convite. Aberto: consultar e aceitar (quem aceita pode não
 # ter conta ainda).
@@ -97,8 +98,8 @@ def _fail(ip: str, status: int, detail: str) -> HTTPException:
 
 
 def _encodable(text: str) -> bool:
-    """Falso para surrogate solto ("\\ud800" no JSON), que quebraria o hash e o banco com 500."""
-    return not any(unicodedata.category(ch) == "Cs" for ch in text)
+    """Falso para NUL ou surrogate solto ("\\ud800" no JSON), que quebrariam o banco com 500."""
+    return is_safe_text(text)
 
 
 def _hash_token(token: str) -> str:

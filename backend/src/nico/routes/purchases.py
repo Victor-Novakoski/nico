@@ -10,17 +10,30 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
 from nico import purchases, scope
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.limits import MAX_CENTS, MAX_INSTALLMENTS, MAX_SHARES, MAX_WEIGHT
+from nico.text import check_text
 
 router = APIRouter(prefix="/api/purchases")
 
 User = Annotated[CurrentUser, Depends(current_user)]
-Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Description = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(check_text),
+]
 Cents = Annotated[StrictInt, Field(ge=0, le=MAX_CENTS)]
 Installments = Annotated[StrictInt, Field(ge=1, le=MAX_INSTALLMENTS)]
 Status = Literal["pendente", "conferido"]
@@ -45,7 +58,9 @@ class PurchaseIn(BaseModel):
     installments: Installments = 1
     status: Status = "pendente"
     shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] | None = None
-    ai_provider: Annotated[str, StringConstraints(max_length=80)] | None = None
+    ai_provider: (
+        Annotated[str, StringConstraints(max_length=80), AfterValidator(check_text)] | None
+    ) = None
 
 
 class PurchasePatch(BaseModel):
