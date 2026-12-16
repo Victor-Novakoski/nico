@@ -3,11 +3,18 @@ import pkgutil
 
 import psycopg
 import pytest
+from conftest import SESSION_TEST_SECRET
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import nico.routes
 from nico.db import Conn, get_conn, lifespan
+
+
+@pytest.fixture(autouse=True)
+def _secret_key(monkeypatch):
+    """Com DATABASE_URL, a subida do app confere a chave de sessão."""
+    monkeypatch.setenv("NICO_SECRET_KEY", SESSION_TEST_SECRET)
 
 
 def _app() -> FastAPI:

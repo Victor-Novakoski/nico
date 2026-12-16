@@ -4,13 +4,14 @@ import psycopg
 import pytest
 
 from nico import create_user as cu
-from nico.auth import hash_password, verify_password
+from nico.auth import hash_password, sign_session, verify_password, verify_session
 from nico.migrate import migrate
 
 URL = os.environ.get("NICO_TEST_DATABASE_URL")
 needs_db = pytest.mark.skipif(not URL, reason="NICO_TEST_DATABASE_URL não definida")
 
 PASSWORD = "senha-inventada-1"
+USER_ID = "00000000-0000-0000-0000-000000000001"
 
 
 def test_correct_password_verifies():
@@ -108,3 +109,27 @@ def test_missing_database_url_is_clear(monkeypatch, capsys):
 def test_missing_args_shows_usage(capsys):
     assert cu.main(["ana"]) == 1
     assert "Uso:" in capsys.readouterr().err
+
+
+def test_short_secret_key_is_refused(monkeypatch):
+    monkeypatch.setenv("NICO_SECRET_KEY", "x" * 31)
+    with pytest.raises(RuntimeError, match="32 caracteres") as err:
+        sign_session(USER_ID)
+    assert "x" * 31 not in str(err.value)
+
+
+def test_32_char_secret_key_is_accepted(monkeypatch):
+    monkeypatch.setenv("NICO_SECRET_KEY", "k" * 32)
+    assert verify_session(sign_session(USER_ID)) == USER_ID
+
+
+def test_app_with_database_refuses_short_key_at_startup(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from nico.app import app
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nico@localhost:1/nao_existe")
+    monkeypatch.setenv("NICO_SECRET_KEY", "curta")
+    with pytest.raises(RuntimeError, match="32 caracteres"):
+        with TestClient(app):
+            pass

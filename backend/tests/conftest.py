@@ -20,7 +20,7 @@ def db_url() -> str:
     return url
 
 
-SESSION_TEST_SECRET = "chave-de-teste-inventada"
+SESSION_TEST_SECRET = "chave-de-teste-inventada-com-tamanho-minimo"
 TEST_USERNAME = "fulana"
 TEST_PASSWORD = "senha-inventada-1"
 
