@@ -299,13 +299,13 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
         <>
           <div
             aria-hidden="true"
-            className="relative mx-3 mb-6 h-8 border-b border-border"
+            className="relative mx-3 mb-6 h-11 border-b border-border"
           >
             {ordered.map((b) => (
               <span
                 key={b.bill_id}
                 data-testid="timeline-dot"
-                className={`absolute top-2 size-3 -translate-x-1/2 rounded-full border border-valor ${
+                className={`absolute bottom-1 size-3 -translate-x-1/2 rounded-full border border-valor ${
                   b.status === "paga" ? "bg-valor" : "bg-transparent"
                 }`}
                 style={{ left: percent(dayOf(b.due_date)) }}
@@ -314,10 +314,11 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
             {isCurrentMonth && (
               <span
                 data-testid="timeline-today"
-                className="absolute top-0 -translate-x-1/2 text-xs text-aviso"
+                className="absolute inset-y-0 flex -translate-x-1/2 flex-col items-center text-xs leading-4 text-aviso"
                 style={{ left: percent(Number(today.split("-")[2])) }}
               >
                 hoje
+                <span className="w-px flex-1 bg-aviso/60" />
               </span>
             )}
           </div>
