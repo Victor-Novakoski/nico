@@ -114,13 +114,13 @@ def test_missing_args_shows_usage(capsys):
 def test_short_secret_key_is_refused(monkeypatch):
     monkeypatch.setenv("NICO_SECRET_KEY", "x" * 31)
     with pytest.raises(RuntimeError, match="32 caracteres") as err:
-        sign_session(USER_ID)
+        sign_session(USER_ID, 0)
     assert "x" * 31 not in str(err.value)
 
 
 def test_32_char_secret_key_is_accepted(monkeypatch):
     monkeypatch.setenv("NICO_SECRET_KEY", "k" * 32)
-    assert verify_session(sign_session(USER_ID)) == USER_ID
+    assert verify_session(sign_session(USER_ID, 0)) == (USER_ID, 0)
 
 
 def test_app_with_database_refuses_short_key_at_startup(monkeypatch):

@@ -73,7 +73,8 @@ def login(body: LoginBody, response: Response, conn: Conn) -> dict[str, str]:
             status_code=429, detail="Muitas tentativas. Tente de novo em alguns minutos."
         )
     row = conn.execute(
-        "select id::text, password_hash from app_user where username = %s", (body.username,)
+        "select id::text, password_hash, session_version from app_user where username = %s",
+        (body.username,),
     ).fetchone()
     # Verifica mesmo sem usuário (hash de fachada) para não revelar quem existe pelo tempo.
     stored = row[1] if row else _DUMMY_HASH
@@ -82,7 +83,7 @@ def login(body: LoginBody, response: Response, conn: Conn) -> dict[str, str]:
         raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
     _failures.pop(body.username, None)
     response.set_cookie(
-        SESSION_COOKIE, sign_session(row[0]), max_age=SESSION_SECONDS, **_cookie_args()
+        SESSION_COOKIE, sign_session(row[0], row[2]), max_age=SESSION_SECONDS, **_cookie_args()
     )
     return {"username": body.username}
 
@@ -91,7 +92,13 @@ _DUMMY_HASH = "scrypt$16384$8$1$" + "00" * 16 + "$" + "00" * 32
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response, user: CurrentUser = Depends(current_user)) -> None:
+def logout(
+    response: Response, user: Annotated[CurrentUser, Depends(current_user)], conn: Conn
+) -> None:
+    """Sai de todos os aparelhos: incrementa a versão, e os tokens antigos deixam de valer."""
+    conn.execute(
+        "update app_user set session_version = session_version + 1 where id = %s", (user.id,)
+    )
     response.delete_cookie(SESSION_COOKIE, **_cookie_args())
 
 
