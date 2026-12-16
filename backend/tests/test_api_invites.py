@@ -631,6 +631,15 @@ def test_linked_accept_while_logged_in_is_409_and_keeps_invite(world):
     assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 200
 
 
+def test_owner_accepting_own_linked_invite_is_409_and_keeps_invite(world):
+    eva = _add_person(world)
+    token = _linked(world, eva)
+    r = world.c["Ana"].post("/api/invites/accept", json={"token": token})
+    assert r.status_code == 409
+    assert not _used(world)
+    assert _rows(world, "select count(*) from app_user where person_id = %s", (eva,))[0][0] == 0
+
+
 def test_linked_repeated_username_is_409_and_keeps_invite(world):
     eva = _add_person(world)
     token = _linked(world, eva)
