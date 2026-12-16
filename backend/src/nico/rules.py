@@ -22,7 +22,7 @@ _WORD_DATE_RE = re.compile(r"\b(?:hoje|ontem|anteontem)\b", re.IGNORECASE)
 _DAY_RE = re.compile(r"\bdia\s+\d{1,2}\b", re.IGNORECASE)
 _MONEY_RE = re.compile(r"^(?:r\$)?\d[\d.]*(?:,\d+)?$", re.IGNORECASE)
 _EDGE_CHARS = ".,;:!?-_\"'()[]{}"
-_FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", "e"}
+FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", "e"}
 # Verbos com que a pessoa costuma começar a frase ("gastei 120 no mercado").
 _LEADING_VERBS = {"gastei", "paguei", "comprei"}
 
@@ -116,9 +116,9 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     if not amount_cents:
         return None
 
-    while description_tokens and normalize(description_tokens[0]) in _LEADING_VERBS | _FILLERS:
+    while description_tokens and normalize(description_tokens[0]) in _LEADING_VERBS | FILLERS:
         description_tokens.pop(0)
-    while description_tokens and normalize(description_tokens[-1]) in _FILLERS:
+    while description_tokens and normalize(description_tokens[-1]) in FILLERS:
         description_tokens.pop()
     description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
 
@@ -203,14 +203,14 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
         if word in _INCOME_VERBS:
             continue
         if word in _INCOME_METHODS:
-            if kept and normalize(kept[-1]) in _FILLERS:
+            if kept and normalize(kept[-1]) in FILLERS:
                 kept.pop()
             continue
         kept.append(token)
     description_tokens = kept
-    while description_tokens and normalize(description_tokens[0]) in _FILLERS:
+    while description_tokens and normalize(description_tokens[0]) in FILLERS:
         description_tokens.pop(0)
-    while description_tokens and normalize(description_tokens[-1]) in _FILLERS:
+    while description_tokens and normalize(description_tokens[-1]) in FILLERS:
         description_tokens.pop()
     description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
     return ParsedIncome(
