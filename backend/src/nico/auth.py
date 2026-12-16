@@ -54,9 +54,22 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(key, expected)
 
 
+MIN_SECRET_KEY_CHARS = 32
+
+
+def _secret_key() -> bytes:
+    """Chave de NICO_SECRET_KEY; erro se faltar ou for curta (a mensagem não mostra o valor)."""
+    value = config.require("NICO_SECRET_KEY")
+    if len(value) < MIN_SECRET_KEY_CHARS:
+        raise RuntimeError(
+            f"NICO_SECRET_KEY precisa de pelo menos {MIN_SECRET_KEY_CHARS} caracteres; "
+            "gere como no .env.example"
+        )
+    return value.encode("utf-8")
+
+
 def _sign(payload: bytes) -> str:
-    key = config.require("NICO_SECRET_KEY").encode("utf-8")
-    return hmac.new(key, payload, hashlib.sha256).hexdigest()
+    return hmac.new(_secret_key(), payload, hashlib.sha256).hexdigest()
 
 
 def sign_session(user_id: str, now: float | None = None) -> str:

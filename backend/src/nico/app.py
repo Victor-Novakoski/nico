@@ -1,5 +1,6 @@
 from fastapi import Depends, FastAPI
 
+from nico import config
 from nico.auth import current_user
 from nico.db import lifespan
 from nico.routes import (
@@ -21,7 +22,15 @@ from nico.routes import (
     settlements,
 )
 
-app = FastAPI(title="Nico", lifespan=lifespan)
+
+def _docs_kwargs() -> dict[str, None]:
+    """Docs da API só com NICO_API_DOCS=1 (dev); sem ela, /docs e /openapi.json dão 404."""
+    if config.optional("NICO_API_DOCS", "") == "1":
+        return {}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
+app = FastAPI(title="Nico", lifespan=lifespan, **_docs_kwargs())
 
 # Toda rota nova de dados entra assim: app.include_router(x.router, dependencies=PROTECTED).
 # Só /api/health e /api/login ficam abertas (um teste confere isso).

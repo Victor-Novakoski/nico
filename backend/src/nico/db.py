@@ -22,7 +22,15 @@ def create_pool() -> ConnectionPool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Cria o pool se DATABASE_URL existir; sem ela o app sobe só sem banco."""
+    """Cria o pool se DATABASE_URL existir; sem ela o app sobe só sem banco.
+
+    Com banco, confere a NICO_SECRET_KEY já na subida: chave curta ou ausente para o app aqui,
+    em vez de virar erro 500 no primeiro login.
+    """
+    if config.optional("DATABASE_URL", ""):
+        from nico.auth import _secret_key  # import tardio: auth depende de db
+
+        _secret_key()
     app.state.pool = create_pool() if config.optional("DATABASE_URL", "") else None
     try:
         yield
