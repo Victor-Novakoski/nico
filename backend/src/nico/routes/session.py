@@ -3,7 +3,7 @@
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from nico.auth import (
     SESSION_COOKIE,
@@ -19,6 +19,10 @@ router = APIRouter(prefix="/api")
 
 MAX_FAILURES = 5
 WINDOW_SECONDS = 15 * 60
+MAX_TRACKED_USERNAMES = 10_000
+# Folgados: o cadastro limita bem menos; aqui só evita guardar texto enorme na memória.
+MAX_USERNAME = 100
+MAX_PASSWORD = 1024
 
 # Limite em memória: vale por instância (na hospedagem serverless cada uma tem o seu).
 _failures: dict[str, list[float]] = {}
@@ -42,9 +46,18 @@ def _recent_failures(username: str) -> list[float]:
     return recent
 
 
+def _record_failure(username: str) -> None:
+    if username not in _failures and len(_failures) >= MAX_TRACKED_USERNAMES:
+        for key in list(_failures):  # primeiro tira os vencidos; se ainda cheio, os mais antigos
+            _recent_failures(key)
+        while len(_failures) >= MAX_TRACKED_USERNAMES:
+            _failures.pop(next(iter(_failures)))
+    _failures.setdefault(username, []).append(_now())
+
+
 class LoginBody(BaseModel):
-    username: str
-    password: str
+    username: str = Field(max_length=MAX_USERNAME)
+    password: str = Field(max_length=MAX_PASSWORD)
 
 
 def _cookie_args() -> dict:
@@ -63,7 +76,7 @@ def login(body: LoginBody, response: Response, conn: Conn) -> dict[str, str]:
     # Verifica mesmo sem usuário (hash de fachada) para não revelar quem existe pelo tempo.
     stored = row[1] if row else _DUMMY_HASH
     if not verify_password(body.password, stored) or row is None:
-        _failures.setdefault(body.username, []).append(_now())
+        _record_failure(body.username)
         raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
     _failures.pop(body.username, None)
     response.set_cookie(
