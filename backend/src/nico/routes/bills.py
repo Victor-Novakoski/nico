@@ -16,14 +16,15 @@ from nico import scope
 from nico.auth import CurrentUser, current_user
 from nico.bills import Bill
 from nico.db import Conn
+from nico.limits import MAX_BILL_INSTALLMENTS, MAX_CENTS, MAX_SHARES, MAX_WEIGHT
 
 router = APIRouter(prefix="/api/bills")
 
 User = Annotated[CurrentUser, Depends(current_user)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Day = Annotated[StrictInt, Field(ge=1, le=31)]
-Cents = Annotated[StrictInt, Field(ge=0)]
-Total = Annotated[StrictInt, Field(ge=1)]
+Cents = Annotated[StrictInt, Field(ge=0, le=MAX_CENTS)]
+Total = Annotated[StrictInt, Field(ge=1, le=MAX_BILL_INSTALLMENTS)]
 Year = Annotated[StrictInt, Field(ge=2000, le=2100)]
 Month = Annotated[StrictInt, Field(ge=1, le=12)]
 
@@ -37,7 +38,7 @@ class ShareIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     person_id: UUID
-    weight: Annotated[StrictInt, Field(gt=0)]
+    weight: Annotated[StrictInt, Field(gt=0, le=MAX_WEIGHT)]
 
 
 def _check_installments(total: int | None, year: int | None, month: int | None) -> None:
@@ -56,7 +57,7 @@ class BillIn(BaseModel):
     installments_total: Total | None = None
     start_year: Year | None = None
     start_month: Month | None = None
-    shares: list[ShareIn] | None = None
+    shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] | None = None
 
     @model_validator(mode="after")
     def _installments(self) -> "BillIn":
@@ -77,7 +78,7 @@ class BillPatch(BaseModel):
     start_year: Year | None = None
     start_month: Month | None = None
     active: bool = None  # type: ignore[assignment]
-    shares: Annotated[list[ShareIn], Field(min_length=1)] = None  # type: ignore[assignment]
+    shares: Annotated[list[ShareIn], Field(min_length=1, max_length=MAX_SHARES)] = None  # type: ignore[assignment]
 
     @model_validator(mode="after")
     def _not_empty(self) -> "BillPatch":
