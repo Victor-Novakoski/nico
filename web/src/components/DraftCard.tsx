@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   ApiError,
+  createIncome,
   type DraftSources,
   type GroupDetail,
   type PaymentMethod,
@@ -22,6 +23,7 @@ export type DraftValues = {
   methodId: string;
   date: string; // AAAA-MM-DD
   installments: string;
+  kind?: "gasto" | "entrada";
 };
 
 export type SaveInput = {
@@ -77,6 +79,7 @@ export function DraftCard({
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
   const methodRef = useRef<HTMLSelectElement>(null);
 
+  const isIncome = values.kind === "entrada";
   const method = methods.find((m) => m.id === values.methodId);
   const isCash = method !== undefined && method.kind !== "credito";
 
@@ -127,6 +130,37 @@ export function DraftCard({
 
   async function save(status: PurchaseStatus) {
     const totalCents = parseAmountCents(values.amount);
+    if (isIncome) {
+      if (totalCents === null || totalCents <= 0) {
+        setError("Informe um valor maior que zero.");
+        return;
+      }
+      if (!values.description.trim()) {
+        setError("Informe a descrição.");
+        return;
+      }
+      setError(null);
+      setSaving(true);
+      try {
+        await createIncome({
+          id: crypto.randomUUID(),
+          description: values.description.trim(),
+          amount_cents: totalCents,
+          received_on: values.date,
+          status,
+        });
+        setSaved(status);
+      } catch (err) {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : "Sem conexão com o servidor. Tente de novo.",
+        );
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     const installments = Number(values.installments);
     if (totalCents === null || totalCents <= 0) {
       setError("Informe um valor maior que zero.");
@@ -179,9 +213,14 @@ export function DraftCard({
     return (
       <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground">
         <p>
-          Salvo como {saved}: {values.description} (R${" "}
-          <span className="font-display text-valor">{values.amount}</span>)
-          {group ? ` em ${group.name}` : ""}
+          {isIncome ? "Entrada salva" : "Salvo"} como {saved}:{" "}
+          {values.description} (R${" "}
+          <span
+            className={`font-display ${isIncome ? "text-entrada" : "text-valor"}`}
+          >
+            {values.amount}
+          </span>
+          ){group ? ` em ${group.name}` : ""}
         </p>
       </li>
     );
@@ -189,11 +228,16 @@ export function DraftCard({
 
   return (
     <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground">
+      {isIncome && (
+        <p className="m-0 font-display text-sm font-semibold text-entrada">
+          Entrada
+        </p>
+      )}
       <label className="flex flex-col gap-2 font-semibold">
         Valor (R$)
         <Input
           inputMode="decimal"
-          className="font-display text-valor"
+          className={`font-display ${isIncome ? "text-entrada" : "text-valor"}`}
           value={values.amount}
           onChange={(e) => set("amount", e.target.value)}
         />
@@ -205,22 +249,24 @@ export function DraftCard({
           onChange={(e) => set("description", e.target.value)}
         />
       </label>
-      <label className="flex flex-col gap-2 font-semibold">
-        Meio de pagamento
-        <Select
-          ref={methodRef}
-          value={values.methodId}
-          onChange={(e) => set("methodId", e.target.value)}
-        >
-          <option value="">Escolha…</option>
-          {methods.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {methodHint()}
+      {!isIncome && (
+        <label className="flex flex-col gap-2 font-semibold">
+          Meio de pagamento
+          <Select
+            ref={methodRef}
+            value={values.methodId}
+            onChange={(e) => set("methodId", e.target.value)}
+          >
+            <option value="">Escolha…</option>
+            {methods.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+      {!isIncome && methodHint()}
       <label className="flex flex-col gap-2 font-semibold">
         Data
         <Input
@@ -229,8 +275,8 @@ export function DraftCard({
           onChange={(e) => set("date", e.target.value)}
         />
       </label>
-      {hint("purchase_date")}
-      {!isCash && (
+      {!isIncome && hint("purchase_date")}
+      {!isIncome && !isCash && (
         <label className="flex flex-col gap-2 font-semibold">
           Parcelas
           <Input
@@ -241,8 +287,13 @@ export function DraftCard({
           />
         </label>
       )}
-      <ScopePicker groups={groups} value={scope} onChange={setPickedScope} />
-      {pickedScope === null && groups.length > 0 && hint("person_id")}
+      {!isIncome && (
+        <ScopePicker groups={groups} value={scope} onChange={setPickedScope} />
+      )}
+      {!isIncome &&
+        pickedScope === null &&
+        groups.length > 0 &&
+        hint("person_id")}
       {error && (
         <p role="alert" className="m-0 text-destructive">
           {error}
