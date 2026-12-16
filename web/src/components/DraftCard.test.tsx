@@ -172,6 +172,24 @@ describe("DraftCard", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("mais de 48 parcelas mostra o aviso e não salva", () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    render(
+      <DraftCard
+        initial={{ ...INITIAL, methodId: "m1", installments: "60" }}
+        methods={METHODS}
+        personId="p1"
+        groups={[GROUP]}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Parcelas vão de 1 a 48.",
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("entrada não mostra meio nem parcelas e salva como entrada", async () => {
     const create = vi
       .spyOn(api, "createIncome")
