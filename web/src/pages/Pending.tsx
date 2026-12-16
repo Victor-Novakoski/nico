@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { MAX_INSTALLMENTS } from "@/lib/limits";
 import { formatCents } from "@/lib/money";
 import {
   ApiError,
@@ -165,6 +166,8 @@ export function Pending({ personId = null, onCountChange }: Props) {
     const installments = Number(d.installments);
     if (!Number.isInteger(installments) || installments < 1)
       return "Informe um número de parcelas válido.";
+    if (installments > MAX_INSTALLMENTS)
+      return `Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`;
     if (!d.description.trim()) return "Informe a descrição.";
     if (!d.date) return "Informe a data.";
     const patch: PurchasePatch = {};
@@ -368,6 +371,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                     type="number"
                     inputMode="numeric"
                     min={1}
+                    max={MAX_INSTALLMENTS}
                     value={draft.installments}
                     onChange={(e) => set("installments", e.target.value)}
                   />

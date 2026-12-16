@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MAX_INSTALLMENTS } from "@/lib/limits";
 import { Select } from "@/components/ui/select";
 import {
   ApiError,
@@ -178,6 +179,10 @@ export function DraftCard({
       setError("Parcelas deve ser 1 ou mais.");
       return;
     }
+    if (!isCash && installments > MAX_INSTALLMENTS) {
+      setError(`Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`);
+      return;
+    }
     if (scope.groupId && scope.shares.length === 0) {
       setError(null); // O seletor já mostra "Marque quem participa."
       return;
@@ -282,6 +287,7 @@ export function DraftCard({
           <Input
             type="number"
             min={1}
+            max={MAX_INSTALLMENTS}
             value={values.installments}
             onChange={(e) => set("installments", e.target.value)}
           />

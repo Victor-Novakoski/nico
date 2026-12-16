@@ -211,6 +211,20 @@ describe("Pending", () => {
     expect(fn.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(false);
   });
 
+  it("mais de 48 parcelas mostra o aviso sem chamar a API", async () => {
+    const fn = mockApi();
+    render(<Pending />);
+    fireEvent.click(await screen.findByRole("button", { name: /Pão/ }));
+    fireEvent.change(screen.getByLabelText("Parcelas"), {
+      target: { value: "60" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Conferir" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Parcelas vão de 1 a 48.",
+    );
+    expect(fn.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(false);
+  });
+
   it("mostra o nome do grupo na linha de detalhes", async () => {
     mockApi([purchase("a", { group_id: "g1", shares: EQUAL })]);
     render(<Pending personId="p1" />);
