@@ -5,12 +5,18 @@ import { Select } from "@/components/ui/select";
 import {
   ApiError,
   getSettings,
+  type Category,
   type GroupDetail,
   type PaymentMethod,
   type PurchaseStatus,
 } from "../api";
 import { formatCents } from "../lib/money";
 import { parseAmountCents, type SaveInput } from "./DraftCard";
+import {
+  CategoryPicker,
+  categoriesForScope,
+  hasCategory,
+} from "./CategoryPicker";
 import {
   PERSONAL,
   ScopePicker,
@@ -24,6 +30,7 @@ type Props = {
   personId: string | null;
   methods: PaymentMethod[];
   groups: GroupDetail[];
+  categories?: Category[];
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
 };
 
@@ -63,7 +70,13 @@ function today(): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-export function QuickForm({ personId, methods, groups, onSave }: Props) {
+export function QuickForm({
+  personId,
+  methods,
+  groups,
+  categories = [],
+  onSave,
+}: Props) {
   const [remembered] = useState(() => readRemembered(personId));
   // undefined = ainda carregando; null = sem principal (ou falhou).
   const [principal, setPrincipal] = useState<string | null | undefined>(
@@ -72,6 +85,7 @@ export function QuickForm({ personId, methods, groups, onSave }: Props) {
   // Escolha da pessoa; enquanto for null vale o padrão calculado.
   const [pickedMethod, setPickedMethod] = useState<string | null>(null);
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [installments, setInstallments] = useState("1");
@@ -118,6 +132,18 @@ export function QuickForm({ personId, methods, groups, onSave }: Props) {
   const scope = pickedScope ?? lastScope;
   const group = groups.find((g) => g.id === scope.groupId);
 
+  const scopeCategories = categoriesForScope(categories, scope.groupId);
+
+  function changeScope(next: Scope) {
+    setPickedScope(next);
+    if (
+      categoryId &&
+      !hasCategory(categoriesForScope(categories, next.groupId), categoryId)
+    ) {
+      setCategoryId(null);
+    }
+  }
+
   const method = methods.find((m) => m.id === methodId);
   const isCredit = method?.kind === "credito";
 
@@ -159,6 +185,7 @@ export function QuickForm({ personId, methods, groups, onSave }: Props) {
           date,
           installments: isCredit ? parcels : 1,
           scope,
+          categoryId,
         },
         status,
       );
@@ -172,6 +199,7 @@ export function QuickForm({ personId, methods, groups, onSave }: Props) {
       setMessage(
         `Salvo como ${status}: ${desc} (${formatCents(totalCents)})${group ? ` em ${group.name}` : ""}`,
       );
+      setCategoryId(null);
       setAmount("");
       setDescription("");
       setInstallments("1");
@@ -236,7 +264,12 @@ export function QuickForm({ personId, methods, groups, onSave }: Props) {
           />
         </label>
       )}
-      <ScopePicker groups={groups} value={scope} onChange={setPickedScope} />
+      <ScopePicker groups={groups} value={scope} onChange={changeScope} />
+      <CategoryPicker
+        categories={scopeCategories}
+        value={categoryId}
+        onChange={setCategoryId}
+      />
       <label className="flex flex-col gap-2 font-semibold">
         Data
         <Input

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QuickForm } from "./QuickForm";
-import type { GroupDetail, PaymentMethod } from "../api";
+import type { Category, GroupDetail, PaymentMethod } from "../api";
 
 const GROUP: GroupDetail = {
   id: "g1",
@@ -13,6 +13,27 @@ const GROUP: GroupDetail = {
   ],
   my_privacy: { show_expenses: "todos", show_income: false },
 };
+
+function cat(
+  id: string,
+  name: string,
+  groupId: string | null = null,
+  children: Category[] = [],
+): Category {
+  return {
+    id,
+    name,
+    parent_id: null,
+    group_id: groupId,
+    children: children.map((c) => ({ ...c, parent_id: id, group_id: groupId })),
+  };
+}
+
+const TREE = [
+  cat("c1", "Mercado", null, [cat("c1a", "Feira")]),
+  cat("c2", "Lazer"),
+  cat("g1c", "Contas da casa", "g1"),
+];
 
 function method(id: string, name: string, kind: PaymentMethod["kind"]) {
   return {
@@ -366,5 +387,52 @@ describe("QuickForm", () => {
     pendente();
     await screen.findByRole("status");
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("QuickForm categoria", () => {
+  it("sem categorias o seletor some", () => {
+    mockSettings(null);
+    setup();
+    expect(screen.queryByLabelText("Categoria")).not.toBeInTheDocument();
+  });
+
+  it("categoria e subcategoria vão no salvar e limpam depois", async () => {
+    mockSettings(null);
+    const { onSave } = setup({ categories: TREE });
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    fill("5", "Café");
+    fireEvent.change(screen.getByLabelText("Categoria"), {
+      target: { value: "c1" },
+    });
+    fireEvent.change(screen.getByLabelText("Subcategoria"), {
+      target: { value: "c1a" },
+    });
+    pendente();
+    await screen.findByRole("status");
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: "c1a" }),
+      "pendente",
+    );
+    expect(screen.getByLabelText("Categoria")).toHaveValue("");
+  });
+
+  it("trocar de escopo limpa a categoria incompatível", async () => {
+    mockSettings(null);
+    const { onSave } = setup({ categories: TREE });
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    fill("5", "Café");
+    fireEvent.change(screen.getByLabelText("Categoria"), {
+      target: { value: "c2" },
+    });
+    fireEvent.change(owner$(), { target: { value: "g1" } });
+    expect(screen.getByLabelText("Categoria")).toHaveValue("");
+    expect(screen.queryByText("Lazer")).not.toBeInTheDocument();
+    pendente();
+    await screen.findByRole("status");
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: null }),
+      "pendente",
+    );
   });
 });

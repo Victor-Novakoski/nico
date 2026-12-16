@@ -278,8 +278,21 @@ export type NewPurchase = {
   installments: number;
   status: PurchaseStatus;
   group_id?: string | null;
+  category_id?: string | null;
   shares?: { person_id: string; weight: number }[];
 };
+
+export type Category = {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  group_id: string | null;
+  children: Category[];
+};
+
+export function listCategories(): Promise<Category[]> {
+  return apiFetch<Category[]>("/api/categories");
+}
 
 export function createPurchase(data: NewPurchase): Promise<{ id: string }> {
   return apiFetch<{ id: string }>("/api/purchases", {

@@ -4,10 +4,12 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   ApiError,
   createPurchase,
+  listCategories,
   listPaymentMethods,
   getGroup,
   listGroups,
   parseDrafts,
+  type Category,
   type GroupDetail,
   type PaymentMethod,
 } from "../api";
@@ -34,6 +36,7 @@ function today(): string {
 
 export function Entry({ personId, onPendingSaved }: Props) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [groups, setGroups] = useState<GroupDetail[]>([]);
   const [groupsFailed, setGroupsFailed] = useState(false);
   const [groupsTry, setGroupsTry] = useState(0);
@@ -54,6 +57,19 @@ export function Entry({ personId, onPendingSaved }: Props) {
     listPaymentMethods()
       .then((ms) => {
         if (active) setMethods(Array.isArray(ms) ? ms : []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Sem categorias (ou falha ao carregar), o seletor simplesmente não aparece.
+  useEffect(() => {
+    let active = true;
+    listCategories()
+      .then((list) => {
+        if (active) setCategories(Array.isArray(list) ? list : []);
       })
       .catch(() => {});
     return () => {
@@ -150,6 +166,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
       purchase_date: input.date,
       installments: input.installments,
       status,
+      ...(input.categoryId ? { category_id: input.categoryId } : {}),
       ...(input.scope.groupId
         ? { group_id: input.scope.groupId, shares: input.scope.shares }
         : personId
@@ -215,6 +232,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
             personId={personId}
             methods={methods}
             groups={groups}
+            categories={categories}
             onSave={save}
           />
         </div>
@@ -241,6 +259,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
                 methods={methods}
                 personId={personId}
                 groups={groups}
+                categories={categories}
                 onSave={save}
               />
             ))}
