@@ -47,6 +47,26 @@ function mockApi(parse: unknown, groups: "ok" | "none" | "fail" = "ok") {
     const key = `${init.method ?? "GET"} ${path}`;
     if (key === "GET /api/payment-methods")
       return Promise.resolve(jsonResponse(200, METHODS));
+    if (key === "GET /api/categories")
+      return Promise.resolve(
+        jsonResponse(200, [
+          {
+            id: "c1",
+            name: "Mercado",
+            parent_id: null,
+            group_id: null,
+            children: [
+              {
+                id: "c1a",
+                name: "Feira",
+                parent_id: "c1",
+                group_id: null,
+                children: [],
+              },
+            ],
+          },
+        ]),
+      );
     if (key === "GET /api/groups")
       return Promise.resolve(
         groups === "fail"
@@ -247,5 +267,20 @@ describe("parseAmountCents", () => {
     fireEvent.click(btn);
     expect(btn).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+  });
+
+  it("categoria e subcategoria escolhidas vão no corpo do POST", async () => {
+    const fn = mockApi({ understood: true, drafts: [DRAFT] });
+    await typeAndParse("120 mercado nubank 3x");
+    await screen.findByRole("option", { name: "Mercado" });
+    fireEvent.change(screen.getByLabelText("Categoria"), {
+      target: { value: "c1" },
+    });
+    fireEvent.change(screen.getByLabelText("Subcategoria"), {
+      target: { value: "c1a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    expect(postBody(fn).category_id).toBe("c1a");
   });
 });

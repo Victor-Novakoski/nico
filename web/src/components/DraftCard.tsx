@@ -6,11 +6,17 @@ import { Select } from "@/components/ui/select";
 import {
   ApiError,
   createIncome,
+  type Category,
   type DraftSources,
   type GroupDetail,
   type PaymentMethod,
   type PurchaseStatus,
 } from "../api";
+import {
+  CategoryPicker,
+  categoriesForScope,
+  hasCategory,
+} from "./CategoryPicker";
 import {
   ScopePicker,
   readLastScope,
@@ -37,6 +43,7 @@ export type SaveInput = {
   date: string;
   installments: number;
   scope: Scope;
+  categoryId?: string | null;
 };
 
 type Props = {
@@ -45,6 +52,9 @@ type Props = {
   methods: PaymentMethod[];
   personId: string | null;
   groups: GroupDetail[];
+  categories?: Category[];
+  // Sugestão de categoria do rascunho (histórico ou IA); ainda sem origem no backend.
+  suggestion?: { category_id: string; source: "historico" | "ia" } | null;
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
 };
 
@@ -73,6 +83,8 @@ export function DraftCard({
   methods,
   personId,
   groups,
+  categories = [],
+  suggestion = null,
   onSave,
 }: Props) {
   const [values, setValues] = useState<DraftValues>(initial);
@@ -81,6 +93,9 @@ export function DraftCard({
   const [error, setError] = useState<string | null>(null);
   // Escolha da pessoa; enquanto for null vale o último escopo lembrado.
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
+  const [pickedCategory, setPickedCategory] = useState<
+    string | null | undefined
+  >(undefined);
   const methodRef = useRef<HTMLSelectElement>(null);
 
   const isIncome = values.kind === "entrada";
@@ -94,6 +109,22 @@ export function DraftCard({
   );
   const scope = pickedScope ?? lastScope;
   const group = groups.find((g) => g.id === scope.groupId);
+
+  const scopeCategories = categoriesForScope(categories, scope.groupId);
+  const suggestedId =
+    suggestion && hasCategory(scopeCategories, suggestion.category_id)
+      ? suggestion.category_id
+      : null;
+  const categoryId =
+    pickedCategory === undefined ? suggestedId : pickedCategory;
+
+  function changeScope(next: Scope) {
+    setPickedScope(next);
+    const nextCategories = categoriesForScope(categories, next.groupId);
+    if (categoryId && !hasCategory(nextCategories, categoryId)) {
+      setPickedCategory(null);
+    }
+  }
 
   function set<K extends keyof DraftValues>(key: K, value: DraftValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
@@ -203,6 +234,7 @@ export function DraftCard({
           date: values.date,
           installments: isCash ? 1 : installments,
           scope,
+          categoryId,
         },
         status,
       );
@@ -302,7 +334,15 @@ export function DraftCard({
         </label>
       )}
       {!isIncome && (
-        <ScopePicker groups={groups} value={scope} onChange={setPickedScope} />
+        <ScopePicker groups={groups} value={scope} onChange={changeScope} />
+      )}
+      {!isIncome && (
+        <CategoryPicker
+          categories={scopeCategories}
+          value={categoryId}
+          onChange={setPickedCategory}
+          suggested={pickedCategory === undefined && suggestedId !== null}
+        />
       )}
       {!isIncome &&
         pickedScope === null &&

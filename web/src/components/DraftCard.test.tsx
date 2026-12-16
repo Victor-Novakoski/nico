@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { DraftCard, type DraftValues } from "./DraftCard";
 import * as api from "../api";
-import type { GroupDetail } from "../api";
+import type { Category, GroupDetail } from "../api";
 
 const GROUP: GroupDetail = {
   id: "g1",
@@ -14,6 +14,27 @@ const GROUP: GroupDetail = {
   ],
   my_privacy: { show_expenses: "todos", show_income: false },
 };
+
+function cat(
+  id: string,
+  name: string,
+  groupId: string | null = null,
+  children: Category[] = [],
+): Category {
+  return {
+    id,
+    name,
+    parent_id: null,
+    group_id: groupId,
+    children: children.map((c) => ({ ...c, parent_id: id, group_id: groupId })),
+  };
+}
+
+const TREE = [
+  cat("c1", "Mercado", null, [cat("c1a", "Feira")]),
+  cat("c2", "Lazer"),
+  cat("g1c", "Contas da casa", "g1"),
+];
 
 const METHODS = [
   {
@@ -250,5 +271,91 @@ describe("DraftCard", () => {
       received_on: "2026-11-26",
       status: "conferido",
     });
+  });
+});
+
+describe("DraftCard categoria", () => {
+  beforeEach(() => localStorage.clear());
+
+  function renderWith(
+    props: Partial<React.ComponentProps<typeof DraftCard>> = {},
+    onSave = vi.fn(() => Promise.resolve()),
+  ) {
+    render(
+      <DraftCard
+        initial={INITIAL}
+        methods={METHODS}
+        personId="p1"
+        groups={[GROUP]}
+        categories={TREE}
+        onSave={onSave}
+        {...props}
+      />,
+    );
+    return onSave;
+  }
+
+  it("categoria e subcategoria escolhidas vão no salvar", async () => {
+    const onSave = renderWith();
+    fireEvent.change(screen.getByLabelText("Categoria"), {
+      target: { value: "c1" },
+    });
+    fireEvent.change(screen.getByLabelText("Subcategoria"), {
+      target: { value: "c1a" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: "c1a" }),
+      "conferido",
+    );
+  });
+
+  it("só mostra categorias do escopo e limpa a que não serve mais", async () => {
+    const onSave = renderWith();
+    fireEvent.change(screen.getByLabelText("Categoria"), {
+      target: { value: "c2" },
+    });
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    const select = screen.getByLabelText("Categoria");
+    expect(select).toHaveValue("");
+    expect(screen.queryByText("Lazer")).not.toBeInTheDocument();
+    expect(screen.getByText("Contas da casa")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: null }),
+      "conferido",
+    );
+  });
+
+  it("sem categorias o seletor some", () => {
+    renderWith({ categories: [] });
+    expect(screen.queryByLabelText("Categoria")).not.toBeInTheDocument();
+  });
+
+  it("entrada de dinheiro não tem categoria", () => {
+    renderWith({ initial: { ...INITIAL, kind: "entrada" } });
+    expect(screen.queryByLabelText("Categoria")).not.toBeInTheDocument();
+  });
+
+  it("sugestão vem marcada e some o aviso ao mudar", async () => {
+    const onSave = renderWith({
+      suggestion: { category_id: "c2", source: "historico" },
+    });
+    expect(screen.getByLabelText("Categoria")).toHaveValue("c2");
+    expect(screen.getByText("Sugerida, confira.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Categoria"), {
+      target: { value: "c1" },
+    });
+    expect(screen.queryByText("Sugerida, confira.")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: "c1" }),
+      "conferido",
+    );
   });
 });
