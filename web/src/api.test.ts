@@ -5,11 +5,15 @@ import {
   addAlias,
   closeBill,
   createBill,
+  createIncome,
   getMonthBills,
+  getMonthIncome,
   getMonthSummary,
   listBills,
   markBillPaid,
+  markIncomeReceived,
   unmarkBillPaid,
+  unmarkIncomeReceived,
   updateBill,
   apiFetch,
   createPaymentMethod,
@@ -259,6 +263,42 @@ describe("telas do marco 2", () => {
     await unmarkBillPaid("b1", 2026, 12);
     expect(fetchMock.mock.calls[2][0]).toBe("/api/bills/b1/payments/2026/12");
     expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
+  });
+
+  it("lê as entradas do mês, marca, desmarca e cria avulsa", async () => {
+    const fetchMock = mockFetch(reply(200, {}));
+    await getMonthIncome(2026, 12);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/incomes/month/2026/12");
+    fetchMock.mockImplementation(() => Promise.resolve(reply(201, {})));
+    await markIncomeReceived("r1", 2026, 12, 500000);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "/api/incomes/recurring/r1/2026/12",
+    );
+    expect(fetchMock.mock.calls[1][1].method).toBe("PUT");
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+      amount_cents: 500000,
+    });
+    await markIncomeReceived("r1", 2026, 12, 500000, "2026-12-05");
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({
+      amount_cents: 500000,
+      received_on: "2026-12-05",
+    });
+    const income = {
+      id: "i1",
+      description: "Freela",
+      amount_cents: 20000,
+      received_on: "2026-12-10",
+    };
+    await createIncome(income);
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/incomes");
+    expect(fetchMock.mock.calls[3][1].method).toBe("POST");
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual(income);
+    fetchMock.mockResolvedValue(reply(204));
+    await unmarkIncomeReceived("r1", 2026, 12);
+    expect(fetchMock.mock.calls[4][0]).toBe(
+      "/api/incomes/recurring/r1/2026/12",
+    );
+    expect(fetchMock.mock.calls[4][1].method).toBe("DELETE");
   });
 
   it("busca o resumo do mês", async () => {

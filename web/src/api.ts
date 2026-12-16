@@ -652,6 +652,113 @@ export function unmarkBillPaid(
   );
 }
 
+export type Income = {
+  id: string;
+  description: string;
+  amount_cents: number;
+  received_on: string;
+  status: "pendente" | "conferido";
+  recurring_income_id: string | null;
+  year: number | null;
+  month: number | null;
+};
+
+export type NewIncome = {
+  id: string;
+  description: string;
+  amount_cents: number;
+  received_on: string;
+  status?: "pendente" | "conferido";
+};
+
+export type MonthIncomeRecurring = {
+  recurring_income_id: string;
+  name: string;
+  due_date: string;
+  status: "recebida" | "a_receber";
+  // null: "varia" ainda sem histórico para estimar.
+  amount_cents: number | null;
+  estimated: boolean;
+  income_id: string | null;
+};
+
+export type MonthIncomeExtra = {
+  id: string;
+  description: string;
+  amount_cents: number;
+  received_on: string;
+  status: string;
+};
+
+export type MonthIncomePerson = {
+  person_id: string;
+  name: string;
+  shared: boolean;
+  total_cents: number | null;
+};
+
+export type MonthIncomeGroup = {
+  group_id: string;
+  name: string;
+  total_cents: number | null;
+};
+
+export type MonthIncome = {
+  year: number;
+  month: number;
+  recurring: MonthIncomeRecurring[];
+  extras: MonthIncomeExtra[];
+  received_cents: number;
+  expected_cents: number;
+  spending_cents: number;
+  leftover_cents: number;
+  estimated: boolean;
+  people: MonthIncomePerson[];
+  groups: MonthIncomeGroup[];
+};
+
+export function getMonthIncome(
+  year: number,
+  month: number,
+): Promise<MonthIncome> {
+  return apiFetch<MonthIncome>(`/api/incomes/month/${year}/${month}`);
+}
+
+export function markIncomeReceived(
+  recurringId: string,
+  year: number,
+  month: number,
+  amountCents: number,
+  receivedOn?: string,
+): Promise<Income> {
+  const body: { amount_cents: number; received_on?: string } = {
+    amount_cents: amountCents,
+  };
+  if (receivedOn) body.received_on = receivedOn;
+  return apiFetch<Income>(
+    `/api/incomes/recurring/${encodeURIComponent(recurringId)}/${year}/${month}`,
+    { method: "PUT", body: JSON.stringify(body) },
+  );
+}
+
+export function unmarkIncomeReceived(
+  recurringId: string,
+  year: number,
+  month: number,
+): Promise<void> {
+  return apiFetch<void>(
+    `/api/incomes/recurring/${encodeURIComponent(recurringId)}/${year}/${month}`,
+    { method: "DELETE" },
+  );
+}
+
+export function createIncome(data: NewIncome): Promise<Income> {
+  return apiFetch<Income>("/api/incomes", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
 export type MonthCard = {
   payment_method_id: string;
   name: string;
