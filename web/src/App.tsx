@@ -19,6 +19,7 @@ import { Login } from "./pages/Login";
 import { MonthOverview } from "./pages/MonthOverview";
 import { Pending } from "./pages/Pending";
 import { Groups } from "./pages/Groups";
+import { Categories } from "./pages/Categories";
 import { PaymentMethods } from "./pages/PaymentMethods";
 import { Settings } from "./pages/Settings";
 
@@ -29,7 +30,8 @@ type State =
 
 type Tab = "entry" | "pending" | "month" | "more";
 type MonthView = "all" | "invoice" | "cash" | "bills" | "incomes";
-type MoreView = "menu" | "groups" | "payment-methods" | "bills" | "settings";
+type MoreView =
+  "menu" | "groups" | "payment-methods" | "categories" | "bills" | "settings";
 
 const INVITE_PREFIX = "#convite=";
 
@@ -266,6 +268,7 @@ export function App() {
       {tab === "more" && moreView === "payment-methods" && (
         <PaymentMethods personId={state.personId} />
       )}
+      {tab === "more" && moreView === "categories" && <Categories />}
       {tab === "more" && moreView === "bills" && <BillsSettings />}
       {tab === "more" && moreView === "settings" && <Settings />}
       {tab === "more" && moreView === "menu" && (
@@ -290,6 +293,14 @@ export function App() {
               onClick={() => setMoreView("payment-methods")}
             >
               Meios de pagamento
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 justify-start"
+              onClick={() => setMoreView("categories")}
+            >
+              Categorias
             </Button>
             <Button
               type="button"
