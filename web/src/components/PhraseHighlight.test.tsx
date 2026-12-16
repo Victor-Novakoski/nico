@@ -53,14 +53,26 @@ describe("PhraseHighlight", () => {
     expect(container.querySelector("p")?.textContent).toBe(phrase);
   });
 
-  it("mostra a frase normal sem spans e traz a legenda", () => {
-    const { container, getByText } = render(
-      <PhraseHighlight phrase={phrase} />,
-    );
+  it("mostra a frase normal sem spans e sem legenda", () => {
+    const { container } = render(<PhraseHighlight phrase={phrase} />);
     expect(colored(container)).toEqual([]);
     expect(container.querySelector("p")?.textContent).toBe(phrase);
-    for (const label of ["Valor", "O quê", "Meio", "Parcelas"]) {
-      expect(getByText(label)).toBeTruthy();
-    }
+    expect(container.querySelector("ul")).toBeNull();
+  });
+
+  it("a legenda mostra só os campos que aparecem", () => {
+    const { getByText, queryByText } = render(
+      <PhraseHighlight
+        phrase="recebi 350 do cliente"
+        spans={[
+          { field: "amount_cents", start: 7, end: 10 },
+          { field: "description", start: 11, end: 21 },
+        ]}
+      />,
+    );
+    expect(getByText("Valor")).toBeTruthy();
+    expect(getByText("O quê")).toBeTruthy();
+    expect(queryByText("Meio")).toBeNull();
+    expect(queryByText("Parcelas")).toBeNull();
   });
 });

@@ -72,10 +72,13 @@ function mockApi(parse: unknown, groups: "ok" | "none" | "fail" = "ok") {
 
 async function typeAndParse(text: string) {
   render(<Entry personId="p1" />);
-  await screen.findByLabelText("Conte o gasto do jeito que vier");
-  fireEvent.change(screen.getByLabelText("Conte o gasto do jeito que vier"), {
-    target: { value: text },
-  });
+  await screen.findByLabelText("Conte o gasto ou a entrada do jeito que vier");
+  fireEvent.change(
+    screen.getByLabelText("Conte o gasto ou a entrada do jeito que vier"),
+    {
+      target: { value: text },
+    },
+  );
   fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
 }
 

@@ -160,7 +160,7 @@ describe("AcceptInvite", () => {
     window.history.replaceState(null, "", "/#outra-coisa");
     mockApi({ loggedIn: true });
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar gastos" });
+    await screen.findByRole("heading", { name: "Lançar" });
     expect(window.location.hash).toBe("#outra-coisa");
   });
 
@@ -249,7 +249,7 @@ describe("AcceptInvite", () => {
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent(DEAD);
     fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    await screen.findByRole("heading", { name: "Lançar gastos" });
+    await screen.findByRole("heading", { name: "Lançar" });
   });
 
   it("convite que morreu na hora de aceitar mostra a mesma mensagem", async () => {
@@ -356,7 +356,7 @@ describe("AcceptInvite", () => {
     mockApi({ loggedIn: true });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Agora não" }));
-    await screen.findByRole("heading", { name: "Lançar gastos" });
+    await screen.findByRole("heading", { name: "Lançar" });
   });
 
   it("um segundo convite com o app aberto troca o primeiro", async () => {

@@ -66,6 +66,18 @@ afterEach(() => {
 });
 
 describe("Incomes", () => {
+  it("quadro da sobra usa o previsto com os nomes certos", async () => {
+    mockApi([month({ estimated: true })]);
+    render(<Incomes period={PERIOD} onPeriodChange={() => {}} />);
+    const box = await screen.findByRole("region", { name: "Sobra do mês" });
+    expect(box.textContent).toContain(
+      "Previsto − sua parte dos gastos = sobra prevista",
+    );
+    expect(box.textContent).toContain("Previsto~R$");
+    expect(box.textContent).toContain("Sobra prevista~R$");
+    expect(box.textContent).not.toContain("Entrou");
+  });
+
   it("marca renda fixa com PUT e atualiza os totais", async () => {
     const calls = mockApi([
       month(),
@@ -165,7 +177,7 @@ describe("Incomes", () => {
     ]);
     render(<Incomes period={PERIOD} onPeriodChange={() => {}} />);
     expect(
-      await screen.findByText("Beto não mostra a renda para a casa"),
+      await screen.findByText("Beto não mostra a renda"),
     ).toBeInTheDocument();
     expect(screen.getByText("Venda de bicicleta")).toBeInTheDocument();
     expect(screen.getByText(/R\$\s*5\.000,00/)).toBeInTheDocument();

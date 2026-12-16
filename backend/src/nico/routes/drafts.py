@@ -270,6 +270,7 @@ def _parse_text(
                 **({"description": "frase"} if income.description else {}),
             },
         )
+        draft.spans = _find_spans(text, 0, draft, aliases)
         return ParseOut(understood=True, drafts=[draft], origin="rules")
     parsed = rules.parse_simple(text, aliases, today)
     if parsed is None:
