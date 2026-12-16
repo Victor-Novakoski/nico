@@ -190,6 +190,34 @@ describe("DraftCard", () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
+  it("sem meios cadastrados mostra onde cadastrar e usa a mesma frase ao salvar", () => {
+    const onSave = vi.fn(() => Promise.resolve());
+    render(
+      <DraftCard
+        initial={{ ...INITIAL, methodId: "" }}
+        methods={[]}
+        personId="p1"
+        groups={[GROUP]}
+        onSave={onSave}
+      />,
+    );
+    const frase =
+      "Nenhum meio cadastrado. Cadastre em Mais › Meios de pagamento.";
+    expect(screen.getByText(frase)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(frase);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("com meios cadastrados não mostra a frase de cadastro", () => {
+    renderCard({});
+    expect(
+      screen.queryByText(
+        "Nenhum meio cadastrado. Cadastre em Mais › Meios de pagamento.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("entrada não mostra meio nem parcelas e salva como entrada", async () => {
     const create = vi
       .spyOn(api, "createIncome")

@@ -18,6 +18,9 @@ import {
   type Scope,
 } from "./ScopePicker";
 
+const NO_METHOD_HINT =
+  "Nenhum meio cadastrado. Cadastre em Mais › Meios de pagamento.";
+
 export type DraftValues = {
   description: string;
   amount: string; // em reais, como a pessoa digita ("120,50")
@@ -172,7 +175,9 @@ export function DraftCard({
       return;
     }
     if (!values.methodId) {
-      setError("Escolha o meio de pagamento.");
+      setError(
+        methods.length === 0 ? NO_METHOD_HINT : "Escolha o meio de pagamento.",
+      );
       return;
     }
     if (!Number.isInteger(installments) || installments < 1) {
@@ -270,6 +275,9 @@ export function DraftCard({
             ))}
           </Select>
         </label>
+      )}
+      {!isIncome && methods.length === 0 && (
+        <small className="-mt-2 text-aviso">{NO_METHOD_HINT}</small>
       )}
       {!isIncome && methodHint()}
       <label className="flex flex-col gap-2 font-semibold">
