@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel
 
 from nico import billing, dates, scope, spending
@@ -144,3 +144,82 @@ def month_summary(
             )
         },
     }
+
+
+@router.get("/{year}/{month}/categories")
+def month_categories(
+    year: Annotated[int, Path(ge=2000, le=2100)],
+    month: Annotated[int, Path(ge=1, le=12)],
+    conn: Conn,
+    user: User,
+    person_id: UUID | None = None,
+) -> dict[str, Any]:
+    """Para onde foi o dinheiro do mês (decisão 011), por categoria e subcategoria.
+
+    Mesma competência e visibilidade do resumo: parcela conta no mês da fatura, à vista no mês
+    da compra. Sem `person_id`, o valor cheio das compras que a pessoa vê; com ele, só a parte
+    daquela pessoa. Contas fixas a pagar ainda não são compra e ficam de fora.
+    """
+    if person_id is not None and person_id not in scope.visible_people(conn, user.person_id):
+        raise HTTPException(status_code=404, detail="Pessoa não encontrada")
+    start = date(year, month, 1)
+    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    params = {"me": UUID(user.person_id), "year": year, "month": month, "start": start, "end": end}
+    select = "select p.id, {amount}, p.category_id, c.parent_id, c.name, pc.name"
+    joins = (
+        " join payment_method m on m.id = p.payment_method_id"
+        " left join category c on c.id = p.category_id"
+        " left join category pc on pc.id = c.parent_id"
+    )
+    rows = conn.execute(
+        select.format(amount="i.amount_cents")
+        + " from installment i join invoice inv on inv.id = i.invoice_id"
+        " join purchase p on p.id = i.purchase_id"
+        + joins
+        + " where inv.year = %(year)s and inv.month = %(month)s"
+        f" and {spending._MINE}",  # noqa: S608
+        params,
+    ).fetchall()
+    rows += conn.execute(
+        select.format(amount="p.total_cents")
+        + " from purchase p"
+        + joins
+        + " where m.kind <> 'credito' and p.purchase_date >= %(start)s"
+        f" and p.purchase_date < %(end)s and {spending._MINE}",  # noqa: S608
+        params,
+    ).fetchall()
+    shares = spending._shares_of(conn, list({r[0] for r in rows}))
+
+    total = uncategorized = 0
+    roots: dict[UUID, dict[str, Any]] = {}
+    for purchase_id, amount, cat_id, parent_id, cat_name, parent_name in rows:
+        if person_id is not None:
+            weights = shares.get(purchase_id)
+            amount = (
+                billing.split_by_shares(amount, weights).get(str(person_id), 0) if weights else 0
+            )
+        if amount == 0:
+            continue
+        total += amount
+        if cat_id is None:
+            uncategorized += amount
+            continue
+        root_id, root_name = (parent_id, parent_name) if parent_id else (cat_id, cat_name)
+        root = roots.setdefault(
+            root_id, {"id": root_id, "name": root_name, "total_cents": 0, "subs": {}}
+        )
+        root["total_cents"] += amount
+        if parent_id:
+            sub = root["subs"].setdefault(
+                cat_id, {"id": cat_id, "name": cat_name, "total_cents": 0}
+            )
+            sub["total_cents"] += amount
+
+    def ordered(items) -> list[dict[str, Any]]:
+        return sorted(items, key=lambda c: (-c["total_cents"], c["name"], str(c["id"])))
+
+    categories = []
+    for root in ordered(roots.values()):
+        subs = ordered(root.pop("subs").values())
+        categories.append({**root, "subcategories": subs})
+    return {"total_cents": total, "categories": categories, "uncategorized_cents": uncategorized}
