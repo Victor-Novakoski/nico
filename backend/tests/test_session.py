@@ -157,6 +157,25 @@ def test_successful_login_resets_counter(client):
     assert login(client).status_code == 200
 
 
+@pytest.mark.parametrize(
+    "field,size", [("username", session.MAX_USERNAME + 1), ("password", session.MAX_PASSWORD + 1)]
+)
+def test_login_rejects_huge_fields_without_counting(client, field, size):
+    response = client.post(
+        "/api/login", json={"username": "ana", "password": "x", field: "a" * size}
+    )
+    assert response.status_code == 422
+    assert session._failures == {}
+
+
+def test_failure_counter_has_a_ceiling(client, monkeypatch):
+    monkeypatch.setattr(session, "MAX_TRACKED_USERNAMES", 3)
+    for i in range(6):
+        assert login(client, username=f"ninguem-{i}", password="errada-123").status_code == 401
+    assert len(session._failures) == 3
+    assert "ninguem-5" in session._failures
+
+
 def test_signed_cookie_with_non_uuid_id_is_401(client):
     client.cookies.set(auth.SESSION_COOKIE, auth.sign_session("nao-e-uuid"))
     assert client.get("/api/me").status_code == 401
