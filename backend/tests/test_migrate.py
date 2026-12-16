@@ -13,6 +13,8 @@ pytestmark = pytest.mark.skipif(not URL, reason="NICO_TEST_DATABASE_URL não def
 
 TABLES = {
     "person",
+    "category",
+    "category_rule",
     "payment_method",
     "payment_method_alias",
     "invoice",
@@ -74,6 +76,7 @@ def test_migrate_is_idempotent(conn):
         ("006_renda.sql",),
         ("007_convite_de_membro.sql",),
         ("008_sessao_revogavel.sql",),
+        ("009_categorias.sql",),
     ]
     tables = {
         r[0] for r in conn.execute("select tablename from pg_tables where schemaname = 'public'")
@@ -94,6 +97,7 @@ def test_first_run_reports_applied_file():
         "006_renda.sql",
         "007_convite_de_membro.sql",
         "008_sessao_revogavel.sql",
+        "009_categorias.sql",
     ]
 
 
