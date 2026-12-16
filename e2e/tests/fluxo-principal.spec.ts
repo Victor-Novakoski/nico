@@ -1,0 +1,121 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const username = process.env.E2E_USERNAME ?? "e2e";
+const password = process.env.E2E_PASSWORD ?? "";
+
+// Os dois casos dividem o mesmo banco: rodam um depois do outro.
+test.describe.configure({ mode: "serial" });
+
+async function login(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("Usuário").fill(username);
+  await page.getByLabel("Senha").fill(password);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+}
+
+// Prepara pela API (com o cookie do login): grupo com duas pessoas e um
+// cartão de crédito com apelido. Cada teste usa um nome só seu.
+async function prepare(page: Page, tag: string) {
+  const api = page.request;
+  const people = await (await api.get("/api/people")).json();
+  const me = people.find((p: { name: string }) => p.name === "Pessoa de Teste");
+  const group = await (
+    await api.post("/api/groups", { data: { name: `Casa ${tag}` } })
+  ).json();
+  const second = await api.post(`/api/groups/${group.id}/people`, {
+    data: { name: `Dona ${tag}` },
+  });
+  expect(second.ok()).toBeTruthy();
+  const card = await (
+    await api.post("/api/payment-methods", {
+      data: {
+        name: `Cartão ${tag}`,
+        owner_id: me.id,
+        kind: "credito",
+        closing_day: 31,
+        due_day: 10,
+      },
+    })
+  ).json();
+  const alias = await api.post(`/api/payment-methods/${card.id}/aliases`, {
+    data: { alias: tag },
+  });
+  expect(alias.ok()).toBeTruthy();
+  return { group: `Casa ${tag}`, card: `Cartão ${tag}` };
+}
+
+// Abre a fatura e escolhe o cartão (só troca se não for o que já vem marcado:
+// o select só dispara mudança quando o valor muda, como numa pessoa de verdade).
+async function openInvoice(page: Page, card: string) {
+  await page.getByRole("button", { name: "Fatura", exact: true }).click();
+  const select = page.getByLabel("Cartão", { exact: true });
+  await expect(select).toHaveValue(/.+/);
+  const current = await select.locator("option:checked").textContent();
+  if (current !== card) await select.selectOption({ label: card });
+}
+
+async function enterPurchase(page: Page, alias: string, group: string) {
+  await page
+    .getByLabel("Conte o gasto ou a entrada do jeito que vier")
+    .fill(`120 mercado ${alias} 3x`);
+  await page.getByRole("button", { name: "Montar lançamentos" }).click();
+  await expect(page.getByLabel("Descrição")).toHaveValue("mercado");
+  await expect(page.getByLabel("Valor (R$)")).toHaveValue("120,00");
+  await expect(page.getByLabel("Parcelas")).toHaveValue("3");
+  await page.getByLabel("De quem é").selectOption({ label: group });
+}
+
+test("lançar, conferir e ver a parcela na fatura", async ({ page }) => {
+  await login(page);
+  const { group, card } = await prepare(page, "roxinho");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await enterPurchase(page, "roxinho", group);
+  await page.getByRole("button", { name: "Salvar como pendente" }).click();
+  await expect(page.getByText(/Salvo como pendente: mercado/)).toBeVisible();
+
+  const nav = page.getByRole("navigation", { name: "Navegação" });
+  await nav.getByRole("button", { name: /Conferir/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Pra conferir" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /mercado/ }).click();
+  await page.getByRole("button", { name: "Conferir", exact: true }).click();
+  await expect(page.getByText("Nada pra conferir.")).toBeVisible();
+
+  await nav.getByRole("button", { name: "Mês" }).click();
+  await page.getByRole("button", { name: "Fatura", exact: true }).click();
+  await openInvoice(page, card);
+  await expect(page.getByText("parcela 1/3")).toBeVisible();
+  await expect(page.getByTestId("invoice-total")).toHaveText(/40,00/);
+  const perPerson = page.getByRole("heading", { name: "Por pessoa" });
+  await expect(perPerson).toBeVisible();
+  const totals = page.locator("[data-testid^='person-total-']");
+  await expect(totals).toHaveCount(2);
+  await expect(totals.first()).toHaveText(/20,00/);
+  await expect(totals.last()).toHaveText(/20,00/);
+});
+
+test("o mesmo lançamento enviado duas vezes aparece uma vez só", async ({
+  page,
+}) => {
+  await login(page);
+  const { group, card } = await prepare(page, "azulzinho");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await enterPurchase(page, "azulzinho", group);
+  await page.getByRole("button", { name: "Salvar como pendente" }).dblclick();
+  await expect(page.getByText(/Salvo como pendente: mercado/)).toBeVisible();
+
+  const nav = page.getByRole("navigation", { name: "Navegação" });
+  await nav.getByRole("button", { name: /Conferir/ }).click();
+  await expect(page.getByRole("button", { name: /mercado/ })).toHaveCount(1);
+
+  await nav.getByRole("button", { name: "Mês" }).click();
+  await openInvoice(page, card);
+  await expect(page.getByText("parcela 1/3")).toHaveCount(1);
+  await expect(page.getByTestId("invoice-total")).toHaveText(/40,00/);
+});
