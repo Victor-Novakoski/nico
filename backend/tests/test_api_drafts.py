@@ -43,6 +43,7 @@ def test_simple_sentence_with_alias(logged_client):
     assert body["understood"] is True
     assert body["drafts"] == [
         {
+            "kind": "gasto",
             "description": "mercado",
             "amount_cents": 12000,
             "method_id": method["id"],

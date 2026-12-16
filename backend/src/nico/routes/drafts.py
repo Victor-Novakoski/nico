@@ -67,6 +67,8 @@ class SpanOut(BaseModel):
 
 
 class DraftOut(BaseModel):
+    # "entrada" é dinheiro recebido; método e parcelas ficam neutros (None / 1).
+    kind: Literal["gasto", "entrada"] = "gasto"
     description: str
     amount_cents: int
     method_id: str | None
@@ -249,6 +251,26 @@ def _parse_text(
     default_method_id = row[0] if row else None
     ai_enabled = bool(row[1]) if row else False
     today = dates.today_sp()
+    income = rules.parse_income(text, today)
+    if income is not None:
+        draft = DraftOut(
+            kind="entrada",
+            description=income.description,
+            amount_cents=income.amount_cents,
+            method_id=None,
+            method_type=None,
+            person_id=user.person_id,
+            purchase_date=income.received_date.isoformat(),
+            installments=1,
+            missing=[] if income.description else ["description"],
+            sources={
+                "amount_cents": "frase",
+                "person_id": "padrao",
+                "purchase_date": "frase" if _date_in_text(text, today) else "padrao",
+                **({"description": "frase"} if income.description else {}),
+            },
+        )
+        return ParseOut(understood=True, drafts=[draft], origin="rules")
     parsed = rules.parse_simple(text, aliases, today)
     if parsed is None:
         if ai_enabled and cascade is not None:
