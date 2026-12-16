@@ -40,6 +40,20 @@ class CategoryPatch(BaseModel):
     name: Name
 
 
+class DefaultsIn(BaseModel):
+    group_id: UUID | None = None
+
+
+# Conjunto inicial (decisão 011): cada raiz com as suas filhas.
+DEFAULT_TREE = (
+    ("Alimentação", ()),
+    ("Transporte", ("Combustível",)),
+    ("Casa", ()),
+    ("Saúde", ()),
+    ("Lazer", ()),
+)
+
+
 class CategoryOut(BaseModel):
     id: UUID
     name: str
@@ -105,6 +119,39 @@ def create_category(body: CategoryIn, conn: Conn, user: User) -> CategoryOut:
     except psycopg.errors.UniqueViolation:
         raise HTTPException(status_code=409, detail=DUPLICATE) from None
     return _out(row)
+
+
+@router.post("/defaults")
+def create_defaults(conn: Conn, user: User, body: DefaultsIn | None = None) -> list[CategoryOut]:
+    """Cria o conjunto inicial só se o escopo (pessoal ou do grupo) não tem categoria nenhuma."""
+    group_id = body.group_id if body else None
+    if group_id is not None and not scope.is_member(conn, user.person_id, group_id):
+        raise HTTPException(status_code=404, detail="Grupo não encontrado")
+    person_id = None if group_id else user.person_id
+    # Trava antes de conferir: duas chamadas juntas não criam o conjunto duas vezes.
+    if group_id is not None:
+        scope.lock_group(conn, group_id)
+    else:
+        conn.execute("select 1 from person where id = %s for update", (user.person_id,))
+    has_any = conn.execute(
+        "select 1 from category where person_id is not distinct from %s"
+        " and group_id is not distinct from %s limit 1",
+        (person_id, group_id),
+    ).fetchone()
+    if not has_any:
+        for name, children in DEFAULT_TREE:
+            parent_id = conn.execute(
+                "insert into category (person_id, group_id, parent_id, name)"
+                " values (%s, %s, null, %s) returning id",
+                (person_id, group_id, name),
+            ).fetchone()[0]
+            for child in children:
+                conn.execute(
+                    "insert into category (person_id, group_id, parent_id, name)"
+                    " values (%s, %s, %s, %s)",
+                    (person_id, group_id, parent_id, child),
+                )
+    return list_categories(conn, user)
 
 
 @router.patch("/{category_id}")

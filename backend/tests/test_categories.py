@@ -106,5 +106,70 @@ def test_parent_of_other_scope_is_refused(world):
     assert ok.status_code == 201
 
 
+def _defaults(client, group_id=None):
+    body = {} if group_id is None else {"group_id": group_id}
+    return client.post("/api/categories/defaults", json=body)
+
+
+def _names(tree):
+    return {n["name"]: n for n in tree}
+
+
+def _total(tree):
+    return sum(1 + len(n["children"]) for n in tree)
+
+
+ROOTS = {"Alimentação", "Transporte", "Casa", "Saúde", "Lazer"}
+
+
+def test_defaults_fill_empty_personal_scope(logged_client):
+    res = logged_client.post("/api/categories/defaults")
+    assert res.status_code == 200
+    roots = _names(res.json())
+    assert set(roots) == ROOTS
+    assert [n["name"] for n in roots["Transporte"]["children"]] == ["Combustível"]
+    assert _total(res.json()) == 6
+    assert logged_client.get("/api/categories").json() == res.json()
+
+
+def test_defaults_second_call_does_not_duplicate(logged_client):
+    first = _defaults(logged_client).json()
+    second = _defaults(logged_client)
+    assert second.status_code == 200
+    assert second.json() == first
+    assert _total(second.json()) == 6
+
+
+def test_defaults_skip_when_personal_scope_has_category(logged_client):
+    _make(logged_client, "Mercado")
+    res = _defaults(logged_client)
+    assert res.status_code == 200
+    assert [n["name"] for n in res.json()] == ["Mercado"]
+
+
+def test_group_defaults_by_member(world):
+    res = _defaults(world.c["Bia"], world.group)
+    assert res.status_code == 200
+    assert set(_names(res.json())) == ROOTS
+    assert all(n["group_id"] == world.group for n in res.json())
+    # Outro membro chamando de novo não duplica.
+    assert _defaults(world.c["Ana"], world.group).json() == res.json()
+
+
+def test_group_defaults_refuse_non_member(world):
+    res = _defaults(world.c["Caio"], world.group)
+    assert res.status_code == 404
+    assert res.json()["detail"] == "Grupo não encontrado"
+
+
+def test_personal_defaults_leave_group_alone(world):
+    _make(world.c["Ana"], "Mercado", group_id=world.group)
+    assert _defaults(world.c["Ana"]).status_code == 200
+    bia = world.c["Bia"].get("/api/categories").json()
+    assert [n["name"] for n in bia] == ["Mercado"]
+    ana = _names(world.c["Ana"].get("/api/categories").json())
+    assert ROOTS <= set(ana) and "Mercado" in ana
+
+
 def test_requires_login(client):
     assert client.get("/api/categories").status_code == 401
