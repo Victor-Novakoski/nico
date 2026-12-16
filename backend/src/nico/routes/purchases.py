@@ -15,13 +15,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints,
 from nico import purchases, scope
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.limits import MAX_CENTS, MAX_INSTALLMENTS, MAX_SHARES, MAX_WEIGHT
 
 router = APIRouter(prefix="/api/purchases")
 
 User = Annotated[CurrentUser, Depends(current_user)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
-Cents = Annotated[StrictInt, Field(ge=0)]
-Installments = Annotated[StrictInt, Field(ge=1)]
+Cents = Annotated[StrictInt, Field(ge=0, le=MAX_CENTS)]
+Installments = Annotated[StrictInt, Field(ge=1, le=MAX_INSTALLMENTS)]
 Status = Literal["pendente", "conferido"]
 
 
@@ -29,7 +30,7 @@ class ShareIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     person_id: UUID
-    weight: Annotated[StrictInt, Field(gt=0)]
+    weight: Annotated[StrictInt, Field(gt=0, le=MAX_WEIGHT)]
 
 
 class PurchaseIn(BaseModel):
@@ -43,7 +44,7 @@ class PurchaseIn(BaseModel):
     purchase_date: date
     installments: Installments = 1
     status: Status = "pendente"
-    shares: list[ShareIn] | None = None
+    shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] | None = None
     ai_provider: Annotated[str, StringConstraints(max_length=80)] | None = None
 
 
@@ -58,7 +59,7 @@ class PurchasePatch(BaseModel):
     purchase_date: date = None  # type: ignore[assignment]
     installments: Installments = None  # type: ignore[assignment]
     status: Status = None  # type: ignore[assignment]
-    shares: list[ShareIn] = None  # type: ignore[assignment]
+    shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] = None  # type: ignore[assignment]
     group_id: UUID | None = None  # `null` explícito devolve a compra para o pessoal
 
     @model_validator(mode="after")

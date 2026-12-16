@@ -217,3 +217,19 @@ def test_other_user_cannot_see_or_change(logged_client, db_url):
     assert other.patch(url, json={"name": "X"}).status_code == 404
     assert other.delete(url).status_code == 404
     assert client.get(URL).json()[0]["active"] is True
+
+
+def test_numeric_ceilings(logged_client):
+    client = logged_client
+    method = make_method(client)
+    me = person_id(client)
+    assert post(client, method, amount_cents=100_000_000_001).status_code == 422
+    inst = {"start_year": 2026, "start_month": 3}
+    assert post(client, method, installments_total=601, **inst).status_code == 422
+    assert post(client, method, shares=[{"person_id": me, "weight": 1001}]).status_code == 422
+    many = [{"person_id": str(uuid.uuid4()), "weight": 1} for _ in range(51)]
+    assert post(client, method, shares=many).status_code == 422
+    bill = post(client, method).json()
+    url = f"{URL}/{bill['id']}"
+    assert client.patch(url, json={"amount_cents": 100_000_000_001}).status_code == 422
+    assert client.patch(url, json={"shares": many}).status_code == 422

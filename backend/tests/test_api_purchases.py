@@ -249,3 +249,33 @@ def test_delete(logged_client):
     assert client.delete(f"{URL}/{purchase['id']}").status_code == 204
     assert client.get(f"{URL}/{purchase['id']}").status_code == 404
     assert client.delete(f"{URL}/{purchase['id']}").status_code == 404
+
+
+def test_numeric_ceilings_on_create(logged_client):
+    client = logged_client
+    method = make_method(client)
+    me = person_id(client)
+    assert post(client, method, installments=49).status_code == 422
+    assert post(client, method, total_cents=100_000_000_001).status_code == 422
+    assert post(client, method, shares=[{"person_id": me, "weight": 1001}]).status_code == 422
+    many = [{"person_id": str(uuid.uuid4()), "weight": 1} for _ in range(51)]
+    assert post(client, method, shares=many).status_code == 422
+    assert client.get(URL).json() == []
+    ok = post(client, method, installments=48, total_cents=100_000_000_000)
+    assert ok.status_code == 201
+    assert len(ok.json()["installments_list"]) == 48
+
+
+def test_numeric_ceilings_on_patch(logged_client):
+    client = logged_client
+    purchase = post(client, make_method(client)).json()
+    url = f"{URL}/{purchase['id']}"
+    me = person_id(client)
+    assert client.patch(url, json={"installments": 49}).status_code == 422
+    assert client.patch(url, json={"total_cents": 100_000_000_001}).status_code == 422
+    assert (
+        client.patch(url, json={"shares": [{"person_id": me, "weight": 1001}]}).status_code == 422
+    )
+    many = [{"person_id": str(uuid.uuid4()), "weight": 1} for _ in range(51)]
+    assert client.patch(url, json={"shares": many}).status_code == 422
+    assert client.get(url).json() == purchase

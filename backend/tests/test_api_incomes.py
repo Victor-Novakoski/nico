@@ -298,3 +298,10 @@ def test_person_comes_from_login(logged_client, db_url):
             r[0] for r in conn.execute("select person_id::text from recurring_income").fetchall()
         }
     assert owners == {me}
+
+
+def test_amount_ceiling(logged_client):
+    client = logged_client
+    assert new_income(client, amount_cents=100_000_000_001)[0].status_code == 422
+    assert new_income(client, amount_cents=100_000_000_000)[0].status_code == 201
+    assert client.post(REC, json={"name": "X", "day": 5, "amount_cents": 10**12}).status_code == 422

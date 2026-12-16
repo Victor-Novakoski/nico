@@ -18,6 +18,7 @@ from nico import bills as bills_core
 from nico import dates
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.limits import MAX_CENTS
 
 router = APIRouter(prefix="/api/incomes")
 
@@ -25,7 +26,7 @@ User = Annotated[CurrentUser, Depends(current_user)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Day = Annotated[StrictInt, Field(ge=1, le=31)]
-Cents = Annotated[StrictInt, Field(gt=0)]
+Cents = Annotated[StrictInt, Field(gt=0, le=MAX_CENTS)]
 Status = Annotated[str, Field(pattern="^(pendente|conferido)$")]
 
 # Na URL o número chega como texto, então aqui não pode ser StrictInt.
