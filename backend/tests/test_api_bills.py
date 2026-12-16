@@ -233,3 +233,69 @@ def test_numeric_ceilings(logged_client):
     url = f"{URL}/{bill['id']}"
     assert client.patch(url, json={"amount_cents": 100_000_000_001}).status_code == 422
     assert client.patch(url, json={"shares": many}).status_code == 422
+
+
+def _second_member(client, db_url, group_id):
+    """Cria Ciclano, entra no grupo e devolve (client logado, person_id)."""
+    with psycopg.connect(db_url) as conn:
+        other_id = conn.execute(
+            "insert into person (name) values ('Ciclano') returning id"
+        ).fetchone()[0]
+        conn.execute(
+            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
+            (other_id, "ciclano", hash_password("senha-inventada-2")),
+        )
+        conn.execute(
+            "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
+            (group_id, other_id),
+        )
+    other = TestClient(client.app, base_url="https://testserver")
+    login = other.post("/api/login", json={"username": "ciclano", "password": "senha-inventada-2"})
+    assert login.status_code == 200
+    return other
+
+
+def _creator_leaves(client, db_url, group_id):
+    # Sem saldo, sair é só apagar a participação.
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "delete from group_member where group_id = %s and person_id = %s",
+            (group_id, person_id(client)),
+        )
+
+
+def _is_active(db_url, bill_id) -> bool:
+    with psycopg.connect(db_url) as conn:
+        return conn.execute(
+            "select active from recurring_bill where id = %s", (bill_id,)
+        ).fetchone()[0]
+
+
+def test_member_ends_group_bill_after_creator_left(logged_client, db_url):
+    client = logged_client
+    group = make_group(db_url, client)
+    bill = post(client, make_method(client), group_id=group).json()
+    other = _second_member(client, db_url, group)
+    _creator_leaves(client, db_url, group)
+    assert other.delete(f"{URL}/{bill['id']}").status_code == 204
+    assert _is_active(db_url, bill["id"]) is False
+
+
+def test_member_cannot_end_group_bill_while_creator_is_in(logged_client, db_url):
+    client = logged_client
+    group = make_group(db_url, client)
+    bill = post(client, make_method(client), group_id=group).json()
+    other = _second_member(client, db_url, group)
+    assert other.delete(f"{URL}/{bill['id']}").status_code == 404
+    assert _is_active(db_url, bill["id"]) is True
+
+
+def test_member_cannot_edit_group_bill_after_creator_left(logged_client, db_url):
+    client = logged_client
+    group = make_group(db_url, client)
+    bill = post(client, make_method(client), group_id=group).json()
+    other = _second_member(client, db_url, group)
+    _creator_leaves(client, db_url, group)
+    assert other.patch(f"{URL}/{bill['id']}", json={"name": "X"}).status_code == 404
+    assert other.patch(f"{URL}/{bill['id']}", json={"active": False}).status_code == 404
+    assert _is_active(db_url, bill["id"]) is True

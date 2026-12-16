@@ -2,7 +2,8 @@
 
 Conta pessoal (`group_id` nulo) só aparece para quem cadastrou; conta de grupo, para os membros.
 Quem cadastrou (`created_by_person_id`) vem sempre do usuário logado. Encerrar não apaga: só
-marca `active = false`, e os pagamentos antigos ficam.
+marca `active = false`, e os pagamentos antigos ficam. Conta de grupo cujo criador e cujo dono do
+meio saíram do grupo pode ser encerrada (não editada) por qualquer membro.
 """
 
 from typing import Annotated, Any
@@ -279,5 +280,19 @@ def patch_bill(bill_id: UUID, body: BillPatch, conn: Conn, user: User) -> dict:
 
 @router.delete("/{bill_id}", status_code=204)
 def deactivate_bill(bill_id: UUID, conn: Conn, user: User) -> Response:
+    row = _fetch_row(conn, bill_id, user.person_id)
+    if row is None:
+        raise _not_found()
+    current = dict(zip(FIELDS.replace(" ", "").split(","), row, strict=True))
+    if current["group_id"] is not None:
+        owner = conn.execute(
+            "select owner_person_id from payment_method where id = %s",
+            (current["payment_method_id"],),
+        ).fetchone()[0]
+        members = scope.group_members(conn, current["group_id"])
+        if current["created_by_person_id"] not in members and owner not in members:
+            # Sem criador nem dono do meio no grupo, ninguém mais poderia encerrar a conta.
+            conn.execute("update recurring_bill set active = false where id = %s", (bill_id,))
+            return Response(status_code=204)
     patch_bill(bill_id, BillPatch(active=False), conn, user)
     return Response(status_code=204)
