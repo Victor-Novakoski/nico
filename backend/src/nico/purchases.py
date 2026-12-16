@@ -99,6 +99,7 @@ def create_purchase(
     status: str = "pendente",
     ai_provider: str | None = None,
     group_id: UUID | None = None,
+    category_id: UUID | None = None,
 ) -> UUID:
     """Grava a compra e devolve o `id`. Não faz commit.
 
@@ -124,8 +125,9 @@ def create_purchase(
 
     inserted = conn.execute(
         "insert into purchase (id, description, total_cents, purchase_date, installments,"
-        " status, ai_provider, payment_method_id, created_by_person_id, group_id)"
-        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) on conflict (id) do nothing returning id",
+        " status, ai_provider, payment_method_id, created_by_person_id, group_id, category_id)"
+        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        " on conflict (id) do nothing returning id",
         (
             id,
             description,
@@ -137,6 +139,7 @@ def create_purchase(
             payment_method_id,
             created_by_person_id,
             group_id,
+            category_id,
         ),
     ).fetchone()
     if inserted is None:
@@ -154,7 +157,8 @@ def get_purchase(conn: psycopg.Connection, id: UUID) -> dict[str, Any] | None:
     """
     row = conn.execute(
         "select id, description, total_cents, purchase_date, installments, status, ai_provider,"
-        " payment_method_id, created_by_person_id, group_id from purchase where id = %s",
+        " payment_method_id, created_by_person_id, group_id, category_id"
+        " from purchase where id = %s",
         (id,),
     ).fetchone()
     if row is None:
@@ -170,6 +174,7 @@ def get_purchase(conn: psycopg.Connection, id: UUID) -> dict[str, Any] | None:
         "payment_method_id",
         "created_by_person_id",
         "group_id",
+        "category_id",
     )
     result: dict[str, Any] = dict(zip(keys, row, strict=True))
     result["installments_list"] = [
@@ -205,13 +210,14 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
     """Edição parcial; `False` se a compra não existe. Não faz commit.
 
     Aceita `description`, `status`, `total_cents`, `payment_method_id`, `purchase_date`,
-    `installments`, `shares` (`{person_id: weight}`; vazio vira quem lançou, peso 1) e `group_id`
+    `installments`, `shares` (`{person_id: weight}`; vazio vira quem lançou, peso 1),
+    `category_id` e `group_id`
     (`None` volta a compra para o pessoal; quem chama valida a participação). Mudar
     valor, meio, data ou parcelas apaga as parcelas e as refaz, reaproveitando faturas já
     existentes (que mantêm as datas gravadas, decisão 004); faturas que ficam sem parcela não
     são apagadas. As mesmas validações da criação valem aqui (`ValueError`).
     """
-    unknown = set(changes) - {*REBUILD_FIELDS, *PLAIN_FIELDS, "shares", "group_id"}
+    unknown = set(changes) - {*REBUILD_FIELDS, *PLAIN_FIELDS, "shares", "group_id", "category_id"}
     if unknown:
         raise ValueError(f"campos desconhecidos: {sorted(unknown)}")
     row = conn.execute(
@@ -236,7 +242,10 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
             strict=True,
         )
     )
-    merged = {**current, **{k: v for k, v in changes.items() if k not in ("shares", "group_id")}}
+    merged = {
+        **current,
+        **{k: v for k, v in changes.items() if k not in ("shares", "group_id", "category_id")},
+    }
     if merged["status"] not in STATUSES:
         raise ValueError(f"status deve ser um de {STATUSES}, recebido {merged['status']!r}")
     shares = changes.get("shares")
@@ -268,6 +277,10 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
     )
     if "group_id" in changes:
         conn.execute("update purchase set group_id = %s where id = %s", (changes["group_id"], id))
+    if "category_id" in changes:
+        conn.execute(
+            "update purchase set category_id = %s where id = %s", (changes["category_id"], id)
+        )
     if rebuild:
         conn.execute("delete from installment where purchase_id = %s", (id,))
         _insert_installments(conn, id, merged["payment_method_id"], schedule)

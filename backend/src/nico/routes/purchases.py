@@ -52,6 +52,7 @@ class PurchaseIn(BaseModel):
     id: UUID
     payment_method_id: UUID
     group_id: UUID | None = None
+    category_id: UUID | None = None
     description: Description
     total_cents: Cents
     purchase_date: date
@@ -64,7 +65,7 @@ class PurchaseIn(BaseModel):
 
 
 class PurchasePatch(BaseModel):
-    """Campos ausentes ficam como estão; `null` explícito é recusado, salvo em `group_id`."""
+    """Campos ausentes ficam como estão; `null` explícito só vale em `group_id`/`category_id`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -76,6 +77,7 @@ class PurchasePatch(BaseModel):
     status: Status = None  # type: ignore[assignment]
     shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] = None  # type: ignore[assignment]
     group_id: UUID | None = None  # `null` explícito devolve a compra para o pessoal
+    category_id: UUID | None = None  # `null` explícito tira a categoria
 
     @model_validator(mode="after")
     def _not_empty(self) -> "PurchasePatch":
@@ -133,6 +135,24 @@ def _method_not_found() -> HTTPException:
     return HTTPException(status_code=422, detail="Meio de pagamento não encontrado")
 
 
+def _check_category(
+    conn: psycopg.Connection, me: UUID, group_id: UUID | None, category_id: UUID | None
+) -> None:
+    """Categoria do escopo da compra; inexistente e de outro escopo dão o mesmo 422."""
+    if category_id is None:
+        return
+    if group_id is None:
+        found = conn.execute(
+            "select 1 from category where id = %s and person_id = %s", (category_id, me)
+        ).fetchone()
+    else:
+        found = conn.execute(
+            "select 1 from category where id = %s and group_id = %s", (category_id, group_id)
+        ).fetchone()
+    if found is None:
+        raise HTTPException(status_code=422, detail="Categoria não encontrada")
+
+
 @router.post("", status_code=201)
 def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User) -> dict:
     """201 ao criar; reenvio do mesmo `id` devolve a compra existente com 200, sem duplicar."""
@@ -153,6 +173,7 @@ def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User
             raise HTTPException(status_code=404, detail="Grupo não encontrado")
     if not scope.owns_method(conn, me, body.payment_method_id):
         raise _method_not_found()
+    _check_category(conn, me, body.group_id, body.category_id)
     if body.shares:
         shares = _shares_dict(body.shares, me, members)
     elif members is not None:
@@ -174,6 +195,7 @@ def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User
             status=body.status,
             ai_provider=body.ai_provider,
             group_id=body.group_id,
+            category_id=body.category_id,
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=_message(error)) from None
@@ -251,7 +273,9 @@ def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: Use
         (purchase_id,),
     ).fetchone()
     changes: dict[str, Any] = {
-        k: getattr(body, k) for k in body.model_fields_set if k not in ("shares", "group_id")
+        k: getattr(body, k)
+        for k in body.model_fields_set
+        if k not in ("shares", "group_id", "category_id")
     }
     if "payment_method_id" in changes:
         # O meio novo tem que ser do dono atual do meio da compra ou de quem edita.
@@ -281,6 +305,16 @@ def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: Use
     members = None if target_group is None else scope.group_members(conn, target_group)
     if members is not None and me not in members:
         raise HTTPException(status_code=404, detail="Grupo não encontrado")
+    if "category_id" in body.model_fields_set:
+        changes["category_id"] = body.category_id
+    if "category_id" in changes or "group_id" in changes:
+        if "category_id" in changes:
+            final_category = changes["category_id"]
+        else:
+            final_category = conn.execute(
+                "select category_id from purchase where id = %s", (purchase_id,)
+            ).fetchone()[0]
+        _check_category(conn, me, target_group, final_category)
     if "shares" in body.model_fields_set:
         changes["shares"] = _shares_dict(body.shares, me, members)
     elif "group_id" in changes:

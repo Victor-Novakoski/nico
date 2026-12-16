@@ -294,3 +294,90 @@ def test_lone_surrogate_in_description_is_422_not_500(logged_client):
     raw = json.dumps(body(method, description="a\ud800"))  # \ud800 no JSON, como um cliente mau
     r = logged_client.post(URL, content=raw, headers={"Content-Type": "application/json"})
     assert r.status_code == 422
+
+
+def make_category(db_url, name="Mercado", person=None, group=None) -> str:
+    with psycopg.connect(db_url) as conn:
+        return str(
+            conn.execute(
+                "insert into category (person_id, group_id, name) values (%s, %s, %s) returning id",
+                (person, group, name),
+            ).fetchone()[0]
+        )
+
+
+def test_category_create_without_and_with(logged_client, auth_env):
+    method = make_method(logged_client, kind="pix")
+    plain = post(logged_client, method, installments=1)
+    assert plain.status_code == 201
+    assert plain.json()["category_id"] is None
+    cat = make_category(auth_env, person=person_id(logged_client))
+    response = post(logged_client, method, installments=1, category_id=cat)
+    assert response.status_code == 201
+    assert response.json()["category_id"] == cat
+    listed = logged_client.get(f"{URL}/{response.json()['id']}").json()
+    assert listed["category_id"] == cat
+
+
+def test_category_patch_change_and_remove(logged_client, auth_env):
+    method = make_method(logged_client, kind="pix")
+    me = person_id(logged_client)
+    one = make_category(auth_env, "A", person=me)
+    two = make_category(auth_env, "B", person=me)
+    purchase = post(logged_client, method, installments=1, category_id=one).json()
+    url = f"{URL}/{purchase['id']}"
+    assert logged_client.patch(url, json={"category_id": two}).json()["category_id"] == two
+    assert logged_client.patch(url, json={"description": "X"}).json()["category_id"] == two
+    assert logged_client.patch(url, json={"category_id": None}).json()["category_id"] is None
+
+
+def test_category_unknown_is_422(logged_client):
+    method = make_method(logged_client, kind="pix")
+    response = post(logged_client, method, installments=1, category_id=str(uuid.uuid4()))
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Categoria não encontrada"
+    purchase = post(logged_client, method, installments=1).json()
+    patch = logged_client.patch(f"{URL}/{purchase['id']}", json={"category_id": str(uuid.uuid4())})
+    assert patch.status_code == 422
+
+
+def test_category_of_other_person_is_422(logged_client, auth_env):
+    with psycopg.connect(auth_env) as conn:
+        other = conn.execute("insert into person (name) values ('Outra') returning id").fetchone()[
+            0
+        ]
+    cat = make_category(auth_env, person=other)
+    method = make_method(logged_client, kind="pix")
+    response = post(logged_client, method, installments=1, category_id=cat)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Categoria não encontrada"
+
+
+def test_category_scope_must_match_purchase(logged_client, auth_env):
+    method = make_method(logged_client, kind="pix")
+    group = make_group(auth_env, logged_client)
+    personal = make_category(auth_env, "P", person=person_id(logged_client))
+    shared = make_category(auth_env, "G", group=group)
+    assert (
+        post(
+            logged_client, method, installments=1, group_id=group, category_id=personal
+        ).status_code
+        == 422
+    )
+    assert post(logged_client, method, installments=1, category_id=shared).status_code == 422
+    ok = post(logged_client, method, installments=1, group_id=group, category_id=shared)
+    assert ok.status_code == 201
+    assert ok.json()["category_id"] == shared
+    # Voltar a compra para o pessoal com categoria de grupo é recusado.
+    url = f"{URL}/{ok.json()['id']}"
+    assert logged_client.patch(url, json={"group_id": None}).status_code == 422
+    assert logged_client.patch(url, json={"group_id": None, "category_id": None}).status_code == 200
+
+
+def test_deleting_category_clears_purchase(logged_client, auth_env):
+    method = make_method(logged_client, kind="pix")
+    cat = make_category(auth_env, person=person_id(logged_client))
+    purchase = post(logged_client, method, installments=1, category_id=cat).json()
+    with psycopg.connect(auth_env) as conn:
+        conn.execute("delete from category where id = %s", (cat,))
+    assert logged_client.get(f"{URL}/{purchase['id']}").json()["category_id"] is None
