@@ -72,26 +72,29 @@ def _sign(payload: bytes) -> str:
     return hmac.new(_secret_key(), payload, hashlib.sha256).hexdigest()
 
 
-def sign_session(user_id: str, now: float | None = None) -> str:
-    """Token `base64url(id.expiração).assinatura` (HMAC-SHA256 com NICO_SECRET_KEY)."""
+def sign_session(user_id: str, version: int, now: float | None = None) -> str:
+    """Token `base64url(id.versão.expiração).assinatura` (HMAC-SHA256 com NICO_SECRET_KEY)."""
     expires = int((time.time() if now is None else now) + SESSION_SECONDS)
-    payload = f"{user_id}.{expires}".encode()
+    payload = f"{user_id}.{version}.{expires}".encode()
     return f"{base64.urlsafe_b64encode(payload).decode()}.{_sign(payload)}"
 
 
-def verify_session(token: str, now: float | None = None) -> str | None:
-    """Id do usuário se o token é válido e não expirou; senão None. Nunca levanta."""
+def verify_session(token: str, now: float | None = None) -> tuple[str, int] | None:
+    """(id, versão) se o token é válido e não expirou; senão None. Nunca levanta.
+
+    Token no formato antigo (sem versão) é inválido.
+    """
     try:
         encoded, signature = token.split(".")
         payload = base64.urlsafe_b64decode(encoded.encode())
         if not hmac.compare_digest(_sign(payload), signature):
             return None
-        user_id, expires = payload.decode().rsplit(".", 1)
+        user_id, version, expires = payload.decode().rsplit(".", 2)
         if (time.time() if now is None else now) >= int(expires):
             return None
+        return user_id, int(version)
     except (ValueError, TypeError):  # UnicodeError é ValueError; TypeError: não ASCII
         return None
-    return user_id
 
 
 @dataclass(frozen=True)
@@ -105,31 +108,35 @@ def _unauthorized() -> HTTPException:
     return HTTPException(status_code=401, detail="Faça login para continuar")
 
 
-def session_user_id(request: Request) -> str:
-    """Id do usuário no cookie de sessão; 401 sem cookie ou com cookie inválido.
+def session_user_id(request: Request) -> tuple[str, int]:
+    """(id, versão) do usuário no cookie de sessão; 401 sem cookie ou com cookie inválido.
 
     Não toca no banco: sem cookie a resposta é 401 mesmo com o banco fora do ar.
     """
     token = request.cookies.get(SESSION_COOKIE)
-    user_id = verify_session(token) if token else None
-    if user_id is None:
+    session = verify_session(token) if token else None
+    if session is None:
         raise _unauthorized()
-    return user_id
+    return session
 
 
-def current_user(user_id: Annotated[str, Depends(session_user_id)], conn: Conn) -> CurrentUser:
-    """Usuário logado, conferido no banco (401 se não existe mais).
+def current_user(
+    session: Annotated[tuple[str, int], Depends(session_user_id)], conn: Conn
+) -> CurrentUser:
+    """Usuário logado, conferido no banco (401 se não existe mais ou se a versão não bate).
 
     Rotas que gravam compras usam `person_id` daqui como `created_by_person_id`,
     nunca um valor vindo do corpo da requisição.
     """
+    user_id, version = session
     try:
         uid = uuid.UUID(user_id)
     except ValueError:
         raise _unauthorized() from None
     row = conn.execute(
-        "select id::text, person_id::text, username from app_user where id = %s", (uid,)
+        "select id::text, person_id::text, username, session_version from app_user where id = %s",
+        (uid,),
     ).fetchone()
-    if row is None:
+    if row is None or row[3] != version:
         raise _unauthorized()
     return CurrentUser(id=row[0], person_id=row[1], username=row[2])

@@ -288,18 +288,22 @@ def _signup_fields(body: dict, ip: str, linked: bool = False) -> tuple[str, str,
 
 
 def _logged_person(request: Request, conn: psycopg.Connection) -> tuple[str, str] | None:
-    """(pessoa, usuário) do cookie de sessão, se válido e o usuário ainda existe; senão None."""
+    """(pessoa, usuário) do cookie de sessão, se válido, o usuário existe e a versão bate."""
     token = request.cookies.get(SESSION_COOKIE)
-    user_id = verify_session(token) if token else None
-    if user_id is None:
+    session = verify_session(token) if token else None
+    if session is None:
         return None
+    user_id, version = session
     try:
         row = conn.execute(
-            "select person_id::text, username from app_user where id = %s::uuid", (user_id,)
+            "select person_id::text, username, session_version from app_user where id = %s::uuid",
+            (user_id,),
         ).fetchone()
     except psycopg.errors.InvalidTextRepresentation:
         return None
-    return row
+    if row is None or row[2] != version:
+        return None
+    return row[0], row[1]
 
 
 @open_router.post("/accept")
@@ -377,7 +381,7 @@ def accept(
     _use(conn, invite_id, person_id)
     _record(_signups, ip)
     response.set_cookie(
-        SESSION_COOKIE, sign_session(user_id), max_age=SESSION_SECONDS, **_cookie_args()
+        SESSION_COOKIE, sign_session(user_id, 0), max_age=SESSION_SECONDS, **_cookie_args()
     )
     return {"group_id": str(group_id), "group_name": group_name, "username": username}
 

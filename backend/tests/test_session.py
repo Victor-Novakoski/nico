@@ -21,22 +21,27 @@ def login(client, password=TEST_PASSWORD, username=TEST_USERNAME):
     return client.post("/api/login", json={"username": username, "password": password})
 
 
+def _cookie(client):
+    """Valor do cookie sem as aspas que o http.cookies põe quando o token termina em `=`."""
+    return client.cookies.get("nico_session").strip('"')
+
+
 # Token (sem banco)
 
 
 def test_token_roundtrip(secret):
-    assert auth.verify_session(auth.sign_session(USER_ID)) == USER_ID
+    assert auth.verify_session(auth.sign_session(USER_ID, 3)) == (USER_ID, 3)
 
 
 def test_token_tampered_is_invalid(secret):
-    token = auth.sign_session(USER_ID)
+    token = auth.sign_session(USER_ID, 0)
     assert auth.verify_session(token[:-1] + ("0" if token[-1] != "0" else "1")) is None
-    other = auth.sign_session("00000000-0000-0000-0000-000000000002")
+    other = auth.sign_session("00000000-0000-0000-0000-000000000002", 0)
     assert auth.verify_session(other.split(".")[0] + "." + token.split(".")[1]) is None
 
 
 def test_token_expired_is_invalid(secret):
-    token = auth.sign_session(USER_ID, now=time.time() - auth.SESSION_SECONDS - 10)
+    token = auth.sign_session(USER_ID, 0, now=time.time() - auth.SESSION_SECONDS - 10)
     assert auth.verify_session(token) is None
 
 
@@ -48,7 +53,7 @@ def test_token_malformed_is_invalid(secret, token):
 def test_token_needs_secret(monkeypatch):
     monkeypatch.delenv("NICO_SECRET_KEY", raising=False)
     with pytest.raises(RuntimeError):
-        auth.sign_session(USER_ID)
+        auth.sign_session(USER_ID, 0)
 
 
 # Rotas sem cookie (sem banco)
@@ -113,8 +118,8 @@ def test_tampered_cookie_is_401(logged_client):
 
 def test_expired_cookie_is_401(client):
     login(client)
-    user_id = auth.verify_session(client.cookies.get("nico_session"))
-    old = auth.sign_session(user_id, now=time.time() - auth.SESSION_SECONDS - 5)
+    user_id, version = auth.verify_session(_cookie(client))
+    old = auth.sign_session(user_id, version, now=time.time() - auth.SESSION_SECONDS - 5)
     client.cookies.set("nico_session", old)
     assert client.get("/api/me").status_code == 401
 
@@ -177,7 +182,7 @@ def test_failure_counter_has_a_ceiling(client, monkeypatch):
 
 
 def test_signed_cookie_with_non_uuid_id_is_401(client):
-    client.cookies.set(auth.SESSION_COOKIE, auth.sign_session("nao-e-uuid"))
+    client.cookies.set(auth.SESSION_COOKIE, auth.sign_session("nao-e-uuid", 0))
     assert client.get("/api/me").status_code == 401
 
 
@@ -195,3 +200,51 @@ def test_login_lone_surrogate_is_422(client):
     r = client.post("/api/login", content=raw, headers={"Content-Type": "application/json"})
     assert r.status_code == 422
     assert not session._failures
+
+
+# Sessão revogável
+
+
+def _legacy_token(user_id):
+    import base64
+    import hashlib
+    import hmac
+
+    payload = f"{user_id}.{int(time.time()) + 1000}".encode()
+    sig = hmac.new(SESSION_TEST_SECRET.encode(), payload, hashlib.sha256).hexdigest()
+    return f"{base64.urlsafe_b64encode(payload).decode()}.{sig}"
+
+
+def test_old_format_token_is_invalid(secret):
+    assert auth.verify_session(_legacy_token(USER_ID)) is None
+
+
+def test_old_format_cookie_is_401(client):
+    login(client)
+    user_id, _ = auth.verify_session(_cookie(client))
+    client.cookies.set("nico_session", _legacy_token(user_id))
+    assert client.get("/api/me").status_code == 401
+
+
+def test_logout_revokes_old_cookie(client):
+    login(client)
+    old = _cookie(client)
+    assert client.post("/api/logout").status_code == 204
+    client.cookies.set("nico_session", old)
+    assert client.get("/api/me").status_code == 401
+
+
+def test_token_with_other_version_is_401(client):
+    login(client)
+    user_id, version = auth.verify_session(_cookie(client))
+    client.cookies.set("nico_session", auth.sign_session(user_id, version + 1))
+    assert client.get("/api/me").status_code == 401
+
+
+def test_logout_on_one_device_drops_the_other(client, auth_env):
+    login(client)
+    with TestClient(app, base_url="https://testserver") as other:
+        assert login(other).status_code == 200
+        assert other.get("/api/me").status_code == 200
+        assert client.post("/api/logout").status_code == 204
+        assert other.get("/api/me").status_code == 401
