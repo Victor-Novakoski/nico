@@ -1,4 +1,6 @@
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from nico import config
 from nico.auth import current_user
@@ -31,6 +33,14 @@ def _docs_kwargs() -> dict[str, None]:
 
 
 app = FastAPI(title="Nico", lifespan=lifespan, **_docs_kwargs())
+
+
+@app.exception_handler(RequestValidationError)
+def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 sem devolver o valor enviado (senha, texto com caractere inválido)."""
+    detail = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
 
 # Toda rota nova de dados entra assim: app.include_router(x.router, dependencies=PROTECTED).
 # Só /api/health e /api/login ficam abertas (um teste confere isso).

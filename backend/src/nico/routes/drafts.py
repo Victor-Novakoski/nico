@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
-from pydantic import BaseModel, StringConstraints
+from pydantic import AfterValidator, BaseModel, StringConstraints
 
 from nico import config, dates, rules, scope
 from nico.ai.audio import MAX_AUDIO_BYTES, AudioRejected, check_audio
@@ -26,6 +26,7 @@ from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.money import parse_brl
+from nico.text import check_text
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,11 @@ def get_cascade() -> Cascade | None:
 
 User = Annotated[CurrentUser, Depends(current_user)]
 Ai = Annotated[Cascade | None, Depends(get_cascade)]
-Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+Text = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=500),
+    AfterValidator(check_text),
+]
 Kind = Literal["credito", "debito", "pix", "dinheiro"]
 CASH_KINDS = {"debito", "pix", "dinheiro"}
 

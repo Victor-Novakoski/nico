@@ -1,9 +1,10 @@
 """Login, logout e usuário atual (cookie de sessão HttpOnly)."""
 
 import time
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from nico.auth import (
     SESSION_COOKIE,
@@ -14,6 +15,7 @@ from nico.auth import (
     verify_password,
 )
 from nico.db import Conn
+from nico.text import check_text
 
 router = APIRouter(prefix="/api")
 
@@ -56,8 +58,8 @@ def _record_failure(username: str) -> None:
 
 
 class LoginBody(BaseModel):
-    username: str = Field(max_length=MAX_USERNAME)
-    password: str = Field(max_length=MAX_PASSWORD)
+    username: Annotated[str, Field(max_length=MAX_USERNAME), AfterValidator(check_text)]
+    password: Annotated[str, Field(max_length=MAX_PASSWORD), AfterValidator(check_text)]
 
 
 def _cookie_args() -> dict:

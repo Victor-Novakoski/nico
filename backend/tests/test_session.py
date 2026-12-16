@@ -179,3 +179,19 @@ def test_failure_counter_has_a_ceiling(client, monkeypatch):
 def test_signed_cookie_with_non_uuid_id_is_401(client):
     client.cookies.set(auth.SESSION_COOKIE, auth.sign_session("nao-e-uuid"))
     assert client.get("/api/me").status_code == 401
+
+
+@pytest.mark.parametrize("field", ["username", "password"])
+def test_login_nul_is_422_and_not_counted(client, field):
+    kwargs = {field: "abc\u0000def"}
+    r = login(client, **kwargs)
+    assert r.status_code == 422
+    assert "abc" not in r.text
+    assert not session._failures
+
+
+def test_login_lone_surrogate_is_422(client):
+    raw = '{"username": "a\\ud800", "password": "x"}'
+    r = client.post("/api/login", content=raw, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422
+    assert not session._failures

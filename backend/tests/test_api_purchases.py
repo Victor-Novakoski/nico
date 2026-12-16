@@ -1,3 +1,4 @@
+import json
 import uuid
 
 import psycopg
@@ -279,3 +280,17 @@ def test_numeric_ceilings_on_patch(logged_client):
     many = [{"person_id": str(uuid.uuid4()), "weight": 1} for _ in range(51)]
     assert client.patch(url, json={"shares": many}).status_code == 422
     assert client.get(url).json() == purchase
+
+
+def test_nul_in_description_is_422_not_500(logged_client):
+    method = make_method(logged_client)
+    r = post(logged_client, method, description="Mer\u0000cado")
+    assert r.status_code == 422
+    assert "Mer" not in r.text
+
+
+def test_lone_surrogate_in_description_is_422_not_500(logged_client):
+    method = make_method(logged_client)
+    raw = json.dumps(body(method, description="a\ud800"))  # \ud800 no JSON, como um cliente mau
+    r = logged_client.post(URL, content=raw, headers={"Content-Type": "application/json"})
+    assert r.status_code == 422

@@ -5,16 +5,21 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, StringConstraints
+from pydantic import AfterValidator, BaseModel, StringConstraints
 
 from nico import scope
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.text import check_text
 
 router = APIRouter(prefix="/api/people")
 
 User = Annotated[CurrentUser, Depends(current_user)]
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    AfterValidator(check_text),
+]
 
 
 class PersonIn(BaseModel):

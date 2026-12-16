@@ -5,16 +5,21 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.text import check_text
 
 router = APIRouter(prefix="/api/payment-methods")
 
 User = Annotated[CurrentUser, Depends(current_user)]
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=80),
+    AfterValidator(check_text),
+]
 Day = Annotated[int, Field(ge=1, le=31)]
 Kind = Literal["credito", "debito", "pix", "dinheiro"]
 
@@ -48,7 +53,7 @@ class PaymentMethodIn(BaseModel):
 
 
 class AliasIn(BaseModel):
-    alias: str
+    alias: Annotated[str, StringConstraints(max_length=80), AfterValidator(check_text)]
 
 
 class PaymentMethodOut(BaseModel):
