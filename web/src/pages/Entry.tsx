@@ -125,6 +125,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
               methodId: d.method_id ?? "",
               date: d.purchase_date,
               installments: String(d.installments),
+              kind: d.kind,
             },
           })),
         );

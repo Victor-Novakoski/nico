@@ -251,6 +251,7 @@ export type Draft = {
   missing: string[];
   sources: DraftSources;
   spans?: DraftSpan[];
+  kind?: "gasto" | "entrada";
 };
 
 export type ParseResult = {

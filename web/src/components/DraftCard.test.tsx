@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { DraftCard, type DraftValues } from "./DraftCard";
+import * as api from "../api";
 import type { GroupDetail } from "../api";
 
 const GROUP: GroupDetail = {
@@ -169,5 +170,39 @@ describe("DraftCard", () => {
     expect(
       screen.queryByText("seu principal, você não disse"),
     ).not.toBeInTheDocument();
+  });
+
+  it("entrada não mostra meio nem parcelas e salva como entrada", async () => {
+    const create = vi
+      .spyOn(api, "createIncome")
+      .mockResolvedValue({} as api.Income);
+    const onSave = vi.fn(() => Promise.resolve());
+    render(
+      <DraftCard
+        initial={{
+          ...INITIAL,
+          description: "salário",
+          amount: "3000,00",
+          kind: "entrada",
+        }}
+        methods={METHODS}
+        personId="p1"
+        groups={[GROUP]}
+        onSave={onSave}
+      />,
+    );
+    expect(screen.getByText("Entrada")).toBeTruthy();
+    expect(screen.queryByLabelText("Meio de pagamento")).toBeNull();
+    expect(screen.queryByLabelText("Parcelas")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Entrada salva como conferido/);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledWith({
+      id: expect.any(String),
+      description: "salário",
+      amount_cents: 300000,
+      received_on: "2026-11-26",
+      status: "conferido",
+    });
   });
 });
