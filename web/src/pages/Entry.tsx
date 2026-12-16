@@ -161,12 +161,10 @@ export function Entry({ personId, onPendingSaved }: Props) {
 
   return (
     <main className="mx-auto max-w-[480px] p-4">
-      <h1 className="mb-4 font-display text-3xl font-semibold">
-        Lançar gastos
-      </h1>
+      <h1 className="mb-4 font-display text-3xl font-semibold">Lançar</h1>
       <form onSubmit={handleParse} className="flex flex-col gap-2">
         <label htmlFor="entry-text" className="font-semibold">
-          Conte o gasto do jeito que vier
+          Conte o gasto ou a entrada do jeito que vier
         </label>
         <Textarea
           id="entry-text"

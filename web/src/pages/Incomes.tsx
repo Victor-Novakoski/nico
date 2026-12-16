@@ -235,10 +235,10 @@ export function Incomes({ period, onPeriodChange }: IncomesProps) {
             className="mb-4 rounded-lg border border-border bg-surface p-4"
           >
             <p className="m-0 mb-2 text-sm text-muted-foreground">
-              Entrou − sua parte dos gastos = sobra
+              Previsto − sua parte dos gastos = sobra prevista
             </p>
             <p className="m-0 flex justify-between">
-              <span>Entrou</span>
+              <span>Previsto</span>
               <span>
                 {tilde}
                 {formatCents(data.expected_cents)}
@@ -249,7 +249,7 @@ export function Incomes({ period, onPeriodChange }: IncomesProps) {
               <span>{formatCents(data.spending_cents)}</span>
             </p>
             <p className="m-0 flex justify-between font-semibold">
-              <span>Sobra</span>
+              <span>Sobra prevista</span>
               <span>
                 {tilde}
                 {formatCents(data.leftover_cents)}
@@ -278,7 +278,7 @@ export function Incomes({ period, onPeriodChange }: IncomesProps) {
                     </>
                   ) : (
                     <span className="text-muted-foreground">
-                      {p.name} não mostra a renda para a casa
+                      {p.name} não mostra a renda
                     </span>
                   )}
                 </li>

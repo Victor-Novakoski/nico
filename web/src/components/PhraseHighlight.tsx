@@ -40,21 +40,27 @@ export function PhraseHighlight({ phrase, spans = [] }: Props) {
   }
   if (pos < phrase.length) parts.push(phrase.slice(pos));
 
+  const used = Object.entries(FIELDS)
+    .filter(([field]) => valid.some((s) => s.field === field))
+    .map(([, f]) => f);
+
   return (
     <div>
       <p className="text-base leading-relaxed">{parts}</p>
-      <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {Object.values(FIELDS).map((f) => (
-          <li key={f.label} className="flex items-center gap-1">
-            <span
-              aria-hidden="true"
-              className="inline-block h-0.5 w-3"
-              style={{ backgroundColor: f.color }}
-            />
-            {f.label}
-          </li>
-        ))}
-      </ul>
+      {used.length > 0 && (
+        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+          {used.map((f) => (
+            <li key={f.label} className="flex items-center gap-1">
+              <span
+                aria-hidden="true"
+                className="inline-block h-0.5 w-3"
+                style={{ backgroundColor: f.color }}
+              />
+              {f.label}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

@@ -44,3 +44,13 @@ def test_mixed_sentence_does_not_error(logged_client):
     body = parse(logged_client, "recebi 350 do cliente; 15 de pão")
     assert "drafts" in body
     assert all(d["kind"] in ("gasto", "entrada") for d in body["drafts"])
+
+
+def test_income_draft_has_spans_for_amount_and_description(logged_client):
+    text = "recebi 350 do cliente"
+    draft = parse(logged_client, text)["drafts"][0]
+    spans = {s["field"]: text[s["start"] : s["end"]] for s in draft["spans"]}
+    assert spans["amount_cents"] == "350"
+    assert draft["description"]
+    assert spans["description"].lower() == draft["description"].lower()
+    assert set(spans) <= {"amount_cents", "description"}
