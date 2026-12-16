@@ -8,6 +8,7 @@ from nico.db import lifespan
 from nico.routes import (
     bill_payments,
     bills,
+    categories,
     drafts,
     group_purchases,
     groups,
@@ -65,6 +66,7 @@ app.include_router(invoices.router, dependencies=PROTECTED)
 app.include_router(month.router, dependencies=PROTECTED)
 app.include_router(bills.router, dependencies=PROTECTED)
 app.include_router(bill_payments.router, dependencies=PROTECTED)
+app.include_router(categories.router, dependencies=PROTECTED)
 app.include_router(income_month.router, dependencies=PROTECTED)
 app.include_router(incomes.router, dependencies=PROTECTED)
 app.include_router(invites.router, dependencies=PROTECTED)
