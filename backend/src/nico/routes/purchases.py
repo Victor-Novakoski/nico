@@ -147,7 +147,10 @@ def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User
     if body.group_id is not None:
         if not scope.is_member(conn, me, body.group_id):
             raise HTTPException(status_code=404, detail="Grupo não encontrado")
+        scope.lock_group(conn, body.group_id)
         members = scope.group_members(conn, body.group_id)
+        if me not in members:
+            raise HTTPException(status_code=404, detail="Grupo não encontrado")
     if not scope.owns_method(conn, me, body.payment_method_id):
         raise _method_not_found()
     if body.shares:
@@ -272,7 +275,12 @@ def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: Use
             if me != created_by or final_owner != me:
                 raise _not_found()
             changes["group_id"] = target_group
+    # Trava os grupos em ordem de id (sem deadlock) antes de ler os membros.
+    for gid in sorted({g for g in (group_id, target_group) if g is not None}, key=str):
+        scope.lock_group(conn, gid)
     members = None if target_group is None else scope.group_members(conn, target_group)
+    if members is not None and me not in members:
+        raise HTTPException(status_code=404, detail="Grupo não encontrado")
     if "shares" in body.model_fields_set:
         changes["shares"] = _shares_dict(body.shares, me, members)
     elif "group_id" in changes:
@@ -292,6 +300,11 @@ def delete_purchase(purchase_id: UUID, conn: Conn, user: User) -> Response:
     """Apaga a compra (parcelas e divisão vão junto); faturas que ficarem vazias permanecem."""
     if not scope.can_edit_purchase(conn, user.person_id, purchase_id):
         raise _not_found()
+    row = conn.execute("select group_id from purchase where id = %s", (purchase_id,)).fetchone()
+    if row is None:
+        raise _not_found()
+    if row[0] is not None:
+        scope.lock_group(conn, row[0])
     deleted = conn.execute("delete from purchase where id = %s returning id", (purchase_id,))
     if deleted.fetchone() is None:
         raise _not_found()

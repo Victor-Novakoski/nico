@@ -130,6 +130,15 @@ def _payment_shares(conn: psycopg.Connection, bill: dict[str, Any]) -> dict[UUID
     return shares or dict.fromkeys(members, 1)
 
 
+def _lock_and_check_member(conn: psycopg.Connection, bill: dict[str, Any], me: UUID) -> None:
+    """Conta de grupo: trava o grupo e recusa (404) quem já não é membro."""
+    if bill["group_id"] is None:
+        return
+    scope.lock_group(conn, bill["group_id"])
+    if me not in scope.group_members(conn, bill["group_id"]):
+        raise _not_found()
+
+
 @router.get("/month/{year}/{month}")
 def get_month(year: Year, month: Month, conn: Conn, user: User) -> list[dict]:
     return _month_items(conn, UUID(user.person_id), year, month)
@@ -147,6 +156,7 @@ def mark_paid(
 ) -> dict:
     me = UUID(user.person_id)
     bill = _locked_bill(conn, bill_id, me)
+    _lock_and_check_member(conn, bill, me)
     existing = conn.execute(
         "select 1 from bill_payment where bill_id = %s and year = %s and month = %s",
         (bill_id, year, month),
@@ -192,7 +202,8 @@ def mark_paid(
 
 @router.delete("/{bill_id}/payments/{year}/{month}", status_code=204)
 def unmark_paid(bill_id: UUID, year: Year, month: Month, conn: Conn, user: User) -> Response:
-    _locked_bill(conn, bill_id, UUID(user.person_id))
+    me = UUID(user.person_id)
+    _lock_and_check_member(conn, _locked_bill(conn, bill_id, me), me)
     row = conn.execute(
         "select purchase_id from bill_payment where bill_id = %s and year = %s and month = %s",
         (bill_id, year, month),

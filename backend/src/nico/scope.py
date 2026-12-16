@@ -45,6 +45,11 @@ def is_member(conn: psycopg.Connection, person_id: UUID | str, group_id: UUID) -
     )
 
 
+def lock_group(conn: psycopg.Connection, group_id: UUID) -> None:
+    """Trava a linha do grupo até o fim da transação: membros não mudam durante a gravação."""
+    conn.execute("select 1 from expense_group where id = %s for update", (group_id,))
+
+
 def group_members(conn: psycopg.Connection, group_id: UUID) -> set[UUID]:
     rows = conn.execute("select person_id from group_member where group_id = %s", (group_id,))
     return {r[0] for r in rows}
