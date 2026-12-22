@@ -45,8 +45,8 @@ def system_prompt(ctx: ExtractionContext) -> str:
         "- `installments` só quando a frase diz as parcelas (ex.: 3x).\n"
         "- Todo item traz os seis campos (`description`, `amount_text`, `method`, "
         "`installments`, `date_text`, `person`). Campo que a frase não traz vai como null: "
-        'nunca um nome das listas nem um número tirado do valor (o 15 de "15 de pão" '
-        "não é data) e, se a frase não cita ninguém, `person` é null.\n"
+        "nunca um nome das listas, nunca um valor que a frase não diz e nunca o número do "
+        "valor como data; se a frase não cita ninguém, `person` é null.\n"
         f"Hoje é {weekday}, {ctx.today:%d/%m/%Y}.\n"
         f"Meios de pagamento da casa:\n{methods}\n"
         f"Pessoas da casa:\n{people}"

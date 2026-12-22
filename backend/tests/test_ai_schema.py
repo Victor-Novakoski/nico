@@ -121,3 +121,60 @@ def test_person_and_method_cited_by_any_alias_are_kept():
         person="Beto",
     )
     assert (d.method_id, d.person_id) == ("m1", "p2")
+
+
+def date_of(text, *date_texts):
+    items = [ExtractedItem(description="x", amount_text="10", date_text=d) for d in date_texts]
+    return validate(Extraction(items=items), METHODS, PEOPLE, TODAY, text)
+
+
+def test_non_date_in_sentence_without_date_is_today():
+    for junk in ("3x", "30 de uber", "no mercado", "20"):
+        [d] = date_of("30 de uber em 3x", junk)
+        assert d.purchase_date == TODAY
+        assert d.sources["purchase_date"] == "padrao"
+        assert "purchase_date" not in d.missing
+
+
+def test_bare_day_number_uses_dia_n_from_sentence():
+    [d] = date_of("dia 10 foram 200 de luz no pix", "10")
+    assert d.purchase_date == date(2026, 11, 10)
+    assert d.sources["purchase_date"] == "frase"
+
+
+def test_unreadable_date_uses_the_sentence_date_with_one_item():
+    [d] = date_of("gasolina ontem", "onemês atrás")
+    assert d.purchase_date == date(2026, 11, 24)
+
+
+def test_unreadable_date_with_two_items_and_a_date_stays_missing():
+    a, b = date_of("ontem 42 no mercado e 60 de gás", "ontem", "onemês atrás")
+    assert a.purchase_date == date(2026, 11, 24)
+    assert b.purchase_date is None and "purchase_date" in b.missing
+
+
+def test_without_sentence_unreadable_date_stays_missing():
+    [d] = validate(
+        Extraction(items=[ExtractedItem(description="x", amount_text="10", date_text="3x")]),
+        METHODS,
+        PEOPLE,
+        TODAY,
+    )
+    assert d.purchase_date is None and "purchase_date" in d.missing
+
+
+def test_amount_with_description_reads_the_first_number():
+    d = with_text("15 de sorvete no pix", description="sorvete", amount_text="15 de sorvete")
+    assert d.amount_cents == 1500
+    for junk in ("cartão azul", "cento e vinte reais"):
+        d = with_text("gasolina no cartão azul", description="x", amount_text=junk)
+        assert d.amount_cents is None and "amount" in d.missing
+
+
+def test_amount_not_in_sentence_is_refused():
+    d = with_text("comprei pão na padaria", description="pão", amount_text="15 de pão")
+    assert d.amount_cents is None and "amount" in d.missing
+    d = with_text("doze e cinquenta de pão", description="pão", amount_text="12,50")
+    assert d.amount_cents is None
+    d = with_text("R$ 1.234,56 na loja", description="loja", amount_text="1.234,56")
+    assert d.amount_cents == 123456
