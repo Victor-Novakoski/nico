@@ -9,6 +9,7 @@ nem pessoa. Por isso `AiDraft` é próprio e deixa o valor ausente quando não v
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
@@ -84,6 +85,55 @@ def _blank(text: str | None) -> bool:
     return text is None or text.strip().lower() in NULL_WORDS
 
 
+def _first_amount(text: str) -> int | None:
+    """Primeiro pedaço que lê como valor: o modelo às vezes copia "15 de sorvete"."""
+    for piece in text.split():
+        try:
+            cents = parse_brl(piece.strip(".,;:"))
+        except ValueError:
+            continue
+        if cents:
+            return cents
+    return None
+
+
+def _amounts_in(sentence: str) -> set[int]:
+    """Todos os valores que algum pedaço da frase lê como reais."""
+    found = set()
+    for piece in sentence.split():
+        try:
+            found.add(parse_brl(piece.strip(".,;:!?")))
+        except ValueError:
+            continue
+    return found
+
+
+def _safe_date(text: str, today: date) -> date | None:
+    try:
+        return parse_date_pt(text, today)
+    except ValueError:
+        return None
+
+
+def _date_from_sentence(
+    date_text: str, sentence: str, today: date, item_count: int
+) -> tuple[date | None, Source | None]:
+    """Data quando o `date_text` do modelo não lê, decidida pela frase (decisão 002).
+
+    "10" com "dia 10" na frase vale dia 10; frase sem data nenhuma fica hoje (padrão);
+    frase com data e um item só usa a data da frase; senão, fica para conferir.
+    """
+    number = date_text.strip()
+    if number.isdigit() and re.search(rf"\bdia\s+{int(number)}\b", sentence.lower()):
+        return _safe_date(f"dia {int(number)}", today), "frase"
+    in_sentence = _safe_date(sentence, today)
+    if in_sentence is None:
+        return today, "padrao"
+    if item_count == 1:
+        return in_sentence, "frase"
+    return None, None
+
+
 def _closed_id(
     text: str | None, aliases: dict[str, str], sentence: str | None = None
 ) -> str | None:
@@ -113,7 +163,9 @@ def validate(
     method_types = {m.id: m.type for m in methods}
     person_aliases = {n: p.id for p in people for n in p.names if normalize(n)}
     return [
-        _validate_item(item, method_aliases, method_types, person_aliases, today, text)
+        _validate_item(
+            item, method_aliases, method_types, person_aliases, today, text, len(extraction.items)
+        )
         for item in extraction.items
     ]
 
@@ -125,6 +177,7 @@ def _validate_item(
     person_aliases: dict[str, str],
     today: date,
     text: str | None = None,
+    item_count: int = 1,
 ) -> AiDraft:
     missing: list[str] = []
     sources: dict[str, Source] = {}
@@ -138,7 +191,9 @@ def _validate_item(
         try:
             amount_cents = parse_brl(item.amount_text) or None
         except ValueError:
-            amount_cents = None
+            amount_cents = _first_amount(item.amount_text) if text is not None else None
+    if amount_cents is not None and text is not None and amount_cents not in _amounts_in(text):
+        amount_cents = None  # valor que a frase não diz: o modelo inventou ou converteu
     if amount_cents is None:
         missing.append("amount")
 
@@ -156,6 +211,12 @@ def _validate_item(
             purchase_date = parse_date_pt(item.date_text, today)
         except ValueError:
             purchase_date = None
+        if purchase_date is None and text is not None:
+            purchase_date, fallback_source = _date_from_sentence(
+                item.date_text, text, today, item_count
+            )
+            if fallback_source is not None:
+                sources["purchase_date"] = fallback_source
         if purchase_date is None:
             missing.append("purchase_date")
 

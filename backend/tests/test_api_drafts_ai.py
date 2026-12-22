@@ -10,7 +10,7 @@ from nico.routes.drafts import get_cascade
 URL = "/api/drafts/parse"
 TODAY = date(2026, 11, 25)
 # Frase que as regras não entendem (sem valor no começo) e uma que elas resolvem.
-HARD = "paguei o mercado ontem no roxo"
+HARD = "120 reais no mercado ontem no roxo e 30 de pão"  # regras não entendem dois gastos
 SIMPLE = "15 pão"
 
 

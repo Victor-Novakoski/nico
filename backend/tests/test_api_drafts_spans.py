@@ -107,5 +107,5 @@ def test_ai_text_not_in_phrase_has_no_span(logged_client, use_ai):
     logged_client.patch("/api/me/settings", json={"ai_enabled": True})
     use_ai(Extraction(items=[ExtractedItem(description="padaria", amount_text="99")]))
     [draft] = parse(logged_client, "paguei o mercado ontem")["drafts"]
-    assert draft["amount_cents"] == 9900
+    assert "amount_cents" in draft["missing"]  # valor que a frase não diz é recusado
     assert draft["spans"] == []
