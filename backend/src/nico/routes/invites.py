@@ -26,6 +26,7 @@ from nico.auth import (
     sign_session,
     verify_session,
 )
+from nico.client_ip import client_ip
 from nico.create_user import MIN_PASSWORD
 from nico.db import Conn
 from nico.routes.session import _cookie_args
@@ -82,7 +83,8 @@ def _record(book: dict[str, list[float]], ip: str) -> None:
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "desconhecido"
+    """Chave dos limites: ver `nico.client_ip` (vale no lugar do comentário acima)."""
+    return client_ip(request)
 
 
 def _check_failures(ip: str) -> None:

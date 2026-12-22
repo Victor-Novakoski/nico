@@ -6,6 +6,7 @@
 | `README.md` | for mudar o que o projeto mostra para quem chega (portfólio) |
 | `docs/LIMITES.md` | for escolher hospedagem ou provedor, ou antes de pôr no ar (limites grátis e uso dos dados, com data) |
 | `backend/CLAUDE.md` | for mexer no código Python: comandos, regras do cálculo e armadilhas |
+| `docs/DEPLOY.md` | for publicar o app, mexer no `vercel.json`, nas variáveis de ambiente do ar ou rodar migrações no Neon |
 | `docs/SEGURANCA.md` | for mexer em login, sessão, convite, escopo ou limites, ou antes de pôr no ar (revisão de 16/12/2026 e achados abertos) |
 | `docs/PESQUISA.md` | for decidir um recurso novo e quiser ver como projetos parecidos fizeram e onde erraram |
 | `docs/decisoes/001-pwa-e-um-backend-python.md` | for mexer em hospedagem, deploy ou separar o backend |
