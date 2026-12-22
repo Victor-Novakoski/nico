@@ -36,7 +36,7 @@ class OllamaExtractor:
             ],
             "format": extraction_schema(),
             "stream": False,
-            "options": {"temperature": 0},
+            "options": {"temperature": 0, "num_predict": 512},
         }
         response = call(
             lambda: self.client.post(f"{self.url}/api/chat", json=body, timeout=self.timeout)

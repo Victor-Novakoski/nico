@@ -304,7 +304,7 @@ def ai_predictor(provider: object) -> Predictor:
     def predict(case: EvalCase) -> list[PredictedDraft]:
         context = to_context(case)
         extraction = provider.extract(case.text, context)  # type: ignore[attr-defined]
-        drafts = schema.validate(extraction, context.methods, context.people, case.today)
+        drafts = schema.validate(extraction, context.methods, context.people, case.today, case.text)
         return [
             PredictedDraft(
                 description=d.description,

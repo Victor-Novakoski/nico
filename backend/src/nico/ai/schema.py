@@ -76,14 +76,26 @@ class AiDraft:
     missing: list[str] = field(default_factory=list)
 
 
+# Modelo pequeno às vezes escreve null como texto ("null"): conta como vazio.
+NULL_WORDS = {"", "null", "none"}
+
+
 def _blank(text: str | None) -> bool:
-    return text is None or not text.strip()
+    return text is None or text.strip().lower() in NULL_WORDS
 
 
-def _closed_id(text: str | None, aliases: dict[str, str]) -> str | None:
+def _closed_id(
+    text: str | None, aliases: dict[str, str], sentence: str | None = None
+) -> str | None:
     if _blank(text):
         return None
-    return match_card(text, aliases)
+    found = match_card(text, aliases)
+    if found is None or sentence is None:
+        return found
+    # O modelo pode escolher um nome da lista que a frase não cita: só vale se algum
+    # apelido desse mesmo id aparece na frase (decisão 002, o código decide).
+    own = {alias: id_ for alias, id_ in aliases.items() if id_ == found}
+    return found if match_card(sentence, own) == found else None
 
 
 def validate(
@@ -91,13 +103,17 @@ def validate(
     methods: list[Method],
     people: list[Person],
     today: date,
+    text: str | None = None,
 ) -> list[AiDraft]:
-    """Confere cada item no código. O que não validar fica vazio e vai em `missing`."""
+    """Confere cada item no código. O que não validar fica vazio e vai em `missing`.
+
+    Com `text` (a frase), meio e pessoa só valem se a frase cita um apelido deles.
+    """
     method_aliases = {a: m.id for m in methods for a in m.aliases if normalize(a)}
     method_types = {m.id: m.type for m in methods}
     person_aliases = {n: p.id for p in people for n in p.names if normalize(n)}
     return [
-        _validate_item(item, method_aliases, method_types, person_aliases, today)
+        _validate_item(item, method_aliases, method_types, person_aliases, today, text)
         for item in extraction.items
     ]
 
@@ -108,6 +124,7 @@ def _validate_item(
     method_types: dict[str, MethodType],
     person_aliases: dict[str, str],
     today: date,
+    text: str | None = None,
 ) -> AiDraft:
     missing: list[str] = []
     sources: dict[str, Source] = {}
@@ -125,7 +142,7 @@ def _validate_item(
     if amount_cents is None:
         missing.append("amount")
 
-    method_id = _closed_id(item.method, method_aliases)
+    method_id = _closed_id(item.method, method_aliases, text)
     method_type = method_types.get(method_id) if method_id is not None else None
     if method_id is None:
         missing.append("method_id")
@@ -153,7 +170,7 @@ def _validate_item(
     else:
         sources["installments"] = "padrao"
 
-    person_id = _closed_id(item.person, person_aliases)
+    person_id = _closed_id(item.person, person_aliases, text)
     if person_id is None:
         missing.append("person_id")
 
