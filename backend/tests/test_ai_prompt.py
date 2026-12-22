@@ -44,3 +44,11 @@ def test_parse_good_and_bad():
         parse_extraction("isto não é json")
     with pytest.raises(ValidationError):
         parse_extraction('{"items": "nao e lista"}')
+
+
+def test_schema_requires_all_item_fields_but_allows_null():
+    item = extraction_schema()["properties"]["items"]["items"]
+    fields = ["description", "amount_text", "method", "installments", "date_text", "person"]
+    assert sorted(item["required"]) == sorted(fields)
+    for name in fields:
+        assert {"type": "null"} in item["properties"][name]["anyOf"]
