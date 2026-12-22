@@ -88,7 +88,7 @@ function mockApi(
     if (extra[key]) return Promise.resolve(extra[key](init));
     if (key === "GET /api/me")
       return Promise.resolve(
-        jsonResponse(200, { username: "ana", person_id: "p1" }),
+        jsonResponse(200, { email: "ana@example.com", person_id: "p1" }),
       );
     if (key === "GET /api/bills")
       return Promise.resolve(jsonResponse(200, bills));
@@ -372,7 +372,7 @@ describe("BillsSettings", () => {
       vi.fn((path: string) => {
         if (path === "/api/me")
           return Promise.resolve(
-            jsonResponse(200, { username: "ana", person_id: "p1" }),
+            jsonResponse(200, { email: "ana@example.com", person_id: "p1" }),
           );
         if (path === "/api/payment-methods")
           return Promise.resolve(jsonResponse(200, []));

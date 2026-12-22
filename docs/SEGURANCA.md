@@ -26,7 +26,7 @@ Issue #161. Equipe de segurança em modo completo: especialista (OWASP), atacant
 | Corrida entre gravar compra de grupo e sair do grupo | baixa | #246 |
 | Dono aceita o próprio convite ligado a membro sem login | baixa | #247 |
 | Conta fixa de grupo fica sem quem a encerre quando o criador sai | baixa | #248 |
-| Cadastro por convite revela que um usuário existe (exige token válido) | baixa | #249 |
+| Cadastro por convite revela que um usuário existe (exige token válido) | baixa | #249, resolvido pela decisão 015 (aceito para e-mail) |
 | Casos de teste que faltam (isolamento de renda e contas, privacidade em dois grupos, convite vencido logado) | — | #250 |
 | Limite do convite por IP vira global atrás de proxy | média | já anotado no código; entra na configuração da hospedagem |
 
@@ -42,4 +42,3 @@ Issue #161. Equipe de segurança em modo completo: especialista (OWASP), atacant
 
 ## Perguntas ao victor
 - Saldo e acerto precisam de consentimento (#243)?
-- Vale esconder "usuário já existe" no cadastro por convite (#249)?

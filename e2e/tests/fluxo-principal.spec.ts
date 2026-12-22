@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const username = process.env.E2E_USERNAME ?? "e2e";
+const email = process.env.E2E_EMAIL ?? "e2e@example.com";
 const password = process.env.E2E_PASSWORD ?? "";
 
 // Os dois casos dividem o mesmo banco: rodam um depois do outro.
@@ -8,7 +8,7 @@ test.describe.configure({ mode: "serial" });
 
 async function login(page: Page) {
   await page.goto("/");
-  await page.getByLabel("Usuário").fill(username);
+  await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha").fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
   await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();

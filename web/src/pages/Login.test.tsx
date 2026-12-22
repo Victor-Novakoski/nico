@@ -9,8 +9,8 @@ function jsonResponse(status: number, body: unknown) {
 afterEach(() => vi.unstubAllGlobals());
 
 function fill() {
-  fireEvent.change(screen.getByLabelText("Usuário"), {
-    target: { value: "ana" },
+  fireEvent.change(screen.getByLabelText("E-mail"), {
+    target: { value: "ana@example.com" },
   });
   fireEvent.change(screen.getByLabelText("Senha"), {
     target: { value: "segredo-de-teste" },
@@ -21,15 +21,17 @@ describe("Login", () => {
   it("envia o que foi digitado e avisa quando entra", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(jsonResponse(200, { username: "ana" }));
+      .mockResolvedValue(jsonResponse(200, { email: "ana@example.com" }));
     vi.stubGlobal("fetch", fetchMock);
     const onLoggedIn = vi.fn();
     render(<Login onLoggedIn={onLoggedIn} />);
     fill();
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
-    await waitFor(() => expect(onLoggedIn).toHaveBeenCalledWith("ana"));
+    await waitFor(() =>
+      expect(onLoggedIn).toHaveBeenCalledWith("ana@example.com"),
+    );
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      username: "ana",
+      email: "ana@example.com",
       password: "segredo-de-teste",
     });
   });
@@ -40,7 +42,7 @@ describe("Login", () => {
       vi
         .fn()
         .mockResolvedValue(
-          jsonResponse(401, { detail: "Usuário ou senha incorretos" }),
+          jsonResponse(401, { detail: "E-mail ou senha incorretos" }),
         ),
     );
     const onLoggedIn = vi.fn();
@@ -48,7 +50,7 @@ describe("Login", () => {
     fill();
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Usuário ou senha incorretos",
+      "E-mail ou senha incorretos",
     );
     expect(onLoggedIn).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Entrar" })).toBeEnabled();
@@ -64,7 +66,7 @@ describe("Login", () => {
     fill();
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     expect(screen.getByRole("button", { name: "Entrando…" })).toBeDisabled();
-    resolve(jsonResponse(200, { username: "ana" }));
+    resolve(jsonResponse(200, { email: "ana@example.com" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
   });
 

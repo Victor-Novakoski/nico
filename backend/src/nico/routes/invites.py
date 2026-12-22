@@ -26,8 +26,10 @@ from nico.auth import (
     sign_session,
     verify_session,
 )
+from nico.client_ip import client_ip
 from nico.create_user import MIN_PASSWORD
 from nico.db import Conn
+from nico.emails import INVALID_EMAIL, normalize_email
 from nico.routes.session import _cookie_args
 from nico.text import is_safe_text
 
@@ -82,7 +84,8 @@ def _record(book: dict[str, list[float]], ip: str) -> None:
 
 
 def _ip(request: Request) -> str:
-    return request.client.host if request.client else "desconhecido"
+    """Chave dos limites: ver `nico.client_ip` (vale no lugar do comentário acima)."""
+    return client_ip(request)
 
 
 def _check_failures(ip: str) -> None:
@@ -264,18 +267,16 @@ def lookup(
 
 def _signup_fields(body: dict, ip: str, linked: bool = False) -> tuple[str, str, str]:
     """Convite ligado a um membro não pede nome (o cadastrado fica): `name` volta vazio."""
-    username, name, password = body.get("username"), body.get("name"), body.get("password")
+    email, name, password = body.get("email"), body.get("name"), body.get("password")
     if linked:
-        if not all(isinstance(v, str) for v in (username, password)):
-            raise _fail(ip, 422, "Informe usuário e senha")
+        if not all(isinstance(v, str) for v in (email, password)):
+            raise _fail(ip, 422, "Informe e-mail e senha")
         name = ""
-    elif not all(isinstance(v, str) for v in (username, name, password)):
-        raise _fail(ip, 422, "Informe usuário, nome e senha")
-    username, name = username.strip(), name.strip()
-    if not 3 <= len(username) <= 40 or any(
-        ch.isspace() or unicodedata.category(ch).startswith("C") for ch in username
-    ):
-        raise _fail(ip, 422, "O usuário precisa ter de 3 a 40 caracteres, sem espaços.")
+    elif not all(isinstance(v, str) for v in (email, name, password)):
+        raise _fail(ip, 422, "Informe e-mail, nome e senha")
+    email, name = normalize_email(email), name.strip()
+    if email is None:
+        raise _fail(ip, 422, INVALID_EMAIL)
     if not linked and (
         not 1 <= len(name) <= 80 or any(unicodedata.category(ch) in ("Cc", "Cs") for ch in name)
     ):
@@ -284,11 +285,11 @@ def _signup_fields(body: dict, ip: str, linked: bool = False) -> tuple[str, str,
         raise _fail(ip, 422, f"A senha precisa ter de {MIN_PASSWORD} a {MAX_PASSWORD} caracteres.")
     if not _encodable(password):
         raise _fail(ip, 422, "A senha tem um caractere inválido.")
-    return username, name, password
+    return email, name, password
 
 
 def _logged_person(request: Request, conn: psycopg.Connection) -> tuple[str, str] | None:
-    """(pessoa, usuário) do cookie de sessão, se válido, o usuário existe e a versão bate."""
+    """(pessoa, e-mail) do cookie de sessão, se válido, o usuário existe e a versão bate."""
     token = request.cookies.get(SESSION_COOKIE)
     session = verify_session(token) if token else None
     if session is None:
@@ -296,7 +297,7 @@ def _logged_person(request: Request, conn: psycopg.Connection) -> tuple[str, str
     user_id, version = session
     try:
         row = conn.execute(
-            "select person_id::text, username, session_version from app_user where id = %s::uuid",
+            "select person_id::text, email, session_version from app_user where id = %s::uuid",
             (user_id,),
         ).fetchone()
     except psycopg.errors.InvalidTextRepresentation:
@@ -328,7 +329,7 @@ def accept(
             detail="Este convite é para criar uma conta nova. Saia da sua conta para aceitar.",
         )
     if logged is not None:
-        person_id, username = logged
+        person_id, email = logged
         member = conn.execute(
             "select 1 from group_member where group_id = %s and person_id = %s",
             (group_id, person_id),
@@ -339,22 +340,18 @@ def accept(
                 (group_id, person_id),
             )
             _use(conn, invite_id, person_id)
-        return {"group_id": str(group_id), "group_name": group_name, "username": username}
+        return {"group_id": str(group_id), "group_name": group_name, "email": email}
 
-    username, name, password = _signup_fields(
+    email, name, password = _signup_fields(
         body if isinstance(body, dict) else {}, ip, linked=linked_person is not None
     )
     if len(_recent(_signups, ip)) >= MAX_SIGNUPS:
         raise HTTPException(
             status_code=429, detail="Muitos cadastros por aqui. Tente de novo mais tarde."
         )
-    # O login compara o usuário exato; recusar também o que só muda em maiúsculas e minúsculas.
-    # O índice do banco é exato: a trava impede que "Fulano" e "fulano" entrem ao mesmo tempo.
-    conn.execute("select pg_advisory_xact_lock(hashtext(lower(%s)))", (username,))
-    if conn.execute(
-        "select 1 from app_user where lower(username) = lower(%s)", (username,)
-    ).fetchone():
-        raise _fail(ip, 409, "Este usuário já existe. Escolha outro.")
+    taken = "Este e-mail já tem conta. Entre com ele e abra o convite de novo."
+    if conn.execute("select 1 from app_user where lower(email) = %s", (email,)).fetchone():
+        raise _fail(ip, 409, taken)
     password_hash = hash_password(password)
     if linked_person is not None:
         person_id = linked_person
@@ -365,14 +362,14 @@ def accept(
                 "insert into person (name) values (%s) returning id", (name,)
             ).fetchone()[0]
         user_id = conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)"
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)"
             " returning id::text",
-            (person_id, username, password_hash),
+            (person_id, email, password_hash),
         ).fetchone()[0]
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == "app_user_person_id_key":
             raise _fail(ip, 410, _DEAD_DETAIL) from None
-        raise _fail(ip, 409, "Este usuário já existe. Escolha outro.") from None
+        raise _fail(ip, 409, taken) from None
     if linked_person is None:
         conn.execute(
             "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
@@ -383,7 +380,7 @@ def accept(
     response.set_cookie(
         SESSION_COOKIE, sign_session(user_id, 0), max_age=SESSION_SECONDS, **_cookie_args()
     )
-    return {"group_id": str(group_id), "group_name": group_name, "username": username}
+    return {"group_id": str(group_id), "group_name": group_name, "email": email}
 
 
 def _lock_and_recheck_person(

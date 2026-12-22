@@ -9,6 +9,7 @@
 | `web/CLAUDE.md` | for mexer no app (telas, chamadas de API, PWA): comandos, regras e armadilhas |
 | `e2e/CLAUDE.md` | for rodar ou escrever teste de ponta a ponta, ou a CI do E2E falhar |
 | `docs/DESIGN.md` | for criar ou mudar tela, cor, fonte ou tema |
+| `docs/DEPLOY.md` | for publicar o app, mexer no `vercel.json`, nas variáveis de ambiente do ar ou rodar migrações no Neon |
 | `docs/SEGURANCA.md` | for mexer em login, sessão, convite, escopo ou limites, ou antes de pôr no ar (revisão de 16/12/2026 e achados abertos) |
 | `docs/PESQUISA.md` | for decidir um recurso novo e quiser ver como projetos parecidos fizeram e onde erraram |
 | `docs/decisoes/001-pwa-e-um-backend-python.md` | for mexer em hospedagem, deploy ou separar o backend |
@@ -25,3 +26,4 @@
 | `docs/decisoes/012-contas-fixas.md` | for mexer em contas fixas (luz, internet, financiamento), em renda ou em quem vê o quê da renda |
 | `docs/decisoes/013-pessoas-e-grupos.md` | for mexer em quem vê o quê, grupos, convites, divisão entre pessoas, saldo e acerto, ou em qualquer consulta que precise filtrar por dono |
 | `docs/decisoes/014-como-medimos-se-o-nico-acerta.md` | for mexer nos evals, trocar modelo, prompt ou provedor, mexer em parcelas, divisão ou fatura fechada, ou juntar dados reais para medir (métricas, notas mínimas, base medida, invariantes) |
+| `docs/decisoes/015-login-por-email.md` | for mexer em login, cadastro por convite, criação de usuário ou no que identifica a conta |

@@ -117,17 +117,17 @@ describe("apiFetch", () => {
 describe("login", () => {
   it("401 no login não chama o handler e mostra a mensagem", async () => {
     const fetchMock = mockFetch(
-      reply(401, { detail: "Usuário ou senha incorretos" }),
+      reply(401, { detail: "E-mail ou senha incorretos" }),
     );
     const handler = vi.fn();
     onUnauthorized(handler);
-    const err = await thrown(login("ana", "errada"));
+    const err = await thrown(login("ana@example.com", "errada"));
     expect(handler).not.toHaveBeenCalled();
     expect(err).toBeInstanceOf(ApiError);
     expect(err).not.toBeInstanceOf(UnauthorizedError);
-    expect(err.message).toBe("Usuário ou senha incorretos");
+    expect(err.message).toBe("E-mail ou senha incorretos");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      username: "ana",
+      email: "ana@example.com",
       password: "errada",
     });
   });
