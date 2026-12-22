@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { THEMES } from "./theme";
 
 const css = readFileSync(resolve(__dirname, "index.css"), "utf8");
 
@@ -37,27 +38,31 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const TEXT_VARS = [
-  "--text",
-  "--muted",
-  "--valor",
-  "--oque",
-  "--meio",
-  "--parcelas",
-  "--entrada",
-  "--aviso",
-];
+const FIELD_VARS = ["--valor", "--oque", "--meio", "--parcelas", "--entrada"];
+const TEXT_VARS = ["--text", "--muted", ...FIELD_VARS, "--aviso"];
 const BACKGROUNDS = ["--bg", "--surface"];
 
 describe("temas", () => {
   const themes = parseThemes(css);
 
-  it("tem o tema noturno", () => {
-    expect(themes.has("noturno")).toBe(true);
+  it("o CSS e a lista têm os mesmos 6 temas", () => {
+    expect(THEMES).toHaveLength(6);
+    expect([...themes.keys()].sort()).toEqual(THEMES.map((t) => t.id).sort());
+  });
+
+  it("a cor da barra é o fundo do tema", () => {
+    for (const theme of THEMES) {
+      expect(theme.barColor.toLowerCase()).toBe(themes.get(theme.id)!["--bg"]);
+    }
   });
 
   for (const [name, vars] of themes) {
     describe(`tema ${name}`, () => {
+      it("as cores de campo e a de entrada são todas diferentes", () => {
+        const colors = FIELD_VARS.map((v) => vars[v]);
+        expect(new Set(colors).size).toBe(FIELD_VARS.length);
+      });
+
       for (const fg of TEXT_VARS) {
         for (const bg of BACKGROUNDS) {
           it(`${fg} sobre ${bg} tem contraste de pelo menos 4,5:1`, () => {
