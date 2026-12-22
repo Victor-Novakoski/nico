@@ -361,7 +361,7 @@ def _parse_with_ai(
     except ProviderConfigError:
         logger.error("provedor de IA com configuração inválida")
         return failed
-    ai_drafts = validate(extraction, methods, people, today)
+    ai_drafts = validate(extraction, methods, people, today, text)
     if not ai_drafts:
         return failed
     drafts = [_ai_draft_out(d, kinds, default_method_id, user) for d in ai_drafts]

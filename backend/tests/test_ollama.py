@@ -41,7 +41,7 @@ def test_good_response_and_request_body():
     body = seen["body"]
     assert body["model"] == "modelo-teste"
     assert body["stream"] is False
-    assert body["options"] == {"temperature": 0}
+    assert body["options"] == {"temperature": 0, "num_predict": 512}
     assert "$ref" not in json.dumps(body["format"])
     system, user = body["messages"]
     assert system["role"] == "system" and "05/03/2026" in system["content"]

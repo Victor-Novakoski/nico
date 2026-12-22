@@ -43,7 +43,10 @@ def system_prompt(ctx: ExtractionContext) -> str:
         "- Em `method` e `person`, use um dos nomes das listas abaixo quando a frase "
         "indicar; se a frase não diz, deixe null. Não invente.\n"
         "- `installments` só quando a frase diz as parcelas (ex.: 3x).\n"
-        "- Campo que a frase não traz fica null.\n"
+        "- Todo item traz os seis campos (`description`, `amount_text`, `method`, "
+        "`installments`, `date_text`, `person`). Campo que a frase não traz vai como null: "
+        'nunca um nome das listas nem um número tirado do valor (o 15 de "15 de pão" '
+        "não é data) e, se a frase não cita ninguém, `person` é null.\n"
         f"Hoje é {weekday}, {ctx.today:%d/%m/%Y}.\n"
         f"Meios de pagamento da casa:\n{methods}\n"
         f"Pessoas da casa:\n{people}"
@@ -66,7 +69,12 @@ def _inline(node: Any, defs: dict[str, Any]) -> Any:
 def extraction_schema() -> dict[str, Any]:
     """JSON schema de `Extraction` sem `$ref`/`$defs` (nem todo provedor resolve)."""
     schema = Extraction.model_json_schema()
-    return _inline(schema, schema.get("$defs", {}))
+    schema = _inline(schema, schema.get("$defs", {}))
+    # Todos os campos do item são obrigatórios, cada um aceitando null: o modelo não pula
+    # campo. Nome de meio ou pessoa que a frase não cita é recusado em `schema.validate`.
+    item = schema["properties"]["items"]["items"]
+    item["required"] = list(item["properties"])
+    return schema
 
 
 def parse_extraction(content: str) -> Extraction:

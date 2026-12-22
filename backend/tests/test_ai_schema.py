@@ -91,3 +91,33 @@ def test_json_schema_has_list_of_items():
     assert {"description", "amount_text", "method", "installments", "date_text", "person"} <= set(
         item
     )
+
+
+def test_null_written_as_text_counts_as_empty():
+    d = one(description="pao", amount_text="15", method="pix", date_text="null", person="None")
+    assert d.purchase_date == TODAY
+    assert d.sources["purchase_date"] == "padrao"
+    assert d.person_id is None
+    assert "purchase_date" not in d.missing
+
+
+def with_text(text, **kwargs):
+    extraction = Extraction(items=[ExtractedItem(**kwargs)])
+    return validate(extraction, METHODS, PEOPLE, TODAY, text)[0]
+
+
+def test_person_and_method_not_in_sentence_are_refused():
+    d = with_text("15 de pao", description="pao", amount_text="15", method="pix", person="Ana")
+    assert d.person_id is None and "person_id" in d.missing
+    assert d.method_id is None and "method_id" in d.missing
+
+
+def test_person_and_method_cited_by_any_alias_are_kept():
+    d = with_text(
+        "15 de pao pro Beto Souza no cartão roxo",
+        description="pao",
+        amount_text="15",
+        method="roxinho",
+        person="Beto",
+    )
+    assert (d.method_id, d.person_id) == ("m1", "p2")

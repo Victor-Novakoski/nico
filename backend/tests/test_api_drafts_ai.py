@@ -188,7 +188,8 @@ def test_cash_method_does_not_install(logged_client, use_ai):
             items=[ExtractedItem(description="x", amount_text="10", method="pix", installments=3)]
         )
     )
-    [draft] = parse(logged_client, HARD)["drafts"]
+    # A frase cita o Pix: meio que a frase não cita é recusado no código.
+    [draft] = parse(logged_client, "paguei o mercado ontem no pix em 3x")["drafts"]
     assert draft["installments"] == 1
     assert "installments" in draft["missing"]
 
