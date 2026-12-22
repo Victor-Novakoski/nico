@@ -57,7 +57,7 @@ type Props = {
   personId: string | null;
   groups: GroupDetail[];
   categories?: Category[];
-  // Sugestão de categoria do rascunho (histórico ou IA); ainda sem origem no backend.
+  // Sugestão de categoria do rascunho (histórico ou IA); só vale se couber no escopo do cartão.
   suggestion?: { category_id: string; source: "historico" | "ia" } | null;
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
 };
@@ -430,6 +430,9 @@ export function DraftCard({
           value={categoryId}
           onChange={setPickedCategory}
           suggested={pickedCategory === undefined && suggestedId !== null}
+          suggestedHint={
+            suggestion?.source === "ia" ? AI_HINT : "Sugerida pelo histórico."
+          }
         />
       )}
       {!isIncome &&

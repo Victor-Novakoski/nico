@@ -255,6 +255,7 @@ export type Draft = {
   missing: string[];
   sources: DraftSources;
   spans?: DraftSpan[];
+  category_id?: string | null;
   kind?: "gasto" | "entrada";
 };
 

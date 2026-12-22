@@ -25,7 +25,7 @@ import {
 import { MicButton } from "../components/MicButton";
 import { QuickForm } from "../components/QuickForm";
 import { PhraseHighlight } from "../components/PhraseHighlight";
-import type { DraftSources, DraftSpan, PurchaseStatus } from "../api";
+import type { Draft, DraftSources, DraftSpan, PurchaseStatus } from "../api";
 
 type Props = { personId: string | null; onPendingSaved?: () => void };
 
@@ -35,7 +35,16 @@ type Card = {
   sources?: DraftSources;
   missing?: string[];
   origin?: string;
+  suggestion?: { category_id: string; source: "historico" | "ia" } | null;
 };
+
+function suggestionOf(d: Draft): Card["suggestion"] {
+  const source = d.sources.category_id;
+  if (!d.category_id || (source !== "historico" && source !== "ia")) {
+    return null;
+  }
+  return { category_id: d.category_id, source };
+}
 
 function today(): string {
   const d = new Date();
@@ -154,6 +163,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
           sources: d.sources,
           missing: d.missing,
           origin: result.origin,
+          suggestion: suggestionOf(d),
           values: {
             description: d.description,
             amount: centsToInput(d.amount_cents),
@@ -309,6 +319,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
                 sources={c.sources}
                 missing={c.missing}
                 origin={c.origin}
+                suggestion={c.suggestion}
                 methods={methods}
                 personId={personId}
                 groups={groups}

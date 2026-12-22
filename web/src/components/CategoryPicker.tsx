@@ -8,6 +8,8 @@ type Props = {
   onChange: (id: string | null) => void;
   // Veio de sugestão (histórico ou IA) e a pessoa ainda não mexeu.
   suggested?: boolean;
+  // Texto do aviso de sugestão; sem ele vale o genérico.
+  suggestedHint?: string;
 };
 
 // Pessoal usa só categorias pessoais; grupo usa só as do próprio grupo.
@@ -28,6 +30,7 @@ export function CategoryPicker({
   value,
   onChange,
   suggested = false,
+  suggestedHint = "Sugerida, confira.",
 }: Props) {
   if (categories.length === 0) return null;
 
@@ -70,7 +73,7 @@ export function CategoryPicker({
         </label>
       )}
       {suggested && value && (
-        <small className="-mt-2 text-aviso">Sugerida, confira.</small>
+        <small className="-mt-2 text-aviso">{suggestedHint}</small>
       )}
     </>
   );
