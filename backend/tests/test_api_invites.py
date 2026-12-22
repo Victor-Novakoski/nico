@@ -232,6 +232,16 @@ def test_rate_limit_on_failures(world):
     assert world.anon.post("/api/invites/accept", json=_signup_body(token)).status_code == 429
 
 
+def test_taken_username_counts_as_failure_for_the_limit(world):
+    """Risco aceito (#249): o 409 revela usuário existente, mas exige token e gasta o limite."""
+    token = _invite(world)
+    for _ in range(invites.MAX_FAILURES):
+        r = world.anon.post("/api/invites/accept", json=_signup_body(token, username="bia"))
+        assert r.status_code == 409
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token, username="bia"))
+    assert r.status_code == 429
+
+
 def test_rate_limit_on_signups(world):
     for i in range(invites.MAX_SIGNUPS):
         token = _invite(world)
