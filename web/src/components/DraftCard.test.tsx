@@ -380,15 +380,54 @@ describe("DraftCard categoria", () => {
       suggestion: { category_id: "c2", source: "historico" },
     });
     expect(screen.getByLabelText("Categoria")).toHaveValue("c2");
-    expect(screen.getByText("Sugerida, confira.")).toBeInTheDocument();
+    expect(screen.getByText("Sugerida pelo histórico.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Categoria"), {
       target: { value: "c1" },
     });
-    expect(screen.queryByText("Sugerida, confira.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Sugerida pelo histórico."),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
     await screen.findByText(/Salvo como conferido/);
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({ categoryId: "c1" }),
+      "conferido",
+    );
+  });
+
+  it("sugestão da IA mostra o palpite", () => {
+    renderWith({ suggestion: { category_id: "c2", source: "ia" } });
+    expect(screen.getByLabelText("Categoria")).toHaveValue("c2");
+    expect(screen.getByText("Palpite da IA, confira.")).toBeInTheDocument();
+  });
+
+  it("sugestão de grupo num cartão pessoal não é aplicada", () => {
+    renderWith({
+      categories: [...TREE, cat("g-c1", "Casa", "g1")],
+      suggestion: { category_id: "g-c1", source: "historico" },
+    });
+    expect(screen.getByLabelText("Categoria")).toHaveValue("");
+    expect(
+      screen.queryByText("Sugerida pelo histórico."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("trocar o escopo limpa a sugestão que não cabe", async () => {
+    const onSave = renderWith({
+      suggestion: { category_id: "c2", source: "historico" },
+    });
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    expect(screen.getByLabelText("Categoria")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "" },
+    });
+    expect(screen.getByLabelText("Categoria")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByText(/Salvo como conferido/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ categoryId: null }),
       "conferido",
     );
   });
