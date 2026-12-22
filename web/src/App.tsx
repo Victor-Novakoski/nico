@@ -12,6 +12,7 @@ import { Bills } from "./pages/Bills";
 import { Incomes } from "./pages/Incomes";
 import { BillsSettings } from "./pages/BillsSettings";
 import { CashMonth } from "./pages/CashMonth";
+import { MonthSummary } from "./pages/MonthSummary";
 import { Entry } from "./pages/Entry";
 import { Invoice, type InvoiceTarget } from "./pages/Invoice";
 import { currentPeriod, type Period } from "./lib/period";
@@ -29,7 +30,8 @@ type State =
   | { status: "in"; username: string; personId: string | null };
 
 type Tab = "entry" | "pending" | "month" | "more";
-type MonthView = "all" | "invoice" | "cash" | "bills" | "incomes";
+type MonthView =
+  "all" | "invoice" | "cash" | "bills" | "incomes" | "categories";
 type MoreView =
   "menu" | "groups" | "payment-methods" | "categories" | "bills" | "settings";
 
@@ -66,6 +68,7 @@ const MONTH_VIEWS: { id: MonthView; label: string }[] = [
   { id: "cash", label: "À vista" },
   { id: "bills", label: "Contas" },
   { id: "incomes", label: "Entradas" },
+  { id: "categories", label: "Categorias" },
 ];
 
 export function App() {
@@ -254,6 +257,7 @@ export function App() {
             />
           )}
           {monthView === "cash" && <CashMonth />}
+          {monthView === "categories" && <MonthSummary />}
           {monthView === "bills" && (
             <Bills period={period} onPeriodChange={setPeriod} />
           )}

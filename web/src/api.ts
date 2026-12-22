@@ -417,6 +417,33 @@ export function getCashMonth(year: number, month: number): Promise<CashMonth> {
   return apiFetch<CashMonth>(`/api/months/${year}/${month}/cash`);
 }
 
+export type CategorySummarySub = {
+  id: string;
+  name: string;
+  total_cents: number;
+};
+
+export type CategorySummaryItem = CategorySummarySub & {
+  subcategories: CategorySummarySub[];
+};
+
+export type CategorySummary = {
+  total_cents: number;
+  categories: CategorySummaryItem[];
+  uncategorized_cents: number;
+};
+
+export function getMonthCategories(
+  year: number,
+  month: number,
+  personId?: string,
+): Promise<CategorySummary> {
+  const query = personId ? `?person_id=${encodeURIComponent(personId)}` : "";
+  return apiFetch<CategorySummary>(
+    `/api/months/${year}/${month}/categories${query}`,
+  );
+}
+
 export type Settings = {
   default_method_id: string | null;
   ai_enabled: boolean;
