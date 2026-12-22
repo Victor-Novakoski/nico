@@ -12,14 +12,10 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/uvicorn nico.app:app --reload   # roda local; teste: curl localhost:8000/api/health
 ```
 
-## Evals
+## Evals e conferência de fatura
 
-A partir da raiz; `--set real` lê `evals/real/frases.jsonl`, fora do git, e nunca imprime as frases (decisão 005). A CI roda o de regras com notas mínimas (`.github/workflows/ci.yml`).
-
-```
-backend/.venv/bin/python -m nico.evals --set examples --provider rules
-backend/.venv/bin/python -m nico.evals --set examples --provider ollama --limit 10   # Ollama local
-```
+- Evals (formato, como rodar, notas mínimas): `evals/README.md`.
+- Conferir o cálculo contra faturas do banco (decisão 014): `backend/.venv/bin/python -m nico.invoice_check <pasta>`, com um `<cartão>-AAAA-MM.json` por fatura (formato no topo de `src/nico/invoice_check.py`). São dados reais: a pasta fica fora do repositório ou em `evals/real/`, e a saída nunca mostra descrição nem valor de linha.
 
 ## Banco de teste
 
@@ -54,7 +50,7 @@ cd backend && DATABASE_URL=postgresql://nico@localhost:5433/nico .venv/bin/pytho
 
 `NICO_SECRET_KEY` precisa de pelo menos 32 caracteres (erro claro se for menor). `/docs`, `/redoc` e `/openapi.json` só existem com `NICO_API_DOCS=1` (desenvolvimento); sem ela dão 404.
 
-Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSite=Lax, 30 dias), um token assinado com HMAC-SHA256 por `NICO_SECRET_KEY` (sem padrão; gere como no `.env.example`). O token leva `session_version` do usuário e `current_user` recusa (401) se não bate com a do banco; o logout incrementa a versão (sai de todos os aparelhos). `current_user` confere cookie e usuário no banco; rotas novas entram com `app.include_router(x.router, dependencies=PROTECTED)` (`app.py`) e um teste garante 401 sem cookie em toda rota `/api` fora `/api/health` e `/api/login`. O `person_id` do usuário logado é o autor dos lançamentos, nunca o corpo da requisição. O login é e-mail + senha (decisão 015): toda entrada de e-mail passa por `normalize_email` (`nico/emails.py`), o banco guarda em minúsculas com índice único em `lower(email)`, e o e-mail nunca vai para log nem para mensagem de erro. Limites de senha errada em 15 minutos, em memória, por instância, contados pelo e-mail normalizado e sempre barrando por IP (`nico.client_ip`; terceiro não tranca a dona): 5 do IP no mesmo e-mail e 20 do IP somando e-mails; com 30 erros no e-mail vindos de vários IPs (cada IP conta no máximo 5), cada IP passa a ter uma tentativa nele. Acerto zera só o par e-mail e IP. Em teste de rota use `TestClient(app, base_url="https://testserver")` (cookie Secure) e o fixture `logged_client`.
+Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSite=Lax, 30 dias), um token assinado com HMAC-SHA256 por `NICO_SECRET_KEY` (sem padrão; gere como no `.env.example`). O token leva `session_version` do usuário e `current_user` recusa (401) se não bate com a do banco; o logout incrementa a versão (sai de todos os aparelhos). `current_user` confere cookie e usuário no banco; rotas novas entram com `app.include_router(x.router, dependencies=PROTECTED)` (`app.py`) e um teste garante 401 sem cookie em toda rota `/api` fora `/api/health`, `/api/login`, `/api/invites/lookup` e `/api/invites/accept`. O `person_id` do usuário logado é o autor dos lançamentos, nunca o corpo da requisição. O login é e-mail + senha (decisão 015): toda entrada de e-mail passa por `normalize_email` (`nico/emails.py`), o banco guarda em minúsculas com índice único em `lower(email)`, e o e-mail nunca vai para log nem para mensagem de erro. Limites de senha errada em 15 minutos, em memória, por instância, contados pelo e-mail normalizado e sempre barrando por IP (`nico.client_ip`; terceiro não tranca a dona): 5 do IP no mesmo e-mail e 20 do IP somando e-mails; com 30 erros no e-mail vindos de vários IPs (cada IP conta no máximo 5), cada IP passa a ter uma tentativa nele. Acerto zera só o par e-mail e IP. Em teste de rota use `TestClient(app, base_url="https://testserver")` (cookie Secure) e o fixture `logged_client`.
 
 ## IA (decisão 006)
 
@@ -75,7 +71,7 @@ Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSi
 - Comparar as datas já ajustadas para decidir o mês do vencimento repete competência (fecha 28 e vence 31: fevereiro e março viravam março). O teste `test_consecutive_invoices_never_repeat_the_competence` pega isso; não o afrouxe.
 - Com `due_day > closing_day`, num mês curto fechamento e vencimento podem cair no mesmo dia (fecha 30 e vence 31 em fevereiro: os dois em 28/02).
 
-- Migração já aplicada não se edita: crie a próxima (`002_...sql`). O arquivo é registrado pelo nome.
+- Migração já aplicada não se edita: crie a próxima, com o número seguinte. O arquivo é registrado pelo nome.
 - Apelido de meio é único por dono (migração 004), não no banco todo: o insert em `payment_method_alias` precisa de `owner_person_id`, e a chave composta `(payment_method_id, owner_person_id)` garante que é o dono do meio.
 - `invoice` só aceita meio de crédito por chave estrangeira composta `(payment_method_id, kind)`; `purchase`/`installment` não impõem isso no banco (quem grava parcelas só chama o cálculo para crédito).
 - Fixture `db_url` (`tests/conftest.py`): recria o schema, migra e devolve a URL; use nos testes de banco. Pula sem a variável.
@@ -87,3 +83,5 @@ Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSi
 - `docs/decisoes/004-fatura-com-datas-gravadas.md`
 - `docs/decisoes/007-modo-sem-ia-e-ordem-de-construcao.md`
 - `docs/decisoes/008-regras-do-calculo-de-fatura.md`
+- `docs/decisoes/013-pessoas-e-grupos.md`
+- `docs/decisoes/015-login-por-email.md`

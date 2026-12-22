@@ -19,7 +19,10 @@ npm --prefix web test && npm --prefix web run build
 - Chamada nova entra em `api.ts`, com `apiFetch`: ele manda o cookie, trata o 401 e só mostra mensagem do servidor em português.
 - O token de convite chega no `#convite=`, sai do endereço na hora e fica só em memória.
 - Cor e fonte só pelas variáveis do tema (`index.css`), nunca hex solto na tela. O visual está em `docs/DESIGN.md`.
-- Tema novo define as mesmas variáveis do Noturno, em `#rrggbb`, dentro de `index.css`: o `themes.test.ts` só lê esse arquivo e esse formato, e exige contraste de 4,5:1.
+- Tema novo mexe em três lugares: variáveis em `index.css` (os mesmos nomes do Noturno, em `#rrggbb`), a lista de `theme.ts` e a lista de cores do script do `index.html` (roda antes do React, para não piscar). `barColor` é o `--bg` do tema.
+- `themes.test.ts` só lê `index.css` nesse formato; exige contraste de 4,5:1, cores de campo e de entrada diferentes e a quantidade de temas (hoje 6). `theme.test.ts` confere o script do `index.html`.
+- Fonte de tema fica em `fonts/theme-<id>.css`, carregada por `loadFont`. O prefixo `theme-` a tira do precache e a põe no cache em tempo de uso (`vite.config.ts`).
+- Todo tema é tratado como escuro, menos o `papel`: tema claro novo entra no `@custom-variant dark` do `index.css`.
 - Teto de parcelas: `lib/limits.ts` é cópia de `backend/src/nico/limits.py`; mudou num, mude no outro.
 
 ## Armadilhas conhecidas
@@ -28,7 +31,7 @@ npm --prefix web test && npm --prefix web run build
 - "Hoje" é a data do aparelho (`getFullYear`/`getMonth`/`getDate`); `toISOString()` devolve UTC e à noite já é o dia seguinte no Brasil.
 - Teste que depende da data usa `vi.useFakeTimers({ toFake: ["Date"] })`, para não travar os outros temporizadores.
 - Proxy de `/api`: o `vite dev` aponta fixo para a porta 8000; só o `vite preview` (usado no E2E) lê `E2E_API_PORT`. Os dois proxies ficam em `vite.config.ts`, e o app sempre usa caminho relativo.
-- PWA: o service worker (`autoUpdate`) só existe no build, não no `npm run dev`. Ele não guarda resposta da API.
+- PWA: o service worker (`autoUpdate`) só existe no build, não no `npm run dev`. Ele não guarda resposta da API (só o app e, no primeiro uso, as fontes de tema).
 - `queue.ts` (fila offline em IndexedDB) tem teste, mas nenhuma tela usa: hoje, sem rede, o lançamento não é guardado.
 - Acesso pelo celular por IP em HTTP não serve para testar login nem microfone: o cookie é `Secure` e o navegador só grava em página segura.
 

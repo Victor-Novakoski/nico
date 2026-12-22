@@ -1,11 +1,11 @@
-# Visual do Nico: Noturno
+# Visual do Nico
 
-A ideia é um caderno de contas à noite: fundo escuro e quente, texto cor de creme, títulos e valores em Fraunces e o resto em Inter. As fontes vão junto com o app, então funcionam sem internet. As cores exatas estão em [`web/src/index.css`](../web/src/index.css).
+O tema padrão é o **Noturno**, um caderno de contas à noite: fundo escuro e quente, texto cor de creme, títulos e valores em Fraunces e o resto em Inter. As fontes saem do próprio app, sem serviço de fora. As cores exatas estão em [`web/src/index.css`](../web/src/index.css).
 
 ## Princípios
 
 - **A frase mostra onde cada palavra foi parar.** Depois de ler o que a pessoa escreveu, o app devolve a própria frase com cada trecho sublinhado na cor do campo, com uma legenda curta. Ela confere num olhar o que virou valor, o quê, meio e parcelas.
-- **Cada campo tem a sua cor, sempre a mesma.** Valor é laranja, o quê é verde, meio é lilás, parcelas é azul. Entrada de dinheiro tem um verde próprio, para não se confundir com gasto. O que pede atenção usa a cor de aviso.
+- **Cada campo tem a sua cor.** Valor, o quê, meio, parcelas e entrada de dinheiro têm cores diferentes entre si, e dentro de um tema cada campo usa sempre a mesma (no Noturno: laranja, verde, lilás, azul e um verde-água). O que pede atenção usa a cor de aviso.
 - **Um número grande por tela.** Cada tela de resumo tem um valor principal (a sua parte no mês, o total da fatura, o total à vista); o resto é apoio.
 - **A bolinha marca.** Conta paga e entrada recebida são marcadas num círculo grande, fácil de tocar. A mesma bolinha, pequena, mostra a aba em que você está.
 - **Sem gradiente, sem brilho, sem textura.** A personalidade vem da cor e da letra.
@@ -14,7 +14,18 @@ A ideia é um caderno de contas à noite: fundo escuro e quente, texto cor de cr
 
 ## Temas
 
-Hoje existe um só, o **Noturno**. A escolha de tema e outros temas no mesmo espírito (inclusive um claro, para usar no sol) estão planejados nas issues [#143](https://github.com/Victor-Novakoski/nico/issues/143) e [#144](https://github.com/Victor-Novakoski/nico/issues/144). Em todos, a estrutura das telas é a mesma; só mudam cor e fonte.
+São seis, escolhidos em **Mais › Aparência**. A estrutura das telas é a mesma em todos; só mudam cor e fonte.
+
+| Tema | Ideia |
+|---|---|
+| Noturno (padrão) | caderno de contas à noite |
+| Abissal | fundo do mar, bichos que brilham no escuro |
+| Fliperama | fliperama dos anos 80, recibo de máquina |
+| Floresta | mata fechada depois da chuva |
+| Risografia | impressão de gibi: tinta rosa e amarela no papel escuro |
+| Papel | o Noturno de dia, papel de caderno (o único claro, para usar no sol) |
+
+A fonte de cada tema só baixa quando ele é escolhido e fica guardada para uso sem rede.
 
 ## Pranchetas
 

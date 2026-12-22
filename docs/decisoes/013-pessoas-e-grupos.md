@@ -1,7 +1,7 @@
 # 013. Cada pessoa tem o seu espaço; grupos são o que se divide
 
 - **Data:** 2026-11-26
-- **Status:** ativa (substitui a ideia de que o banco inteiro é uma casa; ajusta a privacidade da renda da 012 e o "criadas pela casa" da 011)
+- **Status:** ativa (substitui a ideia de que o banco inteiro é uma casa; ajusta a privacidade da renda da 012 e o "criadas pela casa" da 011; o login foi mudado pela 015)
 
 ## Contexto
 

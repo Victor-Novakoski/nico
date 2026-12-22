@@ -7,10 +7,12 @@ Lido nas páginas oficiais em 25/11/2026. Planos grátis mudam: **rever em 25/02
 Fonte: [Python runtime](https://vercel.com/docs/functions/runtimes/python), [limites](https://vercel.com/docs/functions/limitations), [Hobby](https://vercel.com/docs/plans/hobby).
 
 - FastAPI é suportado (Python 3.12 por padrão).
-- Corpo da requisição: até **4,5 MB** no Hobby. Áudio de 30 s comprimido (Opus ou AAC, que é o que o `MediaRecorder` gera) cabe com folga; WAV não. O app nunca envia WAV.
+- Corpo da requisição: até **4,5 MB** no Hobby. Áudio de até 60 s (o teto da gravação no app) comprimido (Opus ou AAC, que é o que o `MediaRecorder` gera) cabe com folga; WAV não. O app nunca envia WAV.
 - Até 300 s por execução, 2 GB de memória.
 - Por mês: 1 milhão de invocações, 4 horas de CPU ativa, 100 GB de transferência. Estourou, espera 30 dias.
 - Não confirmado nas páginas lidas: se a função tem cold start longo e as regras de uso comercial (o projeto é pessoal).
+
+- Como o projeto publica (dois serviços, região): `docs/DEPLOY.md`.
 
 ## IA: Groq
 

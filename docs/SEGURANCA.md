@@ -4,6 +4,8 @@ Issue #161. Equipe de segurança em modo completo: especialista (OWASP), atacant
 
 **Resumo:** não há vazamento entre pessoas ou grupos; o único achado alto (login sem limite de tamanho e com contador de erros sem teto) foi corrigido no #251. O resto é médio ou baixo e virou issue.
 
+**Situação em 22/12/2026:** dos achados com issue própria, só a #243 segue sem solução. O login passou a ser por e-mail (decisão 015).
+
 ## O que se sustenta
 - **Isolamento:** toda rota de dados exige login (`app.py`, `PROTECTED`, com teste). Grupo responde 404 a quem não é membro; compras usam o escopo de `scope.py`; meios, faturas e renda filtram pelo dono; IDs de outro grupo em `payment_method_id`, `group_id`, `shares` e acerto são recusados.
 - **SQL:** sem montagem com texto da pessoa; os poucos f-strings usam só nomes fixos de coluna.
