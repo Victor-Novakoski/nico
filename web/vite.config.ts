@@ -11,6 +11,21 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
+      workbox: {
+        // Fonte de tema só baixa quando a pessoa escolhe o tema: fica fora do
+        // precache e é guardada no primeiro uso, para valer sem rede.
+        globIgnores: ["**/assets/theme-*"],
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/(theme-[^/]+\.css|[^/]+\.woff2)$/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "fonts",
+              expiration: { maxEntries: 60 },
+            },
+          },
+        ],
+      },
       manifest: {
         name: "Nico",
         short_name: "Nico",

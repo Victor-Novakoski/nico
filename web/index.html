@@ -7,7 +7,14 @@
     <script>
       // Aplica o tema salvo antes da primeira pintura (ver src/theme.ts).
       try {
-        var colors = { noturno: "#13110E" };
+        var colors = {
+          noturno: "#13110E",
+          abissal: "#06141B",
+          fliperama: "#140B1C",
+          floresta: "#0E1712",
+          risografia: "#10131F",
+          papel: "#F6F1E7",
+        };
         var theme = localStorage.getItem("nico.theme");
         if (colors.hasOwnProperty(theme)) {
           document.documentElement.dataset.theme = theme;

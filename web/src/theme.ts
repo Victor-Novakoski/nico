@@ -3,13 +3,44 @@ export type Theme = {
   name: string;
   // Cor da barra do navegador: a mesma do fundo (--bg) do tema.
   barColor: string;
-  // Baixa a fonte do tema. O Noturno não precisa: vem no CSS principal.
+  // Baixa a fonte do tema. Sem ela, o tema só usa as do CSS principal.
   loadFont?: () => Promise<unknown>;
 };
 
 const NOTURNO: Theme = { id: "noturno", name: "Noturno", barColor: "#13110E" };
 
-export const THEMES: Theme[] = [NOTURNO];
+export const THEMES: Theme[] = [
+  NOTURNO,
+  {
+    id: "abissal",
+    name: "Abissal",
+    barColor: "#06141B",
+    loadFont: () => import("./fonts/theme-abissal.css"),
+  },
+  {
+    id: "fliperama",
+    name: "Fliperama",
+    barColor: "#140B1C",
+    loadFont: () => import("./fonts/theme-fliperama.css"),
+  },
+  {
+    id: "floresta",
+    name: "Floresta",
+    barColor: "#0E1712",
+    loadFont: () => import("./fonts/theme-floresta.css"),
+  },
+  {
+    id: "risografia",
+    name: "Risografia",
+    barColor: "#10131F",
+    loadFont: () => import("./fonts/theme-risografia.css"),
+  },
+  {
+    id: "papel",
+    name: "Papel",
+    barColor: "#F6F1E7",
+  },
+];
 
 // Também lida pelo script de `index.html`, antes do React.
 export const STORAGE_KEY = "nico.theme";

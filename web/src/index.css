@@ -2,7 +2,8 @@
 @import "@fontsource-variable/fraunces";
 @import "@fontsource-variable/inter";
 
-@custom-variant dark (&:is([data-theme="noturno"] *));
+/* Todos os temas sao escuros, menos o Papel. */
+@custom-variant dark (&:is(html:not([data-theme="papel"]) *));
 
 /* Tema Noturno (padrao). Todo tema novo define os mesmos nomes de variavel. */
 :root,
@@ -50,6 +51,148 @@
   --input: var(--muted);
   --ring: var(--muted);
   --radius: 0.75rem;
+}
+
+/* Abissal: fundo do mar */
+[data-theme="abissal"] {
+  --bg: #06141b;
+  --surface: #0b2029;
+  --surface-2: #12303b;
+  --line: #173845;
+  --text: #ddf3f5;
+  --muted: #86a9b0;
+  --quiet: #5e7f86;
+  --primary: #5fe0c2;
+  --on-primary: #06141b;
+  --valor: #ff8f70;
+  --oque: #5fe0c2;
+  --meio: #9db2ff;
+  --parcelas: #f7d774;
+  --entrada: #6cf0a8;
+  --aviso: #ffc857;
+  --pessoa-1: #ff9ec7;
+  --pessoa-2: #7fe7ff;
+  --pessoa-3: #ffd58a;
+  --pessoa-4: #b9a3ff;
+  --font-display: "DM Serif Display", Georgia, serif;
+  --font-ui: "DM Sans Variable", system-ui, sans-serif;
+}
+
+/* Fliperama: anos 80 */
+[data-theme="fliperama"] {
+  --bg: #140b1c;
+  --surface: #1f1229;
+  --surface-2: #2b1a38;
+  --line: #352243;
+  --text: #fbe9ff;
+  --muted: #b79cc4;
+  --quiet: #8a7396;
+  --primary: #ff5fa2;
+  --on-primary: #140b1c;
+  --valor: #ff5fa2;
+  --oque: #43f5c8;
+  --meio: #b388ff;
+  --parcelas: #5cc8ff;
+  --entrada: #a6ff4d;
+  --aviso: #ffd23f;
+  --pessoa-1: #ff8ad8;
+  --pessoa-2: #43f5c8;
+  --pessoa-3: #ffd23f;
+  --pessoa-4: #8fb8ff;
+  --font-display: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-ui: "Space Grotesk Variable", system-ui, sans-serif;
+}
+
+/* Floresta: mata fechada */
+[data-theme="floresta"] {
+  --bg: #0e1712;
+  --surface: #15231b;
+  --surface-2: #1d3024;
+  --line: #22382a;
+  --text: #e6f0e4;
+  --muted: #9db3a0;
+  --quiet: #748a78;
+  --primary: #d9e38a;
+  --on-primary: #0e1712;
+  --valor: #f4a259;
+  --oque: #d9e38a;
+  --meio: #e6a6cf;
+  --parcelas: #86c9e6;
+  --entrada: #7fe0b2;
+  --aviso: #f6c350;
+  --pessoa-1: #f2b5a0;
+  --pessoa-2: #9fd6cf;
+  --pessoa-3: #e6d38a;
+  --pessoa-4: #c9b6f2;
+  --font-display: "Newsreader Variable", Georgia, serif;
+  --font-ui: "Inter Variable", system-ui, sans-serif;
+}
+
+/* Risografia: gibi */
+[data-theme="risografia"] {
+  --bg: #10131f;
+  --surface: #181c2c;
+  --surface-2: #212639;
+  --line: #2a3045;
+  --text: #f4f1e8;
+  --muted: #a7abbf;
+  --quiet: #7c8196;
+  --primary: #ffe066;
+  --on-primary: #10131f;
+  --valor: #ff6f91;
+  --oque: #ffe066;
+  --meio: #6ee7f9;
+  --parcelas: #c3a6ff;
+  --entrada: #7cf29c;
+  --aviso: #ffb347;
+  --pessoa-1: #ff9fb8;
+  --pessoa-2: #6ee7f9;
+  --pessoa-3: #ffe066;
+  --pessoa-4: #c3a6ff;
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-ui: "Inter Variable", system-ui, sans-serif;
+}
+
+/* Papel: claro */
+[data-theme="papel"] {
+  color-scheme: light;
+  --destructive: #b91c1c;
+  --bg: #f6f1e7;
+  --surface: #fffdf8;
+  --surface-2: #efe8da;
+  --line: #e2d9c8;
+  --text: #1f1a14;
+  --muted: #6b6155;
+  --quiet: #8a8073;
+  --primary: #1f1a14;
+  --on-primary: #f6f1e7;
+  --valor: #b4501b;
+  --oque: #3f7a3a;
+  --meio: #5b45b0;
+  --parcelas: #1f6c9a;
+  --entrada: #127a52;
+  --aviso: #9a5b00;
+  --pessoa-1: #b23a6b;
+  --pessoa-2: #1d7a72;
+  --pessoa-3: #8a6a00;
+  --pessoa-4: #6a4fb0;
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-ui: "Inter Variable", system-ui, sans-serif;
+}
+
+/* Ajustes de letra. Fora de @layer para vencer as classes do Tailwind. */
+/* DM Serif Display so tem um peso: sem negrito falso. */
+[data-theme="abissal"] .font-display {
+  font-synthesis-weight: none;
+}
+
+/* Fliperama: titulos em Space Grotesk, numeros em JetBrains Mono. */
+[data-theme="fliperama"] :is(h1, h2, h3) {
+  font-family: var(--font-ui);
+}
+
+[data-theme="risografia"] :is(h1, h2, h3) {
+  font-weight: 800;
 }
 
 @theme inline {
