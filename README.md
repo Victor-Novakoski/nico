@@ -31,14 +31,13 @@ flowchart LR
 
 - Cartões, faturas e parcelas; lançamentos pendentes e conferidos.
 - Grupos, com convite, divisão, saldo e acerto. Cada pessoa escolhe o que o grupo vê.
-- Contas fixas, entradas e a sobra do mês; categorias.
-- Login, PWA e evals com frases inventadas rodando na CI.
+- Contas fixas, entradas e a sobra do mês.
+- Resumo do mês por categoria.
+- Login por e-mail, PWA com 6 temas (5 escuros e 1 claro) e evals com frases inventadas rodando na CI.
 
 ## O que vem
 
-- Pôr no ar em planos grátis.
-- Entrar com e-mail.
-- Escolher o tema do app.
+- Pôr no ar em planos grátis (a configuração da Vercel já está pronta, falta o primeiro deploy).
 - Mais frases entendidas sem IA.
 - Importar a fatura do banco e casar com o que foi lançado.
 
@@ -46,7 +45,7 @@ O andamento está nas [issues](https://github.com/Victor-Novakoski/nico/issues).
 
 ## Stack
 
-PWA em React + Vite + TypeScript · FastAPI e Pydantic (Python) · IA em cascata de provedores grátis (Groq, Cloudflare Workers AI, OpenRouter), com Ollama local para desenvolver · PostgreSQL (Neon no ar) · tudo em planos grátis.
+PWA em React + Vite + TypeScript · FastAPI e Pydantic (Python) · IA em cascata de provedores grátis (Groq, Cloudflare Workers AI, OpenRouter), com Ollama local para desenvolver · PostgreSQL (Neon no ar) · hospedagem na Vercel · tudo em planos grátis.
 
 ## Rodar e testar
 
@@ -55,5 +54,6 @@ Comandos em [`backend/CLAUDE.md`](backend/CLAUDE.md), [`web/CLAUDE.md`](web/CLAU
 ## Docs
 
 - O visual: [`docs/DESIGN.md`](docs/DESIGN.md).
+- Como publicar: [`docs/DEPLOY.md`](docs/DEPLOY.md).
 - Como projetos parecidos fizeram e onde erraram: [`docs/PESQUISA.md`](docs/PESQUISA.md).
 - Por que cada escolha: [`docs/decisoes/`](docs/decisoes/).

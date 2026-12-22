@@ -22,7 +22,7 @@ export E2E_PYTHON=../backend/.venv/bin/python   # relativo à pasta e2e
 npm --prefix e2e test
 ```
 
-Portas: `E2E_API_PORT` (padrão 8000) e `E2E_WEB_PORT` (padrão 4173). A CI faz o mesmo no job `e2e` de `.github/workflows/ci.yml`.
+O usuário de teste é criado com `E2E_EMAIL` (padrão `e2e@example.com`; use sempre um domínio reservado). Portas: `E2E_API_PORT` (padrão 8000) e `E2E_WEB_PORT` (padrão 4173). A CI faz o mesmo no job `e2e` de `.github/workflows/ci.yml`.
 
 ## Regras
 

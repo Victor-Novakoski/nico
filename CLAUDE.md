@@ -4,7 +4,7 @@ App de gastos (PWA) em que a pessoa fala ou escreve os gastos do jeito que viere
 
 ## Stack
 
-PWA em React + Vite + TypeScript · um backend só em Python (FastAPI + Pydantic) · IA em cascata de provedores grátis: Groq, depois Cloudflare Workers AI e OpenRouter; Ollama local para desenvolver e para os evals · PostgreSQL no Neon · hospedagem grátis, a confirmar (ver `docs/decisoes/001`).
+PWA em React + Vite + TypeScript · um backend só em Python (FastAPI + Pydantic) · IA em cascata de provedores grátis: Groq, depois Cloudflare Workers AI e OpenRouter; Ollama local para desenvolver e para os evals · PostgreSQL no Neon · hospedagem na Vercel Hobby (`vercel.json`, `docs/DEPLOY.md`), ainda sem deploy.
 
 ## Comandos
 
@@ -20,7 +20,7 @@ Cada módulo tem os seus: backend, migrações e evals em `backend/CLAUDE.md`; a
 
 - Todo trabalho é uma issue pequena, no formato do modelo `.github/ISSUE_TEMPLATE/tarefa.md`: objetivo, arquivos, o que fazer, como testar, pronta quando, depende de. Cada uma cabe em 2 a 3 minutos de um subagente.
 - **Tarefa grande demais:** antes de começar, quebre em issues menores no mesmo formato; a grande vira só uma lista que aponta para as pequenas.
-- Etapas são os marcos (1. Núcleo sem IA, 2. App no celular, 3. IA opcional, 4. No ar, Depois). `prioridade` marca as próximas; `subagente` marca as que um subagente faz sozinho; `precisa do victor` marca o que só o dono faz (conta, senha, dado real).
+- Etapas são os marcos do GitHub. `prioridade` marca as próximas; `subagente` marca as que um subagente faz sozinho; `precisa do victor` marca o que só o dono faz (conta, senha, dado real).
 - Pegue só issues cujas dependências já estão fechadas. Issues sem dependência entre si e sem arquivos em comum podem rodar em paralelo.
 - A sessão principal planeja, cria as issues, revisa o diff e roda os testes antes de cada PR. Um PR por issue, com `Closes #N`.
 
