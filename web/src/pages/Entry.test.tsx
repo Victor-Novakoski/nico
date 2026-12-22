@@ -42,7 +42,11 @@ const DRAFT = {
   sources: { amount_cents: "frase", method_id: "frase", person_id: "padrao" },
 };
 
-function mockApi(parse: unknown, groups: "ok" | "none" | "fail" = "ok") {
+function mockApi(
+  parse: unknown,
+  groups: "ok" | "none" | "fail" = "ok",
+  aiEnabled = false,
+) {
   const fn = vi.fn((path: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${path}`;
     if (key === "GET /api/payment-methods")
@@ -66,6 +70,10 @@ function mockApi(parse: unknown, groups: "ok" | "none" | "fail" = "ok") {
             ],
           },
         ]),
+      );
+    if (key === "GET /api/me/settings")
+      return Promise.resolve(
+        jsonResponse(200, { default_method_id: null, ai_enabled: aiEnabled }),
       );
     if (key === "GET /api/groups")
       return Promise.resolve(
@@ -282,5 +290,21 @@ describe("parseAmountCents", () => {
     fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
     await screen.findByText(/Salvo como conferido/);
     expect(postBody(fn).category_id).toBe("c1a");
+  });
+
+  it("sem IA mostra a dica do ditado e esconde o microfone", async () => {
+    mockApi({ understood: true, drafts: [] });
+    render(<Entry personId="p1" />);
+    await screen.findByText(/ditado do teclado/);
+    expect(
+      screen.queryByRole("button", { name: "Segure para falar" }),
+    ).toBeNull();
+  });
+
+  it("com IA mostra o botão de microfone", async () => {
+    mockApi({ understood: true, drafts: [] }, "ok", true);
+    render(<Entry personId="p1" />);
+    await screen.findByRole("button", { name: "Segure para falar" });
+    expect(screen.queryByText(/ditado do teclado/)).toBeNull();
   });
 });
