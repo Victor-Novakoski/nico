@@ -8,6 +8,7 @@ import {
   onUnauthorized,
 } from "./api";
 import { AcceptInvite } from "./pages/AcceptInvite";
+import { Appearance } from "./pages/Appearance";
 import { Bills } from "./pages/Bills";
 import { Incomes } from "./pages/Incomes";
 import { BillsSettings } from "./pages/BillsSettings";
@@ -33,7 +34,13 @@ type Tab = "entry" | "pending" | "month" | "more";
 type MonthView =
   "all" | "invoice" | "cash" | "bills" | "incomes" | "categories";
 type MoreView =
-  "menu" | "groups" | "payment-methods" | "categories" | "bills" | "settings";
+  | "menu"
+  | "groups"
+  | "payment-methods"
+  | "categories"
+  | "bills"
+  | "settings"
+  | "appearance";
 
 const INVITE_PREFIX = "#convite=";
 
@@ -275,6 +282,7 @@ export function App() {
       {tab === "more" && moreView === "categories" && <Categories />}
       {tab === "more" && moreView === "bills" && <BillsSettings />}
       {tab === "more" && moreView === "settings" && <Settings />}
+      {tab === "more" && moreView === "appearance" && <Appearance />}
       {tab === "more" && moreView === "menu" && (
         <main className="mx-auto max-w-[480px] p-4 pb-24">
           <h1 className="mb-4 font-display text-3xl font-semibold">Mais</h1>
@@ -321,6 +329,14 @@ export function App() {
               onClick={() => setMoreView("settings")}
             >
               Configurações
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-12 justify-start"
+              onClick={() => setMoreView("appearance")}
+            >
+              Aparência
             </Button>
             <Button
               type="button"

@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#13110E" />
+    <script>
+      // Aplica o tema salvo antes da primeira pintura (ver src/theme.ts).
+      try {
+        var colors = { noturno: "#13110E" };
+        var theme = localStorage.getItem("nico.theme");
+        if (colors.hasOwnProperty(theme)) {
+          document.documentElement.dataset.theme = theme;
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute("content", colors[theme]);
+        }
+      } catch (e) {}
+    </script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>Nico</title>
