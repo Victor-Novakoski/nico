@@ -214,3 +214,35 @@ def test_real_set_hides_text_even_when_failing(monkeypatch, tmp_path: Path, caps
     assert "Mercado Bom Preço" not in out and "frase:" not in out
     assert "c01" in out
     assert "IC95%" in out and "p95" in out and "Falhas por tipo: ProviderUnavailable: 1" in out
+
+
+def test_min_exact_passes_at_the_base(capsys):
+    assert evals.main(["--set", "examples", "--provider", "rules", "--min-exact", "19"]) == 0
+    assert "Abaixo da nota mínima" not in capsys.readouterr().out
+
+
+def test_min_exact_above_the_base_fails_and_says_which(capsys):
+    assert evals.main(["--set", "examples", "--provider", "rules", "--min-exact", "20"]) == 1
+    assert "Abaixo da nota mínima: exact 19 < 20" in capsys.readouterr().out
+
+
+def test_min_field_above_the_base_fails(capsys):
+    args = ["--set", "examples", "--provider", "rules", "--min-field", "amount_cents=23"]
+    assert evals.main(args) == 1
+    assert "Abaixo da nota mínima: amount_cents 22 < 23" in capsys.readouterr().out
+
+
+def test_min_field_at_the_base_passes():
+    args = ["--set", "examples", "--provider", "rules"]
+    args += ["--min-field", "amount_cents=22", "--min-field", "person_id=19"]
+    assert evals.main(args) == 0
+
+
+def test_min_field_rejects_unknown_field():
+    with pytest.raises(SystemExit):
+        evals.main(["--set", "examples", "--provider", "rules", "--min-field", "nope=3"])
+
+
+def test_min_field_rejects_non_integer():
+    with pytest.raises(SystemExit):
+        evals.main(["--set", "examples", "--provider", "rules", "--min-field", "amount_cents=x"])

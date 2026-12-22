@@ -56,6 +56,7 @@ backend/.venv/bin/python -m nico.evals --set real --provider groq
 - O relatório mostra acerto por campo e acerto exato (todos os campos menos a descrição), cada um com o IC 95%; casos com número de rascunhos errado; falhas, no total e por tipo de erro (`ProviderUnavailable`, `ValidationError`, `NotUnderstood`...); tempo por caso (média, p50 e p95); e a lista de casos com problema.
 - O IC 95% vem de bootstrap de casos: 2.000 reamostras com `random.Random(42)`, então o mesmo conjunto dá sempre o mesmo intervalo. Com 30 casos o intervalo é largo (decisão 014).
 - O p50 e o p95 usam posto mais próximo: o p95 de 20 tempos é o 19º menor; de 10 tempos, o maior.
+- `--min-exact N` e `--min-field campo=N` (repetível) são notas mínimas em número de acertos: abaixo de alguma, o runner imprime qual e sai com código 1. A CI roda o `rules` com essas notas; quando um PR melhorar a base, sobe os números aqui e na tabela da decisão 014.
 - A comparação casa esperados e previstos pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`, custo = número de campos diferentes), então a ordem dos rascunhos não importa. Os campos contam só nos pares casados; esperado sem par erra todos; previsto a mais não muda os campos, mas o caso deixa de ser exato. O `scipy` é só do extra `dev`.
 - A descrição é aproximada: vale se uma contém a outra, sem acento nem maiúscula.
 - Com `--set real`, o relatório só mostra ids de casos e nomes de campos, nunca a frase nem a descrição. Falha de provedor aparece só pelo nome do tipo do erro.

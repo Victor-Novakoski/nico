@@ -348,12 +348,30 @@ def _build_predictor(name: str) -> Predictor:
         ) from None
 
 
+def _parse_min_fields(parser: argparse.ArgumentParser, specs: Sequence[str]) -> dict[str, int]:
+    """Lê `campo=N` de `--min-field`; erro de uso sai pelo próprio argparse."""
+    minimums: dict[str, int] = {}
+    for spec in specs:
+        name, sep, value = spec.partition("=")
+        try:
+            number = int(value)
+        except ValueError:
+            number = None
+        if not sep or name not in FIELDS or number is None:
+            parser.error(f"--min-field espera campo=N, com campo em {', '.join(FIELDS)}: {spec!r}")
+        minimums[name] = number
+    return minimums
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nico.evals", description="Mede o acerto por campo.")
     parser.add_argument("--set", dest="set_name", choices=sorted(SETS), required=True)
     parser.add_argument("--provider", choices=PROVIDERS, default="rules")
     parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--min-exact", type=int, default=None, metavar="N")
+    parser.add_argument("--min-field", action="append", default=[], metavar="CAMPO=N")
     args = parser.parse_args(argv)
+    minimums = _parse_min_fields(parser, args.min_field)
 
     relative = SETS[args.set_name]
     path = REPO_ROOT / relative
@@ -373,8 +391,17 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     results = run_cases(cases, _build_predictor(args.provider))
     title = f"{args.set_name}, provedor {args.provider}"
-    print(format_report(summarize(results), show_text=not is_real, title=title))
-    return 0
+    report = summarize(results)
+    print(format_report(report, show_text=not is_real, title=title))
+    below = []
+    if args.min_exact is not None and report.exact < args.min_exact:
+        below.append(f"exact {report.exact} < {args.min_exact}")
+    for name, minimum in minimums.items():
+        if report.correct[name] < minimum:
+            below.append(f"{name} {report.correct[name]} < {minimum}")
+    for line in below:
+        print(f"Abaixo da nota mínima: {line}")
+    return 1 if below else 0
 
 
 if __name__ == "__main__":
