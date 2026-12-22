@@ -22,11 +22,12 @@ from nico.ai.base import AllProvidersFailed, ProviderConfigError
 from nico.ai.cascade import Cascade, build_cascade
 from nico.ai.prompt import ExtractionContext
 from nico.ai.registry import provider_registry
-from nico.ai.schema import AiDraft, Method, Person, validate
+from nico.ai.schema import AiDraft, Category, Method, Person, validate
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.money import parse_brl
+from nico.routes import categories as categories_route
 from nico.text import check_text
 
 logger = logging.getLogger(__name__)
@@ -389,7 +390,18 @@ def _parse_with_ai(
         Person(str(pid), [name])
         for pid, name in conn.execute("select id, name from person where id = any(%s)", (visible,))
     ]
-    context = ExtractionContext(today=today, methods=methods, people=people)
+    category_list = [
+        Category(str(cid), name)
+        for cid, name in conn.execute(
+            "select c.id, c.name from category c where "
+            + categories_route.VISIBLE
+            + " order by c.name, c.id",
+            {"me": user.person_id},
+        )
+    ]
+    context = ExtractionContext(
+        today=today, methods=methods, people=people, categories=category_list
+    )
     try:
         origin, extraction = cascade.extract(text, context)
     except AllProvidersFailed:
@@ -397,13 +409,18 @@ def _parse_with_ai(
     except ProviderConfigError:
         logger.error("provedor de IA com configuração inválida")
         return failed
-    ai_drafts = validate(extraction, methods, people, today, text)
+    ai_drafts = validate(extraction, methods, people, today, text, category_list)
     if not ai_drafts:
         return failed
     drafts = [_ai_draft_out(d, kinds, default_method_id, user) for d in ai_drafts]
     for out in drafts:
         out.spans = _find_spans(text, 0, out, aliases)
     _suggest_categories(drafts, conn, user.person_id)
+    # O histórico vence: a categoria da IA só entra onde ele não sugeriu nada.
+    for out, ai_draft in zip(drafts, ai_drafts, strict=True):
+        if out.category_id is None and ai_draft.category_id is not None:
+            out.category_id = ai_draft.category_id
+            out.sources["category_id"] = "ia"
     return ParseOut(understood=True, drafts=drafts, origin=origin)
 
 

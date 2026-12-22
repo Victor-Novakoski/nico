@@ -1,6 +1,8 @@
 from datetime import date
 
 import pytest
+from test_api_income_month import buy
+from test_api_month_categories import category
 
 from nico.ai.base import AllProvidersFailed, ProviderUnavailable
 from nico.ai.cascade import Cascade
@@ -207,3 +209,57 @@ def test_all_failed_exception_type_is_handled(logged_client):
         assert parse(logged_client, HARD)["fallback"] == "form"
     finally:
         app.dependency_overrides.pop(get_cascade, None)
+
+
+def ai_with_category(name):
+    item = GOOD.items[0].model_copy(update={"category": name})
+    return Extraction(items=[item])
+
+
+def test_ai_category_used_when_no_history(logged_client, use_ai):
+    create_card(logged_client)
+    market = category(logged_client, "Mercado")
+    set_ai(logged_client, True)
+    use_ai(ai_with_category("mercado"))
+    draft = parse(logged_client, HARD)["drafts"][0]
+    assert draft["category_id"] == market
+    assert draft["sources"]["category_id"] == "ia"
+
+
+def test_history_beats_ai_category(logged_client, use_ai):
+    card = create_card(logged_client)
+    market = category(logged_client, "Mercado")
+    food = category(logged_client, "Padaria")
+    buy(logged_client, card["id"], description="mercado", status="conferido", category_id=food)
+    set_ai(logged_client, True)
+    use_ai(ai_with_category("Mercado"))
+    draft = parse(logged_client, HARD)["drafts"][0]
+    assert draft["category_id"] == food != market
+    assert draft["sources"]["category_id"] == "historico"
+
+
+def test_invented_ai_category_is_discarded(logged_client, use_ai):
+    create_card(logged_client)
+    category(logged_client, "Mercado")
+    set_ai(logged_client, True)
+    use_ai(ai_with_category("Viagens"))
+    draft = parse(logged_client, HARD)["drafts"][0]
+    assert draft["category_id"] is None
+    assert "category_id" not in draft["sources"]
+
+
+def test_prompt_lists_visible_categories(logged_client, use_ai):
+    create_card(logged_client)
+    category(logged_client, "Mercado")
+    set_ai(logged_client, True)
+    provider = use_ai(GOOD)
+    captured = {}
+    original = provider.extract
+
+    def spy(text, context):
+        captured["names"] = [c.name for c in context.categories]
+        return original(text, context)
+
+    provider.extract = spy
+    parse(logged_client, HARD)
+    assert "Mercado" in captured["names"]
