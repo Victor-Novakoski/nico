@@ -48,9 +48,7 @@ MAX_SIGNUPS = 5
 WINDOW_SECONDS = 15 * 60
 MAX_TRACKED_IPS = 10_000
 
-# Limites em memória, por instância (como o do login). `request.client.host` é o IP direto da
-# conexão; não confiamos em X-Forwarded-For. Na hospedagem com proxy isso precisa ser ajustado,
-# senão todos aparecem com o IP do proxy (issue #42).
+# Limites por IP, em memória, por instância (como os do login). O IP vem de `nico.client_ip`.
 _failures: dict[str, list[float]] = {}
 _signups: dict[str, list[float]] = {}
 
@@ -84,7 +82,7 @@ def _record(book: dict[str, list[float]], ip: str) -> None:
 
 
 def _ip(request: Request) -> str:
-    """Chave dos limites: ver `nico.client_ip` (vale no lugar do comentário acima)."""
+    """Chave dos limites: ver `nico.client_ip`."""
     return client_ip(request)
 
 
