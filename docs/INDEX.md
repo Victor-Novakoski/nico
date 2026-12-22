@@ -6,6 +6,9 @@
 | `README.md` | for mudar o que o projeto mostra para quem chega (portfólio) |
 | `docs/LIMITES.md` | for escolher hospedagem ou provedor, ou antes de pôr no ar (limites grátis e uso dos dados, com data) |
 | `backend/CLAUDE.md` | for mexer no código Python: comandos, regras do cálculo e armadilhas |
+| `web/CLAUDE.md` | for mexer no app (telas, chamadas de API, PWA): comandos, regras e armadilhas |
+| `e2e/CLAUDE.md` | for rodar ou escrever teste de ponta a ponta, ou a CI do E2E falhar |
+| `docs/DESIGN.md` | for criar ou mudar tela, cor, fonte ou tema |
 | `docs/DEPLOY.md` | for publicar o app, mexer no `vercel.json`, nas variáveis de ambiente do ar ou rodar migrações no Neon |
 | `docs/SEGURANCA.md` | for mexer em login, sessão, convite, escopo ou limites, ou antes de pôr no ar (revisão de 16/12/2026 e achados abertos) |
 | `docs/PESQUISA.md` | for decidir um recurso novo e quiser ver como projetos parecidos fizeram e onde erraram |
