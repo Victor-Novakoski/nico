@@ -56,6 +56,7 @@ export async function apiFetch<T = unknown>(
   if (
     init.body !== undefined &&
     init.body !== null &&
+    !(init.body instanceof FormData) &&
     !headers.has("Content-Type")
   ) {
     headers.set("Content-Type", "application/json");
@@ -264,6 +265,17 @@ export function parseDrafts(text: string): Promise<ParseResult> {
   return apiFetch<ParseResult>("/api/drafts/parse", {
     method: "POST",
     body: JSON.stringify({ text }),
+  });
+}
+
+export type AudioResult = ParseResult & { transcript?: string | null };
+
+export function parseAudio(blob: Blob): Promise<AudioResult> {
+  const form = new FormData();
+  form.append("file", blob, "audio");
+  return apiFetch<AudioResult>("/api/drafts/audio", {
+    method: "POST",
+    body: form,
   });
 }
 

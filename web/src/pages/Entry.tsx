@@ -8,7 +8,10 @@ import {
   listPaymentMethods,
   getGroup,
   listGroups,
+  getSettings,
   parseDrafts,
+  type AudioResult,
+  type ParseResult,
   type Category,
   type GroupDetail,
   type PaymentMethod,
@@ -19,6 +22,7 @@ import {
   type DraftValues,
   type SaveInput,
 } from "../components/DraftCard";
+import { MicButton } from "../components/MicButton";
 import { QuickForm } from "../components/QuickForm";
 import { PhraseHighlight } from "../components/PhraseHighlight";
 import type { DraftSources, DraftSpan, PurchaseStatus } from "../api";
@@ -46,6 +50,8 @@ export function Entry({ personId, onPendingSaved }: Props) {
   const [cards, setCards] = useState<Card[] | null>(null);
   const [manual, setManual] = useState(false);
   const [round, setRound] = useState(0);
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [transcript, setTranscript] = useState<string | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [highlight, setHighlight] = useState<{
     phrase: string;
@@ -77,6 +83,18 @@ export function Entry({ personId, onPendingSaved }: Props) {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    getSettings()
+      .then((s) => {
+        if (active) setAiEnabled(s.ai_enabled);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Os grupos (com membros) carregam à parte: falhar não derruba os meios.
   useEffect(() => {
     let active = true;
@@ -97,55 +115,59 @@ export function Entry({ personId, onPendingSaved }: Props) {
     };
   }, [groupsTry]);
 
+  function showResult(result: ParseResult, phrase: string) {
+    const empty =
+      !result.drafts ||
+      result.drafts.length === 0 ||
+      result.fallback === "form";
+    setRound((r) => r + 1);
+    if (empty) {
+      setManual(true);
+      setHighlight(null);
+      setCards([
+        {
+          key: "manual",
+          values: {
+            description: phrase,
+            amount: "",
+            methodId: "",
+            date: today(),
+            installments: "1",
+          },
+        },
+      ]);
+    } else {
+      setManual(false);
+      setHighlight({
+        phrase,
+        spans: result.drafts.flatMap((d) => d.spans ?? []),
+      });
+      setCards(
+        result.drafts.map((d, i) => ({
+          key: `draft-${i}`,
+          sources: d.sources,
+          values: {
+            description: d.description,
+            amount: centsToInput(d.amount_cents),
+            methodId: d.method_id ?? "",
+            date: d.purchase_date,
+            installments: String(d.installments),
+            kind: d.kind,
+          },
+        })),
+      );
+    }
+  }
+
   async function handleParse(e: FormEvent) {
     e.preventDefault();
     const phrase = text.trim();
     if (!phrase) return;
     setError(null);
+    setTranscript(null);
     setParsing(true);
     try {
-      const result = await parseDrafts(phrase);
-      const empty =
-        !result.drafts ||
-        result.drafts.length === 0 ||
-        result.fallback === "form";
-      setRound((r) => r + 1);
-      if (empty) {
-        setManual(true);
-        setHighlight(null);
-        setCards([
-          {
-            key: "manual",
-            values: {
-              description: phrase,
-              amount: "",
-              methodId: "",
-              date: today(),
-              installments: "1",
-            },
-          },
-        ]);
-      } else {
-        setManual(false);
-        setHighlight({
-          phrase,
-          spans: result.drafts.flatMap((d) => d.spans ?? []),
-        });
-        setCards(
-          result.drafts.map((d, i) => ({
-            key: `draft-${i}`,
-            sources: d.sources,
-            values: {
-              description: d.description,
-              amount: centsToInput(d.amount_cents),
-              methodId: d.method_id ?? "",
-              date: d.purchase_date,
-              installments: String(d.installments),
-              kind: d.kind,
-            },
-          })),
-        );
-      }
+      showResult(await parseDrafts(phrase), phrase);
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -199,6 +221,27 @@ export function Entry({ personId, onPendingSaved }: Props) {
           {parsing ? "Lendo…" : "Montar lançamentos"}
         </Button>
       </form>
+      {aiEnabled ? (
+        <MicButton
+          onResult={(r: AudioResult) => {
+            setError(null);
+            const phrase = r.transcript?.trim() ?? "";
+            setTranscript(phrase || null);
+            setText(phrase);
+            showResult(r, phrase);
+          }}
+        />
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">
+          Para falar o gasto, use o ditado do teclado do celular (o ícone de
+          microfone).
+        </p>
+      )}
+      {transcript && (
+        <p role="status" className="mt-2 text-sm">
+          Entendi: “{transcript}”
+        </p>
+      )}
       {groupsFailed && (
         <p
           role="status"
