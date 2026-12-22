@@ -33,7 +33,7 @@ Com n = 30 e acerto perto de 63%, o erro padrão é √(0,63 · 0,37 / 30) ≈ 8
 
 ### Base medida (16/12/2026, `evals/examples`, 30 casos, 34 rascunhos)
 
-IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do repositório, a virar código na #276).
+IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do repositório). Desde a #276 o `nico.evals` calcula o IC sozinho, com 2.000 reamostras: o exato bate, e os campos diferem em décimos.
 
 | | `rules` | `ollama` (`qwen2.5:3b`, CPU) | `ollama` com o ajuste abaixo | `ollama` depois da #280 (22/12) |
 |---|---|---|---|---|
@@ -71,14 +71,14 @@ IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do rep
 
 | Invariante | Teste hoje | Falta |
 |---|---|---|
-| Soma das parcelas = total | `test_split_installments_always_sums_to_total` (exemplos fixos: 9 totais × 24 n) | propriedade com Hypothesis, incluindo `installment_schedule` (#275) |
-| Divisão entre pessoas não perde nem cria centavo | `test_split_by_shares_always_sums_to_amount` (4 conjuntos de pesos × 11 valores) | propriedade com Hypothesis, `person_totals` somando o total da fatura (#275) |
+| Soma das parcelas = total | `test_split_installments_always_sums_to_total` e, com Hypothesis, `test_billing_properties.py` (`split_installments` e `installment_schedule`, competências consecutivas; #275) | nada |
+| Divisão entre pessoas não perde nem cria centavo | `test_split_by_shares_always_sums_to_amount` e, com Hypothesis, `split_by_shares` e `person_totals` (#275) | cada pessoa fica a **até** 1 centavo da parte exata, não a menos de 1: a sobra vai em ordem alfabética, não por maior resto (19 centavos com pesos 1, 6, 3, 9, 9, 10 dão 4 a quem tem parte exata 3). Trocar por maior resto é decisão à parte |
 | Cada mês de fechamento tem uma competência só | `test_consecutive_invoices_never_repeat_the_competence` | nada |
 | Fatura guarda as próprias datas (004) | `test_existing_invoice_keeps_stored_dates` (compra nova reaproveita a fatura gravada); ainda não há rota para mudar o dia do cartão | teste quando a rota existir |
 | Fatura fechada nunca muda de total | **nenhum, e o código não garante**: `PATCH` e `DELETE` de compra e compra nova com data antiga mexem em fatura já fechada | decidir a regra e testar (#278) |
 
 Pontuação de mutação (`mutmut` 3.10, só os testes do próprio módulo, sem banco):
-- `billing.py`: 166 de 190 mortos (87,4%). Dos 24 que sobreviveram, 23 só trocam o texto do `ValueError` (os testes usam `pytest.raises` sem `match`; a mensagem chega ao 422 da API). O único de lógica: `Card` aceita `closing_day=True` se o `or` da checagem de `bool` virar `and` (nenhum teste passa `bool`; #275). Sem as mensagens, 166/167.
+- `billing.py`: 166 de 190 mortos (87,4%). Dos 24 que sobreviveram, 23 só trocam o texto do `ValueError` (os testes usam `pytest.raises` sem `match`; a mensagem chega ao 422 da API). O único de lógica: `Card` aceita `closing_day=True` se o `or` da checagem de `bool` virar `and` (nenhum teste passava `bool`; morto pela #275). Sem as mensagens, 166/167.
 - `money.py`: 52 de 60 (86,7%). 7 sobreviventes são texto de mensagem; 1 é equivalente (`frac.ljust(2, "0") or "0"`: o `or` nunca é usado).
 
 ### Critério externo e roteiro dos dados reais
@@ -96,7 +96,7 @@ Tudo abaixo fica em `evals/real/` (fora do git, decisão 005) e só roda na máq
 
 ## Consequência
 
-- A CI passa a falhar se o `rules` piorar em qualquer campo (#277).
+- A CI falha se o `rules` piorar em qualquer campo (#277: `--min-exact` e `--min-field` no passo do backend).
 - Trocar modelo, prompt ou ordem da cascata pede rodar o eval nos dois provedores e anotar o McNemar no PR.
 - A 008 só vira regra confirmada quando o teste da fatura real passar em 3 meses de cada cartão.
 - Dados reais nunca entram no repositório; o que entra são só as taxas.
