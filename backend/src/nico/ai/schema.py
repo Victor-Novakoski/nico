@@ -146,6 +146,27 @@ def _date_from_sentence(
     return None, None
 
 
+_INSTALLMENTS_RE = re.compile(r"\b(\d{1,2})\s*x\b", re.IGNORECASE)
+
+
+def _installments_from_sentence(
+    date_text: str | None, sentence: str, item_count: int
+) -> int | None:
+    """Parcelas que o modelo pôs no lugar errado ("10x" em `date_text`) ou deixou de fora.
+
+    `date_text` só com "Nx" vale para o próprio item; senão, com um item só, vale o
+    único "Nx" da frase. Mais de um "Nx" ou mais de um item: não adivinha.
+    """
+    if date_text is not None:
+        own = re.fullmatch(r"\s*(\d{1,2})\s*x\s*", date_text, re.IGNORECASE)
+        if own:
+            return int(own.group(1))
+    found = _INSTALLMENTS_RE.findall(sentence)
+    if item_count == 1 and len(found) == 1:
+        return int(found[0])
+    return None
+
+
 def _closed_id(
     text: str | None, aliases: dict[str, str], sentence: str | None = None
 ) -> str | None:
@@ -247,13 +268,18 @@ def _validate_item(
             missing.append("purchase_date")
 
     installments = 1
-    if item.installments is not None:
-        if item.installments < 1:
+    asked = item.installments
+    if asked is None and text is not None:
+        asked = _installments_from_sentence(item.date_text, text, item_count)
+        if asked is not None:
+            sources["installments"] = "frase"
+    if asked is not None:
+        if asked < 1:
             missing.append("installments")
-        elif item.installments > 1 and method_type in ("debito", "pix", "dinheiro"):
+        elif asked > 1 and method_type in ("debito", "pix", "dinheiro"):
             missing.append("installments")  # decisão 010: "Nx" à vista não vira parcelas
         else:
-            installments = item.installments
+            installments = asked
     else:
         sources["installments"] = "padrao"
 
