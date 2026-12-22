@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from nico import purchases, scope
+from nico import categories, purchases, scope
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.limits import MAX_CENTS, MAX_INSTALLMENTS, MAX_SHARES, MAX_WEIGHT
@@ -153,6 +153,29 @@ def _check_category(
         raise HTTPException(status_code=422, detail="Categoria não encontrada")
 
 
+def _learn_category(conn: psycopg.Connection, me: UUID, purchase_id: UUID) -> None:
+    """Conferida e com categoria: guarda palavra -> categoria no escopo da compra (decisão 011).
+
+    Compra de grupo ensina o grupo; pessoal, só quem a edita (decisão 013).
+    """
+    row = conn.execute(
+        "select description, status, category_id, group_id from purchase where id = %s",
+        (purchase_id,),
+    ).fetchone()
+    if row is None or row[1] != "conferido" or row[2] is None:
+        return
+    description, _, category_id, group_id = row
+    person_id = None if group_id is not None else me
+    for word in categories.words_for_rule(description):
+        conn.execute(
+            "insert into category_rule (word, category_id, person_id, group_id)"
+            " values (%s, %s, %s, %s)"
+            " on conflict (person_id, group_id, word)"
+            " do update set category_id = excluded.category_id, updated_at = now()",
+            (word, category_id, person_id, group_id),
+        )
+
+
 @router.post("", status_code=201)
 def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User) -> dict:
     """201 ao criar; reenvio do mesmo `id` devolve a compra existente com 200, sem duplicar."""
@@ -199,6 +222,7 @@ def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User
         )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=_message(error)) from None
+    _learn_category(conn, me, body.id)
     return _get(conn, body.id)
 
 
@@ -256,6 +280,7 @@ def _confirm_only(
         " and group_id in (select group_id from group_member where person_id = %s)",
         (purchase_id, me),
     )
+    _learn_category(conn, me, purchase_id)
     data = _get(conn, purchase_id)
     if data is None:
         raise _not_found()
@@ -326,6 +351,7 @@ def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: Use
         raise HTTPException(status_code=422, detail=_message(error)) from None
     if not found:
         raise _not_found()
+    _learn_category(conn, me, purchase_id)
     return _get(conn, purchase_id)
 
 
