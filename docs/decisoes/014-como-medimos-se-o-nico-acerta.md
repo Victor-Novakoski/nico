@@ -1,0 +1,101 @@
+# 014. Como medimos se o Nico acerta
+
+- **Data:** 2026-12-16
+- **Status:** ativa (detalha a consequência "medida por evals" da 002 e completa a 005 e a 006)
+
+## Contexto
+
+A 002 diz que a precisão da IA é medida por evals, mas até aqui havia só 30 frases inventadas, um relatório sem intervalo, nenhuma nota mínima na CI e nenhuma conferência contra algo de fora do próprio código. Sem número de base não dá para saber se uma troca de prompt, de modelo ou de provedor melhorou ou piorou. E sem fonte externa (a fatura do banco, o gabarito de outra pessoa), o código só confere a si mesmo.
+
+## Decisão
+
+### Métricas
+
+| Métrica | Como se calcula | De onde vêm os dados | Nota mínima |
+|---|---|---|---|
+| Acerto por campo (valor, meio, parcelas, pessoa, data) | acertos / rascunhos esperados, por campo, depois de `schema.validate` (centavos, ids e datas já calculados pelo código) | `evals/examples` na CI; `evals/real` na máquina | CI, provedor `rules`: nenhum campo abaixo da base de hoje (22/34; pessoa 19/34). Regras são determinísticas, então a trava é por contagem, sem margem |
+| Acerto da lista | casa cada esperado com um previsto pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`), custo = número de campos diferentes; o caso acerta se o número de rascunhos bate e todo par casado tem custo 0. Previsto a mais ou a menos erra o caso | os mesmos | CI, `rules`: acerto exato ≥ 19/30. IA, no conjunto real: ≥ 80% e o limite de baixo do IC 95% acima do `rules` |
+| Resposta inválida e queda na cascata, por provedor | por provedor: tentativas que falharam / tentativas, separado em limite (429), servidor (5xx), tempo esgotado e fora do schema; queda = lançamentos em que o 1º da lista não respondeu / lançamentos | eval por provedor; no app, cada tentativa da cascata gravada só com provedor, modelo e tipo do erro (hoje só fica `purchase.ai_provider` de quem respondeu) | provedor entra na cascata com inválida ≤ 5% no conjunto real; queda no app > 20% numa semana pede olhar o provedor |
+| Tempo de resposta p95 | percentil 95 do tempo por caso (`time.perf_counter` em volta de `extract`), mais média e p50 | eval por provedor, rodado sem outra carga na máquina | só para a IA: p95 ≤ 8 s no provedor principal. Na CI não trava (o runner varia demais) |
+| Aceite sem edição na conferência | rascunhos salvos sem nenhum campo alterado / rascunhos propostos, por campo e por provedor | precisa gravar o rascunho proposto ao lado do salvo (só campos estruturados e quais mudaram, nunca a frase) | métrica do app, não da CI; abaixo de 70% num mês pede rever o prompt |
+| WER da transcrição | `jiwer.wer(transcrição de referência, transcrição do provedor)`, depois de minúsculas, sem acento e sem pontuação; números escritos do mesmo jeito nos dois lados | só `evals/real` (áudio + transcrição feita à mão); o conjunto inventado não tem áudio | ≤ 15% no conjunto real; medido à parte da extração, que roda sobre a transcrição de referência para não somar os dois erros |
+
+- O acerto da descrição continua aproximado (uma contém a outra) e não entra no acerto exato.
+- As notas mínimas da IA são provisórias: valem como ponto de partida e mudam com uma decisão nova quando o conjunto real existir.
+
+### Comparar dois provedores
+
+Os dois rodam nos mesmos casos, então o teste é pareado: McNemar exato sobre o acerto do caso (só A acertou contra só B acertou; `scipy.stats.binomtest(b, b + c, 0.5)`). Os casos em que os dois acertam ou os dois erram não contam. A troca só vale se p < 0,05 e o provedor novo não piora nenhum campo em mais de 5 pontos.
+
+### Por que 30 frases dão um intervalo largo
+
+Com n = 30 e acerto perto de 63%, o erro padrão é √(0,63 · 0,37 / 30) ≈ 8,8 pontos: o IC 95% tem uns ±17 pontos (o bootstrap abaixo deu [46,7%, 80,0%]). Para ±5 pontos são precisos uns 360 casos; para ±10, uns 90. Uma mudança de 10 pontos entre dois provedores fica dentro do ruído com 30 casos. Por isso as travas da CI usam o `rules` (determinístico) e as decisões sobre IA esperam o conjunto real, com 100 frases ou mais.
+
+### Base medida (16/12/2026, `evals/examples`, 30 casos, 34 rascunhos)
+
+IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do repositório, a virar código na #276).
+
+| | `rules` | `ollama` (`qwen2.5:3b`, CPU) | `ollama` com o ajuste abaixo |
+|---|---|---|---|
+| Acerto exato (posição) | 63,3% (19/30) [46,7%, 80,0%] | 3,3% (1/30) [0,0%, 10,0%] | 13,3% (4/30) [3,3%, 26,7%] |
+| Acerto exato (húngaro) | 63,3% [46,7%, 80,0%] | 3,3% [0,0%, 10,0%] | 13,3% [3,3%, 26,7%] |
+| Valor | 64,7% (22/34) [46,2%, 84,4%] | 47,1% (16/34) [29,4%, 65,6%] | 97,1% (33/34) [90,6%, 100%] |
+| Meio | 64,7% (22/34) [45,9%, 84,4%] | 14,7% (5/34) [2,9%, 29,7%] | 97,1% (33/34) [90,6%, 100%] |
+| Data | 64,7% (22/34) [46,2%, 83,9%] | 29,4% (10/34) [13,9%, 47,1%] | 38,2% (13/34) [20,6%, 55,6%] |
+| Parcelas | 64,7% (22/34) [45,9%, 83,9%] | 55,9% (19/34) [37,1%, 74,3%] | 100% (34/34) |
+| Pessoa | 55,9% (19/34) [37,1%, 75,0%] | 29,4% (10/34) [14,7%, 45,5%] | 44,1% (15/34) [28,1%, 60,6%] |
+| Falha | 26,7% (8/30) [13,3%, 43,3%] | 40,0% (12/30) [23,3%, 56,7%] | 0% (0/30) |
+| Tempo p95 | 0,2 ms | 60,1 s (p50 3,7 s) | 5,9 s (p50 3,3 s) |
+
+- O acerto da lista pelo húngaro saiu igual ao por posição em todos os casos; no Ollama, o húngaro sobe meio e data em 1 rascunho cada (c22: o rascunho certo veio em segundo, atrás de um que não existia). O caso só conta como certo se a lista inteira bate, então o exato não muda.
+- **Ajuste só para medir** (não está no código): todos os campos do item como `required` no JSON Schema enviado ao modelo e `num_predict: 512`. A coluna serve para dimensionar a #280, que corrige o provedor; não é a base.
+- McNemar no acerto exato: `rules` × `ollama`, só `rules` acerta 19 e só `ollama` 1 (p < 0,0001); `rules` × `ollama` ajustado, 17 contra 2 (p = 0,0007). Hoje o parser de regras acerta mais casos inteiros que o modelo local; o ajustado só ganha em 2 (c16, pessoa citada; c20, sem valor).
+- Tempo medido numa máquina de 16 núcleos com outra carga rodando (load ≈ 12): serve para comparar as colunas, não como número de produção.
+
+#### Catálogo dos erros
+
+`rules` (11 casos):
+- **Dois gastos na mesma frase** (c12, c13, c14, c30): o parser de regras não entende e devolve nada. É o comportamento esperado da 007 (frase difícil vai para a IA), mas derruba todos os campos.
+- **Sem valor** (c20, c21) e **valor por extenso** (c28, c29): não entende; extenso é a ideia #51.
+- **Pessoa** (c15, c16, c17): as regras nunca leem a pessoa; os outros campos saem certos.
+
+`ollama`:
+- **Tempo esgotado** (12 casos, 40%): sem limite de tokens, o modelo entra em repetição dentro de um campo de texto (`"person": "Fulana, Beltrano, null, null, null, ..."`) até os 60 s do cliente; a cascata trata como `ProviderUnavailable` e passa adiante. Com `num_predict`, zero.
+- **Campo omitido** (meio 15%, descrição 0%): o schema não marca nenhum campo como obrigatório e, com a gramática do Ollama, o modelo pequeno pula `description` e `method`. Com `required`, o meio vai a 97%.
+- **Pessoa inventada** (só no ajustado, 19 rascunhos): obrigado a preencher `person`, o modelo põe um nome da lista quando a frase não cita ninguém (13 vezes `fulana`, 6 `beltrano`). O código aceita, porque o id existe. Pede `required` só com `null` explícito no prompt, ou ficar fora do `required`.
+- **Data ilegível** (19 rascunhos no ajustado): `date_text` vem preenchido com algo que `parse_date_pt` não lê; a data fica vazia e o campo é marcado para conferir (o destaque é a #39). Em c12 ("... e 15 de pão no débito") o modelo usou o "15" do valor como data e os dois rascunhos foram para 15/12.
+- **Um gasto virando dois** (c22, sem ajuste): a frase tem um gasto só e voltaram dois rascunhos.
+
+### Invariantes do cálculo
+
+| Invariante | Teste hoje | Falta |
+|---|---|---|
+| Soma das parcelas = total | `test_split_installments_always_sums_to_total` (exemplos fixos: 9 totais × 24 n) | propriedade com Hypothesis, incluindo `installment_schedule` (#275) |
+| Divisão entre pessoas não perde nem cria centavo | `test_split_by_shares_always_sums_to_amount` (4 conjuntos de pesos × 11 valores) | propriedade com Hypothesis, `person_totals` somando o total da fatura (#275) |
+| Cada mês de fechamento tem uma competência só | `test_consecutive_invoices_never_repeat_the_competence` | nada |
+| Fatura guarda as próprias datas (004) | `test_existing_invoice_keeps_stored_dates` (compra nova reaproveita a fatura gravada); ainda não há rota para mudar o dia do cartão | teste quando a rota existir |
+| Fatura fechada nunca muda de total | **nenhum, e o código não garante**: `PATCH` e `DELETE` de compra e compra nova com data antiga mexem em fatura já fechada | decidir a regra e testar (#278) |
+
+Pontuação de mutação (`mutmut` 3.10, só os testes do próprio módulo, sem banco):
+- `billing.py`: 166 de 190 mortos (87,4%). Dos 24 que sobreviveram, 23 só trocam o texto do `ValueError` (os testes usam `pytest.raises` sem `match`; a mensagem chega ao 422 da API). O único de lógica: `Card` aceita `closing_day=True` se o `or` da checagem de `bool` virar `and` (nenhum teste passa `bool`; #275). Sem as mensagens, 166/167.
+- `money.py`: 52 de 60 (86,7%). 7 sobreviventes são texto de mensagem; 1 é equivalente (`frac.ljust(2, "0") or "0"`: o `or` nunca é usado).
+
+### Critério externo e roteiro dos dados reais
+
+Tudo abaixo fica em `evals/real/` (fora do git, decisão 005) e só roda na máquina do dono. O relatório mostra taxas e ids, nunca conteúdo.
+
+**O que juntar:**
+- **Frases faladas:** 100 ou mais, ditas no dia a dia, cada uma com o áudio (`evals/real/audio/<id>.webm`, do jeito que o app grava), a transcrição feita à mão, palavra por palavra (`reference_text`), e o rascunho esperado no formato de `evals/README.md`. Uma linha por caso em `evals/real/frases.jsonl`, com o campo novo `audio` (caminho relativo) e `reference_text`.
+- **Faturas reais:** 3 meses seguidos por cartão de crédito, em `evals/real/faturas/<cartão>-<AAAA-MM>.json`: `closing_date`, `due_date`, `total_cents` impresso, e as linhas (`date`, `description`, `amount_cents`, `installment` "n/N" quando houver). O PDF ou CSV original fica ao lado, também fora do git.
+- **Edições na conferência:** quando o app gravar o rascunho proposto ao lado do salvo, exportar por mês só os campos que mudaram (`campo`, `provedor`, `mudou: sim/não`), sem frase nem valor.
+
+**Total igual ao da fatura do banco, centavo a centavo.** Para cada fatura real: lançar no Nico (banco local descartável) as compras do período, rodar o cálculo e comparar `sum(installment.amount_cents)` da fatura calculada com o `total_cents` impresso. Passa só com diferença zero. Se não bater, o relatório diz em qual regra está a diferença: compra no dia do fechamento caiu na fatura errada, centavo da parcela na parcela errada (as duas suposições da 008, issue #47), compra faltando (casar linha a linha é a #49) ou encargo que o Nico não modela (IOF, anuidade, juros), listado à parte. O script é a #279.
+
+**Gabarito de outra pessoa.** Uma segunda pessoa rotula as mesmas frases sem ver o gabarito do dono. Mede-se a concordância por campo: κ de Cohen para meio, pessoa e parcelas (categorias); acerto exato para valor e data. Onde κ < 0,8, o caso é discutido e o gabarito corrigido antes de medir a IA. A concordância entre as duas pessoas é o teto do que se pode exigir da IA.
+
+## Consequência
+
+- A CI passa a falhar se o `rules` piorar em qualquer campo (#277).
+- Trocar modelo, prompt ou ordem da cascata pede rodar o eval nos dois provedores e anotar o McNemar no PR.
+- A 008 só vira regra confirmada quando o teste da fatura real passar em 3 meses de cada cartão.
+- Dados reais nunca entram no repositório; o que entra são só as taxas.

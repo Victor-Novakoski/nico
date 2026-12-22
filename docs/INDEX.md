@@ -21,3 +21,4 @@
 | `docs/decisoes/011-categorias-em-dois-niveis.md` | for mexer em categorias, sugestão de categoria ou no resumo do mês por categoria |
 | `docs/decisoes/012-contas-fixas.md` | for mexer em contas fixas (luz, internet, financiamento), em renda ou em quem vê o quê da renda |
 | `docs/decisoes/013-pessoas-e-grupos.md` | for mexer em quem vê o quê, grupos, convites, divisão entre pessoas, saldo e acerto, ou em qualquer consulta que precise filtrar por dono |
+| `docs/decisoes/014-como-medimos-se-o-nico-acerta.md` | for mexer nos evals, trocar modelo, prompt ou provedor, mexer em parcelas, divisão ou fatura fechada, ou juntar dados reais para medir (métricas, notas mínimas, base medida, invariantes) |
