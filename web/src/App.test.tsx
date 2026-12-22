@@ -184,6 +184,17 @@ describe("App", () => {
     ).toBeInTheDocument();
   });
 
+  it("abre Aparência por Mais", async () => {
+    stubSession();
+    render(<App />);
+    await screen.findByRole("heading", { name: "Lançar" });
+    fireEvent.click(tab("Mais"));
+    fireEvent.click(screen.getByRole("button", { name: "Aparência" }));
+    expect(
+      screen.getByRole("heading", { name: "Aparência" }),
+    ).toBeInTheDocument();
+  });
+
   it("abre Configurações por Mais", async () => {
     stubSession();
     render(<App />);
