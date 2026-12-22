@@ -40,12 +40,12 @@ Cadastro pelo app é só por convite (decisão 013, `routes/invites.py`): o dono
 Para criar o primeiro usuário à mão (pede a senha duas vezes, mínimo 8 caracteres; nunca por argumento). A pessoa é criada se ainda não existir. A senha é guardada com scrypt (`nico.auth`, parâmetros dentro do hash).
 
 ```
-cd backend && DATABASE_URL=postgresql://nico@localhost:5433/nico .venv/bin/python -m nico.create_user <username> <nome da pessoa>
+cd backend && DATABASE_URL=postgresql://nico@localhost:5433/nico .venv/bin/python -m nico.create_user <email> <nome da pessoa>
 ```
 
 `NICO_SECRET_KEY` precisa de pelo menos 32 caracteres (erro claro se for menor). `/docs`, `/redoc` e `/openapi.json` só existem com `NICO_API_DOCS=1` (desenvolvimento); sem ela dão 404.
 
-Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSite=Lax, 30 dias), um token assinado com HMAC-SHA256 por `NICO_SECRET_KEY` (sem padrão; gere como no `.env.example`). O token leva `session_version` do usuário e `current_user` recusa (401) se não bate com a do banco; o logout incrementa a versão (sai de todos os aparelhos). `current_user` confere cookie e usuário no banco; rotas novas entram com `app.include_router(x.router, dependencies=PROTECTED)` (`app.py`) e um teste garante 401 sem cookie em toda rota `/api` fora `/api/health` e `/api/login`. O `person_id` do usuário logado é o autor dos lançamentos, nunca o corpo da requisição. O limite de 5 senhas erradas em 15 minutos por username fica em memória, por instância. Em teste de rota use `TestClient(app, base_url="https://testserver")` (cookie Secure) e o fixture `logged_client`.
+Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSite=Lax, 30 dias), um token assinado com HMAC-SHA256 por `NICO_SECRET_KEY` (sem padrão; gere como no `.env.example`). O token leva `session_version` do usuário e `current_user` recusa (401) se não bate com a do banco; o logout incrementa a versão (sai de todos os aparelhos). `current_user` confere cookie e usuário no banco; rotas novas entram com `app.include_router(x.router, dependencies=PROTECTED)` (`app.py`) e um teste garante 401 sem cookie em toda rota `/api` fora `/api/health` e `/api/login`. O `person_id` do usuário logado é o autor dos lançamentos, nunca o corpo da requisição. O login é e-mail + senha (decisão 015): toda entrada de e-mail passa por `normalize_email` (`nico/emails.py`), o banco guarda em minúsculas com índice único em `lower(email)`, e o e-mail nunca vai para log nem para mensagem de erro. O limite de 5 senhas erradas em 15 minutos por e-mail normalizado fica em memória, por instância. Em teste de rota use `TestClient(app, base_url="https://testserver")` (cookie Secure) e o fixture `logged_client`.
 
 ## IA (decisão 006)
 

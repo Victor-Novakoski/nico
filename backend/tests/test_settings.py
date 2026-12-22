@@ -67,8 +67,8 @@ def test_setting_belongs_to_logged_user_only(logged_client, auth_env):
             "insert into person (name) values ('Beltrana') returning id"
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (person_id, "beltrana", hash_password("senha-inventada-2")),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (person_id, "beltrana@example.com", hash_password("senha-inventada-2")),
         )
     assert logged_client.patch(URL, json={"default_method_id": method}).status_code == 200
 
@@ -76,7 +76,9 @@ def test_setting_belongs_to_logged_user_only(logged_client, auth_env):
 
     # Sem `with`: não roda o lifespan de novo, o pool aberto pelo `client` é reaproveitado.
     other = TestClient(app, base_url="https://testserver")
-    login = other.post("/api/login", json={"username": "beltrana", "password": "senha-inventada-2"})
+    login = other.post(
+        "/api/login", json={"email": "beltrana@example.com", "password": "senha-inventada-2"}
+    )
     assert login.status_code == 200
     assert other.get(URL).json()["default_method_id"] is None
     # Meio de outra pessoa não pode ser o principal (mesmo erro de meio inexistente).
@@ -136,15 +138,17 @@ def test_ai_enabled_belongs_to_logged_user_only(logged_client, auth_env):
             "insert into person (name) values ('Beltrana') returning id"
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (person_id, "beltrana", hash_password("senha-inventada-2")),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (person_id, "beltrana@example.com", hash_password("senha-inventada-2")),
         )
     assert logged_client.patch(URL, json={"ai_enabled": True}).status_code == 200
 
     from nico.app import app
 
     other = TestClient(app, base_url="https://testserver")
-    login = other.post("/api/login", json={"username": "beltrana", "password": "senha-inventada-2"})
+    login = other.post(
+        "/api/login", json={"email": "beltrana@example.com", "password": "senha-inventada-2"}
+    )
     assert login.status_code == 200
     assert other.get(URL).json()["ai_enabled"] is False
     assert other.patch(URL, json={"ai_enabled": True}).status_code == 200

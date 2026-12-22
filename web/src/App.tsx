@@ -27,7 +27,7 @@ import { Settings } from "./pages/Settings";
 type State =
   | { status: "loading" }
   | { status: "out" }
-  | { status: "in"; username: string; personId: string | null };
+  | { status: "in"; email: string; personId: string | null };
 
 type Tab = "entry" | "pending" | "month" | "more";
 type MonthView =
@@ -120,7 +120,7 @@ export function App() {
         if (active)
           setState({
             status: "in",
-            username: user.username,
+            email: user.email,
             personId: user.person_id,
           });
       })
@@ -157,14 +157,14 @@ export function App() {
     setMoreView("menu");
   }
 
-  function handleLoggedIn(username: string) {
-    setState({ status: "in", username, personId: null });
+  function handleLoggedIn(email: string) {
+    setState({ status: "in", email, personId: null });
     // O login não devolve a pessoa; busca para o dono padrão dos meios.
     me()
       .then((user) =>
         setState({
           status: "in",
-          username: user.username,
+          email: user.email,
           personId: user.person_id,
         }),
       )
@@ -182,7 +182,7 @@ export function App() {
       const user = await me();
       setState({
         status: "in",
-        username: user.username,
+        email: user.email,
         personId: user.person_id,
       });
     } catch {
@@ -198,7 +198,7 @@ export function App() {
       <AcceptInvite
         key={invite}
         token={invite}
-        username={state.status === "in" ? state.username : null}
+        email={state.status === "in" ? state.email : null}
         onLoggedIn={handleLoggedIn}
         onLogout={handleInviteLogout}
         onAccepted={(result) => void handleInviteAccepted(result.group_id)}

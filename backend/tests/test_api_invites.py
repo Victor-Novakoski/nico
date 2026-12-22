@@ -29,15 +29,15 @@ def _make_user(db_url, name: str) -> str:
             "insert into person (name) values (%s) returning id", (name,)
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (person_id, name.lower(), hash_password(PASSWORD)),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (person_id, f"{name.lower()}@example.com", hash_password(PASSWORD)),
         )
     return str(person_id)
 
 
 def _login(app, name: str) -> TestClient:
     c = TestClient(app, base_url="https://testserver")
-    r = c.post("/api/login", json={"username": name.lower(), "password": PASSWORD})
+    r = c.post("/api/login", json={"email": f"{name.lower()}@example.com", "password": PASSWORD})
     assert r.status_code == 200
     return c
 
@@ -59,8 +59,8 @@ def _invite(w, who="Ana") -> str:
     return r.json()["token"]
 
 
-def _signup_body(token, username="novato", name="Davi Novato", password="outra-senha-77"):
-    return {"token": token, "username": username, "name": name, "password": password}
+def _signup_body(token, email="novato@example.com", name="Davi Novato", password="outra-senha-77"):
+    return {"token": token, "email": email, "name": name, "password": password}
 
 
 def _rows(w, sql, args=()):
@@ -111,7 +111,7 @@ def test_accept_logged_in_joins_as_member(world):
     token = _invite(world)
     r = world.c["Bia"].post("/api/invites/accept", json={"token": token})
     assert r.status_code == 200
-    assert r.json() == {"group_id": world.group, "group_name": "Casa", "username": "bia"}
+    assert r.json() == {"group_id": world.group, "group_name": "Casa", "email": "bia@example.com"}
     role = _rows(world, "select role from group_member where person_id = %s", (world.ids["Bia"],))
     assert role == [("membro",)]
     row = _rows(world, "select used_by_person_id::text from group_invite")[0][0]
@@ -120,20 +120,26 @@ def test_accept_logged_in_joins_as_member(world):
 
 def test_logged_in_ignores_signup_fields(world):
     token = _invite(world)
-    body = _signup_body(token, username="outro")
+    body = _signup_body(token, email="outro@example.com")
     r = world.c["Bia"].post("/api/invites/accept", json=body)
-    assert r.status_code == 200 and r.json()["username"] == "bia"
-    assert _rows(world, "select count(*) from app_user where username = 'outro'")[0][0] == 0
+    assert r.status_code == 200 and r.json()["email"] == "bia@example.com"
+    assert (
+        _rows(world, "select count(*) from app_user where email = 'outro@example.com'")[0][0] == 0
+    )
 
 
 def test_accept_creating_account_logs_in(world):
     token = _invite(world)
     r = world.anon.post("/api/invites/accept", json=_signup_body(token))
     assert r.status_code == 200, r.text
-    assert r.json() == {"group_id": world.group, "group_name": "Casa", "username": "novato"}
+    assert r.json() == {
+        "group_id": world.group,
+        "group_name": "Casa",
+        "email": "novato@example.com",
+    }
     assert "token" not in r.json()
     me = world.anon.get("/api/me")
-    assert me.status_code == 200 and me.json()["username"] == "novato"
+    assert me.status_code == 200 and me.json()["email"] == "novato@example.com"
     groups = world.anon.get("/api/groups").json()
     assert [g["name"] for g in groups] == ["Casa"]
     assert _rows(world, "select count(*) from person where name = 'Davi Novato'")[0][0] == 1
@@ -163,12 +169,12 @@ def test_expired_token_is_410(world):
     [
         {"password": "curta"},
         {"password": "x" * 129},
-        {"username": "ab"},
-        {"username": "com espaco"},
-        {"username": "tab\tulado"},
+        {"email": "sem-arroba"},
+        {"email": "com espaco@example.com"},
+        {"email": "tab\tulado@example.com"},
         {"name": "   "},
         {"password": 12345678},
-        {"username": None},
+        {"email": None},
     ],
 )
 def test_invalid_signup_is_422_and_keeps_invite(world, changes):
@@ -190,8 +196,8 @@ def test_422_does_not_echo_password_or_token(world):
     secret = "segredo-que-nao-deve-voltar"
     for body in (
         {**_signup_body(token), "password": secret[:3]},
-        {**_signup_body(token), "username": "a", "password": secret},
-        {"token": token, "password": secret, "username": 5},
+        {**_signup_body(token), "email": "a", "password": secret},
+        {"token": token, "password": secret, "email": 5},
         {"token": 123, "password": secret},
     ):
         r = world.anon.post("/api/invites/accept", json=body)
@@ -199,11 +205,31 @@ def test_422_does_not_echo_password_or_token(world):
         assert secret not in r.text and token not in r.text and secret[:3] not in r.text
 
 
-def test_repeated_username_is_409_and_keeps_invite(world):
+def test_invalid_email_message(world):
     token = _invite(world)
-    for username in ("bia", "BIA"):
-        r = world.anon.post("/api/invites/accept", json=_signup_body(token, username=username))
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token, email="ana@localhost"))
+    assert r.status_code == 422
+    assert r.json() == {"detail": "E-mail inválido"}
+    assert not _used(world)
+
+
+def test_signup_stores_normalized_email(world):
+    token = _invite(world)
+    body = _signup_body(token, email="  Novato@Example.COM ")
+    r = world.anon.post("/api/invites/accept", json=body)
+    assert r.status_code == 200 and r.json()["email"] == "novato@example.com"
+    stored = "select count(*) from app_user where email = 'novato@example.com'"
+    assert _rows(world, stored)[0][0] == 1
+
+
+def test_repeated_email_is_409_and_keeps_invite(world):
+    token = _invite(world)
+    for email in ("bia@example.com", "BIA@Example.com"):
+        r = world.anon.post("/api/invites/accept", json=_signup_body(token, email=email))
         assert r.status_code == 409
+        assert r.json() == {
+            "detail": "Este e-mail já tem conta. Entre com ele e abra o convite de novo."
+        }
     assert not _used(world)
     assert _rows(world, "select count(*) from person")[0][0] == 4
     ok = world.anon.post("/api/invites/accept", json=_signup_body(token))
@@ -221,7 +247,7 @@ def test_invalid_cookie_falls_back_to_signup(world):
     token = _invite(world)
     world.anon.cookies.set("nico_session", "lixo.lixo", domain="testserver.local")
     r = world.anon.post("/api/invites/accept", json=_signup_body(token))
-    assert r.status_code == 200 and r.json()["username"] == "novato"
+    assert r.status_code == 200 and r.json()["email"] == "novato@example.com"
 
 
 def test_rate_limit_on_failures(world):
@@ -235,11 +261,13 @@ def test_rate_limit_on_failures(world):
 def test_rate_limit_on_signups(world):
     for i in range(invites.MAX_SIGNUPS):
         token = _invite(world)
-        r = world.anon.post("/api/invites/accept", json=_signup_body(token, username=f"user{i}x"))
+        r = world.anon.post(
+            "/api/invites/accept", json=_signup_body(token, email=f"user{i}@example.com")
+        )
         assert r.status_code == 200, r.text
         world.anon.cookies.clear()
     token = _invite(world)
-    r = world.anon.post("/api/invites/accept", json=_signup_body(token, username="outrox"))
+    r = world.anon.post("/api/invites/accept", json=_signup_body(token, email="outro@example.com"))
     assert r.status_code == 429
     unused = "select count(*) from group_invite where used_at is null"
     assert _rows(world, unused)[0][0] == 1
@@ -271,32 +299,32 @@ def test_concurrent_accepts_only_one_wins(world):
     token = _invite(world)
     results: list[int] = []
 
-    def go(username):
+    def go(email):
         c = TestClient(world.app, base_url="https://testserver")
         results.append(
-            c.post("/api/invites/accept", json=_signup_body(token, username=username)).status_code
+            c.post("/api/invites/accept", json=_signup_body(token, email=email)).status_code
         )
 
-    threads = [threading.Thread(target=go, args=(f"corrida{i}",)) for i in range(2)]
+    threads = [threading.Thread(target=go, args=(f"corrida{i}@example.com",)) for i in range(2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
     assert sorted(results) == [200, 410]
     assert _rows(world, "select count(*) from group_member where role = 'membro'")[0][0] == 1
-    assert _rows(world, "select count(*) from app_user where username like 'corrida%%'")[0][0] == 1
+    assert _rows(world, "select count(*) from app_user where email like 'corrida%%'")[0][0] == 1
 
 
-def test_concurrent_usernames_differing_only_in_case_only_one_wins(world):
+def test_concurrent_emails_differing_only_in_case_only_one_wins(world):
     tokens = [_invite(world), _invite(world)]
     results: list[int] = []
 
-    def go(token, username):
+    def go(token, email):
         c = TestClient(world.app, base_url="https://testserver")
-        body = _signup_body(token, username=username)
+        body = _signup_body(token, email=email)
         results.append(c.post("/api/invites/accept", json=body).status_code)
 
-    pairs = zip(tokens, ("Davi", "davi"), strict=True)
+    pairs = zip(tokens, ("Davi@example.com", "davi@example.com"), strict=True)
     threads = [threading.Thread(target=go, args=pair) for pair in pairs]
     for t in threads:
         t.start()
@@ -305,7 +333,7 @@ def test_concurrent_usernames_differing_only_in_case_only_one_wins(world):
     assert sorted(results) == [200, 409]
 
 
-@pytest.mark.parametrize("field", ["token", "username", "name", "password"])
+@pytest.mark.parametrize("field", ["token", "email", "name", "password"])
 def test_nul_is_422_not_500(world, field):
     body = _signup_body(_invite(world)) | {field: "inventado\u0000x"}
     r = world.anon.post("/api/invites/accept", json=body)
@@ -314,7 +342,7 @@ def test_nul_is_422_not_500(world, field):
     assert not _used(world)
 
 
-@pytest.mark.parametrize("field", ["token", "username", "name", "password"])
+@pytest.mark.parametrize("field", ["token", "email", "name", "password"])
 def test_lone_surrogate_is_422_not_500(world, field):
     body = _signup_body(_invite(world)) | {field: "inventado\ud800"}
     raw = json.dumps(body)  # vira \ud800 no JSON, como um cliente malicioso mandaria
@@ -489,15 +517,15 @@ def _linked(w, person_id) -> str:
     return r.json()["token"]
 
 
-def _login_body(token, username="eva", password="outra-senha-77"):
-    return {"token": token, "username": username, "password": password}
+def _login_body(token, email="eva@example.com", password="outra-senha-77"):
+    return {"token": token, "email": email, "password": password}
 
 
-def _give_login(w, person_id, username="eva-antiga"):
+def _give_login(w, person_id, email="eva-antiga@example.com"):
     with psycopg.connect(w.db) as conn:
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, 'x')",
-            (person_id, username),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, 'x')",
+            (person_id, email),
         )
 
 
@@ -508,16 +536,20 @@ def test_linked_happy_path_gives_login_to_same_person(world):
     people_before = _rows(world, "select count(*) from person")[0][0]
     r = world.anon.post("/api/invites/accept", json=_login_body(token))
     assert r.status_code == 200, r.text
-    assert r.json() == {"group_id": world.group, "group_name": "Casa", "username": "eva"}
-    assert _rows(world, "select person_id::text from app_user where username = 'eva'") == [(eva,)]
+    assert r.json() == {"group_id": world.group, "group_name": "Casa", "email": "eva@example.com"}
+    assert _rows(world, "select person_id::text from app_user where email = 'eva@example.com'") == [
+        (eva,)
+    ]
     assert _rows(world, "select name from person where id = %s", (eva,)) == [("Eva Semlogin",)]
     assert _rows(world, "select count(*) from person")[0][0] == people_before
     after = _rows(world, "select group_id, person_id, role from group_member order by 2")
     assert after == members_before
-    assert _rows(world, "select ai_enabled from app_user where username = 'eva'") == [(False,)]
+    assert _rows(world, "select ai_enabled from app_user where email = 'eva@example.com'") == [
+        (False,)
+    ]
     assert _used(world)
     me = world.anon.get("/api/me")
-    assert me.status_code == 200 and me.json()["username"] == "eva"
+    assert me.status_code == 200 and me.json()["email"] == "eva@example.com"
     assert [g["name"] for g in world.anon.get("/api/groups").json()] == ["Casa"]
 
 
@@ -547,7 +579,7 @@ def test_linked_person_gained_login_after_invite_is_410(world):
     r = world.anon.post("/api/invites/accept", json=_login_body(token))
     assert r.status_code == 410
     assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
-    assert _rows(world, "select count(*) from app_user where username = 'eva'")[0][0] == 0
+    assert _rows(world, "select count(*) from app_user where email = 'eva@example.com'")[0][0] == 0
 
 
 def test_linked_person_left_group_is_410(world):
@@ -572,7 +604,7 @@ def test_linked_person_joined_other_group_after_invite_is_410(world):
     assert world.anon.post("/api/invites/lookup", json={"token": token}).status_code == 410
     assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 410
     assert world.c["Ana"].get(f"/api/groups/{world.group}/invites").json() == []
-    assert _rows(world, "select count(*) from app_user where username = 'eva'")[0][0] == 0
+    assert _rows(world, "select count(*) from app_user where email = 'eva@example.com'")[0][0] == 0
 
 
 def test_create_for_person_of_other_group_is_404(world):
@@ -649,16 +681,16 @@ def test_owner_accepting_own_linked_invite_is_409_and_keeps_invite(world):
     assert _rows(world, "select count(*) from app_user where person_id = %s", (eva,))[0][0] == 0
 
 
-def test_linked_repeated_username_is_409_and_keeps_invite(world):
+def test_linked_repeated_email_is_409_and_keeps_invite(world):
     eva = _add_person(world)
     token = _linked(world, eva)
-    r = world.anon.post("/api/invites/accept", json=_login_body(token, username="BIA"))
+    r = world.anon.post("/api/invites/accept", json=_login_body(token, email="BIA@example.com"))
     assert r.status_code == 409
     assert not _used(world)
     assert world.anon.post("/api/invites/accept", json=_login_body(token)).status_code == 200
 
 
-@pytest.mark.parametrize("changes", [{"password": "curta"}, {"username": "ab"}, {"username": None}])
+@pytest.mark.parametrize("changes", [{"password": "curta"}, {"email": "ab"}, {"email": None}])
 def test_linked_invalid_fields_422_without_echo(world, changes):
     eva = _add_person(world)
     token = _linked(world, eva)
@@ -673,15 +705,15 @@ def test_linked_concurrent_invites_for_same_person_only_one_wins(world):
     tokens = [_linked(world, eva), _linked(world, eva)]
     results: list[int] = []
 
-    def go(token, username):
+    def go(token, email):
         c = TestClient(world.app, base_url="https://testserver")
         results.append(
-            c.post("/api/invites/accept", json=_login_body(token, username=username)).status_code
+            c.post("/api/invites/accept", json=_login_body(token, email=email)).status_code
         )
 
     threads = [
         threading.Thread(target=go, args=pair)
-        for pair in zip(tokens, ("eva1x", "eva2x"), strict=True)
+        for pair in zip(tokens, ("eva1@example.com", "eva2@example.com"), strict=True)
     ]
     for t in threads:
         t.start()

@@ -47,7 +47,7 @@ def db():
         yield c
 
 
-def _run(monkeypatch, capsys, answers, args=("ana", "Ana Teste")):
+def _run(monkeypatch, capsys, answers, args=("ana@example.com", "Ana Teste")):
     monkeypatch.setenv("DATABASE_URL", URL or "")
     it = iter(answers)
     monkeypatch.setattr(cu.getpass, "getpass", lambda prompt="": next(it))
@@ -60,7 +60,9 @@ def test_creates_person_and_user(db, monkeypatch, capsys):
     code, out = _run(monkeypatch, capsys, [PASSWORD, PASSWORD])
     assert code == 0
     assert PASSWORD not in out.out + out.err
-    stored = db.execute("select password_hash from app_user where username = 'ana'").fetchone()[0]
+    stored = db.execute(
+        "select password_hash from app_user where email = 'ana@example.com'"
+    ).fetchone()[0]
     assert verify_password(PASSWORD, stored)
     assert db.execute("select count(*) from person").fetchone()[0] == 1
 
@@ -84,25 +86,45 @@ def test_mismatch_and_short_are_refused(db, monkeypatch, capsys):
 
 
 @needs_db
-def test_duplicate_username_is_refused_without_leaking(db, monkeypatch, capsys):
+def test_duplicate_email_is_refused_without_leaking(db, monkeypatch, capsys):
     _run(monkeypatch, capsys, [PASSWORD, PASSWORD])
-    code, out = _run(monkeypatch, capsys, [PASSWORD, PASSWORD])
-    assert code == 1 and "já existe" in out.err
+    other = ("ANA@example.com", "Bia Teste")
+    code, out = _run(monkeypatch, capsys, [PASSWORD, PASSWORD], args=other)
+    assert code == 1 and "já tem conta" in out.err
     assert PASSWORD not in out.out + out.err
+    assert "@" not in out.out + out.err
 
 
 @needs_db
 def test_person_with_login_is_refused_with_own_message(db, monkeypatch, capsys):
     _run(monkeypatch, capsys, [PASSWORD, PASSWORD])
-    code, out = _run(monkeypatch, capsys, [PASSWORD, PASSWORD], args=("outro", "Ana Teste"))
+    code, out = _run(
+        monkeypatch, capsys, [PASSWORD, PASSWORD], args=("outro@example.com", "Ana Teste")
+    )
     assert code == 1 and "já tem um usuário" in out.err
     assert PASSWORD not in out.out + out.err
     assert db.execute("select count(*) from app_user").fetchone()[0] == 1
 
 
+@needs_db
+def test_email_is_stored_normalized_and_not_printed(db, monkeypatch, capsys):
+    code, out = _run(
+        monkeypatch, capsys, [PASSWORD, PASSWORD], args=(" Ana@Example.com ", "Ana Teste")
+    )
+    assert code == 0
+    assert db.execute("select email from app_user").fetchone()[0] == "ana@example.com"
+    assert "@" not in out.out + out.err
+
+
+def test_invalid_email_is_refused_without_printing_it(capsys):
+    assert cu.main(["sem-arroba", "Ana Teste"]) == 1
+    err = capsys.readouterr().err
+    assert "E-mail inválido" in err and "sem-arroba" not in err
+
+
 def test_missing_database_url_is_clear(monkeypatch, capsys):
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert cu.main(["ana", "Ana Teste"]) == 1
+    assert cu.main(["ana@example.com", "Ana Teste"]) == 1
     assert "DATABASE_URL" in capsys.readouterr().err
 
 

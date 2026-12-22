@@ -16,8 +16,8 @@ import { Login } from "./Login";
 type Props = {
   token: string;
   // Quem está logado agora (null: sem sessão).
-  username: string | null;
-  onLoggedIn: (username: string) => void;
+  email: string | null;
+  onLoggedIn: (email: string) => void;
   // Rejeita se a sessão não foi encerrada.
   onLogout: () => Promise<void>;
   onAccepted: (result: InviteAccepted) => void;
@@ -42,9 +42,9 @@ function isDead(err: unknown): boolean {
   );
 }
 
-async function currentUsername(): Promise<string | null> {
+async function currentEmail(): Promise<string | null> {
   try {
-    return (await me()).username;
+    return (await me()).email;
   } catch (err) {
     if (err instanceof UnauthorizedError) return null;
     throw err;
@@ -57,7 +57,7 @@ function errorMessage(err: unknown): string {
 
 export function AcceptInvite({
   token,
-  username,
+  email,
   onLoggedIn,
   onLogout,
   onAccepted,
@@ -70,7 +70,7 @@ export function AcceptInvite({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryable, setRetryable] = useState(false);
-  const [signupUsername, setSignupUsername] = useState("");
+  const [signupEmail, setSignupEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const busy = useRef(false);
@@ -104,7 +104,7 @@ export function AcceptInvite({
       if (signup) {
         // Se ainda há sessão (o app abriu sem rede, por exemplo), a API usaria
         // essa conta e ignoraria o cadastro: mostra quem está logado.
-        const current = await currentUsername();
+        const current = await currentEmail();
         if (current) {
           onLoggedIn(current);
           return;
@@ -146,7 +146,7 @@ export function AcceptInvite({
 
   function handleSignup(e: FormEvent) {
     e.preventDefault();
-    const base = { username: signupUsername.trim(), password };
+    const base = { email: signupEmail.trim(), password };
     void submit(
       lookup.status === "ok" && lookup.info.person_name
         ? base
@@ -206,13 +206,13 @@ export function AcceptInvite({
   const title = `${info.invited_by} te convidou para ${info.group_name}`;
   const linkedName = info.person_name || null;
 
-  if (username && linkedName) {
+  if (email && linkedName) {
     return (
       <main className="mx-auto max-w-[400px] px-4 py-8">
         <h1 className="mb-2 font-display text-3xl font-semibold">{title}</h1>
         <p className="mb-4 text-muted-foreground">
           Este convite é para criar a conta de {linkedName}. Para usar o link,
-          saia da conta atual ({username}).
+          saia da conta atual ({email}).
         </p>
         {error && (
           <p role="alert" className="mb-2 text-destructive">
@@ -243,12 +243,12 @@ export function AcceptInvite({
     );
   }
 
-  if (username) {
+  if (email) {
     return (
       <main className="mx-auto max-w-[400px] px-4 py-8">
         <h1 className="mb-2 font-display text-3xl font-semibold">{title}</h1>
         <p className="mb-4 text-muted-foreground">
-          Você vai entrar como {username}.
+          Você vai entrar como {email}.
         </p>
         {error && (
           <p role="alert" className="mb-2 text-destructive">
@@ -312,25 +312,23 @@ export function AcceptInvite({
       <h1 className="mb-2 font-display text-3xl font-semibold">{title}</h1>
       <p className="mb-4 text-muted-foreground">
         {linkedName
-          ? `Você vai entrar como ${linkedName}. Escolha um usuário e uma senha.`
+          ? `Você vai entrar como ${linkedName}. Informe seu e-mail e crie uma senha.`
           : "Crie sua conta para entrar no grupo."}
       </p>
       <form onSubmit={handleSignup} className="flex flex-col gap-2">
-        <label htmlFor="signup-username" className="font-semibold">
-          Usuário
+        <label htmlFor="signup-email" className="font-semibold">
+          E-mail
         </label>
         <Input
-          id="signup-username"
-          name="username"
-          autoComplete="username"
+          id="signup-email"
+          name="email"
+          type="email"
+          autoComplete="email"
           autoCapitalize="none"
           required
-          minLength={3}
-          maxLength={40}
-          pattern="\S+"
-          title="De 3 a 40 caracteres, sem espaços."
-          value={signupUsername}
-          onChange={(e) => setSignupUsername(e.target.value)}
+          maxLength={254}
+          value={signupEmail}
+          onChange={(e) => setSignupEmail(e.target.value)}
         />
         {!linkedName && (
           <>

@@ -23,18 +23,20 @@ def make_bill(client, method=None, **fields) -> str:
     return post(client, method, **fields).json()["id"]
 
 
-def second_client(client, db_url, username="ciclano") -> TestClient:
+def second_client(client, db_url, name="ciclano") -> TestClient:
     """Outra pessoa logada (sem grupo); devolve também o id em `.person`."""
     with psycopg.connect(db_url) as conn:
         pid = conn.execute(
-            "insert into person (name) values (%s) returning id", (username.title(),)
+            "insert into person (name) values (%s) returning id", (name.title(),)
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (pid, username, hash_password("senha-inventada-2")),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (pid, f"{name}@example.com", hash_password("senha-inventada-2")),
         )
     other = TestClient(client.app, base_url="https://testserver")
-    login = other.post("/api/login", json={"username": username, "password": "senha-inventada-2"})
+    login = other.post(
+        "/api/login", json={"email": f"{name}@example.com", "password": "senha-inventada-2"}
+    )
     assert login.status_code == 200
     other.person = str(pid)
     return other

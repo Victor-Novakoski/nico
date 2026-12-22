@@ -21,7 +21,7 @@ def db_url() -> str:
 
 
 SESSION_TEST_SECRET = "chave-de-teste-inventada-com-tamanho-minimo"
-TEST_USERNAME = "fulana"
+TEST_EMAIL = "fulana@example.com"
 TEST_PASSWORD = "senha-inventada-1"
 
 
@@ -44,8 +44,8 @@ def auth_env(db_url, monkeypatch) -> str:
             "insert into person (name) values ('Fulana') returning id"
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (person_id, TEST_USERNAME, hash_password(TEST_PASSWORD)),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (person_id, TEST_EMAIL, hash_password(TEST_PASSWORD)),
         )
     return db_url
 
@@ -64,8 +64,6 @@ def client(auth_env):
 @pytest.fixture
 def logged_client(client):
     """Cliente já logado como Fulana; para testar rotas protegidas."""
-    response = client.post(
-        "/api/login", json={"username": TEST_USERNAME, "password": TEST_PASSWORD}
-    )
+    response = client.post("/api/login", json={"email": TEST_EMAIL, "password": TEST_PASSWORD})
     assert response.status_code == 200
     return client
