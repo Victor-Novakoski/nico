@@ -1,7 +1,7 @@
 const GENERIC_ERROR = "Algo deu errado. Tente de novo.";
 const INVALID_FIELDS = "Confira os campos e tente de novo.";
 
-export type User = { username: string; person_id: string };
+export type User = { email: string; person_id: string };
 
 export class ApiError extends Error {
   status: number;
@@ -76,12 +76,12 @@ export async function apiFetch<T = unknown>(
 }
 
 export function login(
-  username: string,
+  email: string,
   password: string,
-): Promise<{ username: string }> {
+): Promise<{ email: string }> {
   return apiFetch(
     "/api/login",
-    { method: "POST", body: JSON.stringify({ username, password }) },
+    { method: "POST", body: JSON.stringify({ email, password }) },
     { handleUnauthorized: false },
   );
 }
@@ -491,7 +491,7 @@ export type InviteInfo = {
 
 // Em convite ligado a um membro, o nome já existe e não é enviado.
 export type InviteSignup = {
-  username: string;
+  email: string;
   name?: string;
   password: string;
 };
@@ -499,7 +499,7 @@ export type InviteSignup = {
 export type InviteAccepted = {
   group_id: string;
   group_name: string;
-  username: string;
+  email: string;
 };
 
 // O token vai só no corpo, nunca no endereço.

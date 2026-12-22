@@ -1,4 +1,4 @@
-"""Cria um usuário pelo terminal: `python -m nico.create_user <username> <nome da pessoa>`.
+"""Cria um usuário pelo terminal: `python -m nico.create_user <email> <nome da pessoa>`.
 
 Lê DATABASE_URL. Se a pessoa não existir, cria. A senha é pedida com getpass
 (nunca por argumento) e não é impressa.
@@ -11,11 +11,15 @@ import psycopg
 
 from nico import config
 from nico.auth import hash_password
+from nico.emails import INVALID_EMAIL, normalize_email
 
 MIN_PASSWORD = 8
 
 
-def create_user(database_url: str, username: str, person_name: str, password: str) -> None:
+def create_user(database_url: str, email: str, person_name: str, password: str) -> None:
+    email = normalize_email(email)
+    if email is None:
+        raise ValueError(INVALID_EMAIL)
     with psycopg.connect(database_url) as conn:
         row = conn.execute(
             "select id from person where name = %s order by id limit 1", (person_name,)
@@ -27,20 +31,23 @@ def create_user(database_url: str, username: str, person_name: str, password: st
                 "insert into person (name) values (%s) returning id", (person_name,)
             ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (person_id, username, hash_password(password)),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (person_id, email, hash_password(password)),
         )
 
 
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) < 2:
-        print("Uso: python -m nico.create_user <username> <nome da pessoa>", file=sys.stderr)
+        print("Uso: python -m nico.create_user <email> <nome da pessoa>", file=sys.stderr)
         return 1
-    username = args[0].strip()
+    email = normalize_email(args[0])
     person_name = " ".join(args[1:]).strip()
-    if not username or not person_name:
-        print("Usuário e nome da pessoa não podem ser vazios.", file=sys.stderr)
+    if email is None:
+        print(INVALID_EMAIL, file=sys.stderr)
+        return 1
+    if not person_name:
+        print("O nome da pessoa não pode ser vazio.", file=sys.stderr)
         return 1
     try:
         url = config.require("DATABASE_URL")
@@ -55,17 +62,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"A senha precisa ter pelo menos {MIN_PASSWORD} caracteres.", file=sys.stderr)
         return 1
     try:
-        create_user(url, username, person_name, password)
+        create_user(url, email, person_name, password)
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == "app_user_person_id_key":
             print(f"{person_name} já tem um usuário.", file=sys.stderr)
         else:
-            print(f"O usuário '{username}' já existe.", file=sys.stderr)
+            print("Este e-mail já tem conta.", file=sys.stderr)
         return 1
     except psycopg.Error:
         print("Não foi possível gravar no banco.", file=sys.stderr)
         return 1
-    print(f"Usuário '{username}' criado para {person_name}.")
+    print(f"Usuário criado para {person_name}.")
     return 0
 
 

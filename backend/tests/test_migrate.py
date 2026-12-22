@@ -77,6 +77,7 @@ def test_migrate_is_idempotent(conn):
         ("007_convite_de_membro.sql",),
         ("008_sessao_revogavel.sql",),
         ("009_categorias.sql",),
+        ("010_login_por_email.sql",),
     ]
     tables = {
         r[0] for r in conn.execute("select tablename from pg_tables where schemaname = 'public'")
@@ -98,6 +99,7 @@ def test_first_run_reports_applied_file():
         "007_convite_de_membro.sql",
         "008_sessao_revogavel.sql",
         "009_categorias.sql",
+        "010_login_por_email.sql",
     ]
 
 
@@ -213,8 +215,8 @@ def test_default_method_is_nullable_and_cleared_when_method_deleted(conn):
     p = _person(conn)
     m = _method(conn, p, "pix", None, None)
     uid = conn.execute(
-        "insert into app_user (person_id, username, password_hash, default_method_id)"
-        " values (%s, 'ana', 'hash', %s) returning id",
+        "insert into app_user (person_id, email, password_hash, default_method_id)"
+        " values (%s, 'ana@example.com', 'hash', %s) returning id",
         (p, m),
     ).fetchone()[0]
     row = conn.execute("select ai_enabled from app_user where id = %s", (uid,)).fetchone()
@@ -224,9 +226,17 @@ def test_default_method_is_nullable_and_cleared_when_method_deleted(conn):
     assert row == (None,)
     with pytest.raises(errors.UniqueViolation):
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, 'ana', 'x')",
-            (p,),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, 'x')",
+            (p, "ana@example.com"),
         )
+
+
+def test_email_column_is_unique_ignoring_case(conn):
+    insert = "insert into app_user (person_id, email, password_hash) values (%s, %s, 'x')"
+    conn.execute(insert, (_person(conn), "ana@example.com"))
+    with pytest.raises(errors.UniqueViolation) as exc:
+        conn.execute(insert, (_person(conn), "ANA@Example.com"))
+    assert exc.value.diag.constraint_name == "app_user_email_key"
 
 
 def _group(c, person, name="Casa") -> uuid.UUID:

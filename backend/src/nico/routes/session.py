@@ -15,15 +15,16 @@ from nico.auth import (
     verify_password,
 )
 from nico.db import Conn
+from nico.emails import INVALID_EMAIL, normalize_email
 from nico.text import check_text
 
 router = APIRouter(prefix="/api")
 
 MAX_FAILURES = 5
 WINDOW_SECONDS = 15 * 60
-MAX_TRACKED_USERNAMES = 10_000
+MAX_TRACKED_EMAILS = 10_000
 # Folgados: o cadastro limita bem menos; aqui só evita guardar texto enorme na memória.
-MAX_USERNAME = 100
+MAX_EMAIL_INPUT = 1024
 MAX_PASSWORD = 1024
 
 # Limite em memória: vale por instância (na hospedagem serverless cada uma tem o seu).
@@ -38,27 +39,27 @@ def reset_limiter() -> None:
     _failures.clear()
 
 
-def _recent_failures(username: str) -> list[float]:
+def _recent_failures(email: str) -> list[float]:
     limit = _now() - WINDOW_SECONDS
-    recent = [t for t in _failures.get(username, []) if t > limit]
+    recent = [t for t in _failures.get(email, []) if t > limit]
     if recent:
-        _failures[username] = recent
+        _failures[email] = recent
     else:
-        _failures.pop(username, None)
+        _failures.pop(email, None)
     return recent
 
 
-def _record_failure(username: str) -> None:
-    if username not in _failures and len(_failures) >= MAX_TRACKED_USERNAMES:
+def _record_failure(email: str) -> None:
+    if email not in _failures and len(_failures) >= MAX_TRACKED_EMAILS:
         for key in list(_failures):  # primeiro tira os vencidos; se ainda cheio, os mais antigos
             _recent_failures(key)
-        while len(_failures) >= MAX_TRACKED_USERNAMES:
+        while len(_failures) >= MAX_TRACKED_EMAILS:
             _failures.pop(next(iter(_failures)))
-    _failures.setdefault(username, []).append(_now())
+    _failures.setdefault(email, []).append(_now())
 
 
 class LoginBody(BaseModel):
-    username: Annotated[str, Field(max_length=MAX_USERNAME), AfterValidator(check_text)]
+    email: Annotated[str, Field(max_length=MAX_EMAIL_INPUT), AfterValidator(check_text)]
     password: Annotated[str, Field(max_length=MAX_PASSWORD), AfterValidator(check_text)]
 
 
@@ -68,24 +69,28 @@ def _cookie_args() -> dict:
 
 @router.post("/login")
 def login(body: LoginBody, response: Response, conn: Conn) -> dict[str, str]:
-    if len(_recent_failures(body.username)) >= MAX_FAILURES:
+    # Nenhuma mensagem de erro daqui leva o e-mail recebido.
+    email = normalize_email(body.email)
+    if email is None:
+        raise HTTPException(status_code=422, detail=INVALID_EMAIL)
+    if len(_recent_failures(email)) >= MAX_FAILURES:
         raise HTTPException(
             status_code=429, detail="Muitas tentativas. Tente de novo em alguns minutos."
         )
     row = conn.execute(
-        "select id::text, password_hash, session_version from app_user where username = %s",
-        (body.username,),
+        "select id::text, password_hash, session_version from app_user where lower(email) = %s",
+        (email,),
     ).fetchone()
     # Verifica mesmo sem usuário (hash de fachada) para não revelar quem existe pelo tempo.
     stored = row[1] if row else _DUMMY_HASH
     if not verify_password(body.password, stored) or row is None:
-        _record_failure(body.username)
-        raise HTTPException(status_code=401, detail="Usuário ou senha incorretos")
-    _failures.pop(body.username, None)
+        _record_failure(email)
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorretos")
+    _failures.pop(email, None)
     response.set_cookie(
         SESSION_COOKIE, sign_session(row[0], row[2]), max_age=SESSION_SECONDS, **_cookie_args()
     )
-    return {"username": body.username}
+    return {"email": email}
 
 
 _DUMMY_HASH = "scrypt$16384$8$1$" + "00" * 16 + "$" + "00" * 32
@@ -104,4 +109,4 @@ def logout(
 
 @router.get("/me")
 def me(user: CurrentUser = Depends(current_user)) -> dict[str, str]:
-    return {"username": user.username, "person_id": user.person_id}
+    return {"email": user.email, "person_id": user.person_id}

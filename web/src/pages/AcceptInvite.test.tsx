@@ -29,7 +29,7 @@ function mockApi(
       case "GET /api/me":
         return Promise.resolve(
           loggedIn
-            ? jsonResponse(200, { username: "ana", person_id: "p1" })
+            ? jsonResponse(200, { email: "ana@example.com", person_id: "p1" })
             : jsonResponse(401, { detail: "x" }),
         );
       case "POST /api/invites/lookup":
@@ -42,12 +42,12 @@ function mockApi(
           jsonResponse(200, {
             group_id: "g1",
             group_name: "Casa",
-            username: "ana",
+            email: "ana@example.com",
           }),
         );
       case "POST /api/login":
         loggedIn = true;
-        return Promise.resolve(jsonResponse(200, { username: "ana" }));
+        return Promise.resolve(jsonResponse(200, { email: "ana@example.com" }));
       case "POST /api/logout":
         loggedIn = false;
         return Promise.resolve(jsonResponse(204));
@@ -85,8 +85,8 @@ function calls(fn: ReturnType<typeof mockApi>, key: string) {
 }
 
 function fillSignup(password = "senha-de-teste") {
-  fireEvent.change(screen.getByLabelText("Usuário"), {
-    target: { value: "ana" },
+  fireEvent.change(screen.getByLabelText("E-mail"), {
+    target: { value: "ana@example.com" },
   });
   fireEvent.change(screen.getByLabelText("Seu nome"), {
     target: { value: "Ana" },
@@ -110,7 +110,9 @@ describe("AcceptInvite", () => {
     const fn = mockApi({ loggedIn: true });
     render(<App />);
     await screen.findByRole("heading", { name: "Beto te convidou para Casa" });
-    expect(screen.getByText("Você vai entrar como ana.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Você vai entrar como ana@example.com."),
+    ).toBeInTheDocument();
     // não aceita sozinho
     expect(calls(fn, "POST /api/invites/accept")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Entrar no grupo" }));
@@ -169,7 +171,7 @@ describe("AcceptInvite", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Beto te convidou para Casa" });
     expect(screen.getByText(/pelo menos 8 caracteres/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Usuário")).toHaveAttribute(
+    expect(screen.getByLabelText("E-mail")).toHaveAttribute(
       "autocapitalize",
       "none",
     );
@@ -180,7 +182,7 @@ describe("AcceptInvite", () => {
     await screen.findByRole("heading", { name: "Casa" });
     expect(JSON.parse(calls(fn, "POST /api/invites/accept")[0])).toEqual({
       token: TOKEN,
-      username: "ana",
+      email: "ana@example.com",
       name: "Ana",
       password: "senha-de-teste",
     });
@@ -191,7 +193,10 @@ describe("AcceptInvite", () => {
       { loggedIn: false },
       {
         "POST /api/invites/accept": () =>
-          jsonResponse(409, { detail: "Esse usuário já existe." }),
+          jsonResponse(409, {
+            detail:
+              "Este e-mail já tem conta. Entre com ele e abra o convite de novo.",
+          }),
       },
     );
     render(<App />);
@@ -201,9 +206,9 @@ describe("AcceptInvite", () => {
       screen.getByRole("button", { name: "Criar conta e entrar" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Esse usuário já existe.",
+      "Este e-mail já tem conta. Entre com ele e abra o convite de novo.",
     );
-    expect(screen.getByLabelText("Usuário")).toHaveValue("ana");
+    expect(screen.getByLabelText("E-mail")).toHaveValue("ana@example.com");
     expect(screen.getByLabelText("Seu nome")).toHaveValue("Ana");
     expect(screen.getByLabelText("Senha")).toHaveValue("senha-de-teste");
   });
@@ -213,15 +218,17 @@ describe("AcceptInvite", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Beto te convidou para Casa" });
     fireEvent.click(screen.getByRole("button", { name: "Já tenho conta" }));
-    fireEvent.change(screen.getByLabelText("Usuário"), {
-      target: { value: "ana" },
+    fireEvent.change(screen.getByLabelText("E-mail"), {
+      target: { value: "ana@example.com" },
     });
     fireEvent.change(screen.getByLabelText("Senha"), {
       target: { value: "senha-de-teste" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Entrar" }));
     await screen.findByRole("button", { name: "Entrar no grupo" });
-    expect(screen.getByText("Você vai entrar como ana.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Você vai entrar como ana@example.com."),
+    ).toBeInTheDocument();
     expect(calls(fn, "POST /api/invites/accept")).toHaveLength(0);
   });
 
@@ -315,7 +322,9 @@ describe("AcceptInvite", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não deu para sair da conta",
     );
-    expect(screen.getByText("Você vai entrar como ana.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Você vai entrar como ana@example.com."),
+    ).toBeInTheDocument();
   });
 
   it("cadastro com sessão ainda válida mostra a conta em vez de aceitar", async () => {
@@ -328,7 +337,10 @@ describe("AcceptInvite", () => {
             first = false;
             throw new TypeError("rede");
           }
-          return jsonResponse(200, { username: "ana", person_id: "p1" });
+          return jsonResponse(200, {
+            email: "ana@example.com",
+            person_id: "p1",
+          });
         },
       },
     );
@@ -338,7 +350,7 @@ describe("AcceptInvite", () => {
     });
     fillSignup();
     fireEvent.click(submit);
-    await screen.findByText("Você vai entrar como ana.");
+    await screen.findByText("Você vai entrar como ana@example.com.");
     expect(calls(fn, "POST /api/invites/accept")).toHaveLength(0);
   });
 
@@ -382,7 +394,7 @@ describe("AcceptInvite", () => {
         }),
     };
 
-    it("sem login: mostra o nome, pede só usuário e senha e envia só isso", async () => {
+    it("sem login: mostra o nome, pede só e-mail e senha e envia só isso", async () => {
       const fn = mockApi({ loggedIn: false }, LINKED);
       render(<App />);
       await screen.findByRole("heading", {
@@ -390,15 +402,15 @@ describe("AcceptInvite", () => {
       });
       expect(
         screen.getByText(
-          "Você vai entrar como Bia. Escolha um usuário e uma senha.",
+          "Você vai entrar como Bia. Informe seu e-mail e crie uma senha.",
         ),
       ).toBeInTheDocument();
       expect(screen.queryByLabelText("Seu nome")).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Já tenho conta" }),
       ).not.toBeInTheDocument();
-      fireEvent.change(screen.getByLabelText("Usuário"), {
-        target: { value: "bia" },
+      fireEvent.change(screen.getByLabelText("E-mail"), {
+        target: { value: "bia@example.com" },
       });
       fireEvent.change(screen.getByLabelText("Senha"), {
         target: { value: "senha-de-teste" },
@@ -409,7 +421,7 @@ describe("AcceptInvite", () => {
       await screen.findByRole("heading", { name: "Casa" });
       expect(JSON.parse(calls(fn, "POST /api/invites/accept")[0])).toEqual({
         token: TOKEN,
-        username: "bia",
+        email: "bia@example.com",
         password: "senha-de-teste",
       });
     });
@@ -420,13 +432,16 @@ describe("AcceptInvite", () => {
         {
           ...LINKED,
           "POST /api/invites/accept": () =>
-            jsonResponse(409, { detail: "Esse usuário já existe." }),
+            jsonResponse(409, {
+              detail:
+                "Este e-mail já tem conta. Entre com ele e abra o convite de novo.",
+            }),
         },
       );
       render(<App />);
-      await screen.findByLabelText("Usuário");
-      fireEvent.change(screen.getByLabelText("Usuário"), {
-        target: { value: "bia" },
+      await screen.findByLabelText("E-mail");
+      fireEvent.change(screen.getByLabelText("E-mail"), {
+        target: { value: "bia@example.com" },
       });
       fireEvent.change(screen.getByLabelText("Senha"), {
         target: { value: "senha-de-teste" },
@@ -435,7 +450,7 @@ describe("AcceptInvite", () => {
         screen.getByRole("button", { name: "Criar conta e entrar" }),
       );
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Esse usuário já existe.",
+        "Este e-mail já tem conta. Entre com ele e abra o convite de novo.",
       );
     });
 
@@ -456,7 +471,7 @@ describe("AcceptInvite", () => {
         screen.getByRole("button", { name: "Sair e criar a conta" }),
       );
       await screen.findByText(
-        "Você vai entrar como Bia. Escolha um usuário e uma senha.",
+        "Você vai entrar como Bia. Informe seu e-mail e crie uma senha.",
       );
       expect(calls(fn, "POST /api/logout")).toHaveLength(1);
       expect(calls(fn, "POST /api/invites/accept")).toHaveLength(0);

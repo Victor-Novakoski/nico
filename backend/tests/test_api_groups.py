@@ -18,8 +18,8 @@ def _make_user(db_url, name: str) -> str:
             "insert into person (name) values (%s) returning id", (name,)
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (person_id, name.lower(), hash_password(PASSWORD)),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (person_id, f"{name.lower()}@example.com", hash_password(PASSWORD)),
         )
     return str(person_id)
 
@@ -27,7 +27,9 @@ def _make_user(db_url, name: str) -> str:
 def _login(app, name: str) -> TestClient:
     c = TestClient(app, base_url="https://testserver")
     assert (
-        c.post("/api/login", json={"username": name.lower(), "password": PASSWORD}).status_code
+        c.post(
+            "/api/login", json={"email": f"{name.lower()}@example.com", "password": PASSWORD}
+        ).status_code
         == 200
     )
     return c

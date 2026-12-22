@@ -101,7 +101,7 @@ def verify_session(token: str, now: float | None = None) -> tuple[str, int] | No
 class CurrentUser:
     id: str
     person_id: str
-    username: str
+    email: str
 
 
 def _unauthorized() -> HTTPException:
@@ -134,9 +134,9 @@ def current_user(
     except ValueError:
         raise _unauthorized() from None
     row = conn.execute(
-        "select id::text, person_id::text, username, session_version from app_user where id = %s",
+        "select id::text, person_id::text, email, session_version from app_user where id = %s",
         (uid,),
     ).fetchone()
     if row is None or row[3] != version:
         raise _unauthorized()
-    return CurrentUser(id=row[0], person_id=row[1], username=row[2])
+    return CurrentUser(id=row[0], person_id=row[1], email=row[2])

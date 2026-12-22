@@ -205,11 +205,13 @@ def test_other_user_cannot_see_or_change(logged_client, db_url):
             "insert into person (name) values ('Ciclano') returning id"
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (other_id, "ciclano", hash_password("senha-inventada-2")),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (other_id, "ciclano@example.com", hash_password("senha-inventada-2")),
         )
     other = TestClient(client.app, base_url="https://testserver")
-    login = other.post("/api/login", json={"username": "ciclano", "password": "senha-inventada-2"})
+    login = other.post(
+        "/api/login", json={"email": "ciclano@example.com", "password": "senha-inventada-2"}
+    )
     assert login.status_code == 200
     assert other.get(URL).json() == []
     assert other.get(URL, params={"include_inactive": "true"}).json() == []
@@ -242,15 +244,17 @@ def _second_member(client, db_url, group_id):
             "insert into person (name) values ('Ciclano') returning id"
         ).fetchone()[0]
         conn.execute(
-            "insert into app_user (person_id, username, password_hash) values (%s, %s, %s)",
-            (other_id, "ciclano", hash_password("senha-inventada-2")),
+            "insert into app_user (person_id, email, password_hash) values (%s, %s, %s)",
+            (other_id, "ciclano@example.com", hash_password("senha-inventada-2")),
         )
         conn.execute(
             "insert into group_member (group_id, person_id, role) values (%s, %s, 'membro')",
             (group_id, other_id),
         )
     other = TestClient(client.app, base_url="https://testserver")
-    login = other.post("/api/login", json={"username": "ciclano", "password": "senha-inventada-2"})
+    login = other.post(
+        "/api/login", json={"email": "ciclano@example.com", "password": "senha-inventada-2"}
+    )
     assert login.status_code == 200
     return other
 

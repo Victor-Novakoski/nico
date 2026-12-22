@@ -2,7 +2,7 @@ import re
 import time
 
 import pytest
-from conftest import SESSION_TEST_SECRET, TEST_PASSWORD, TEST_USERNAME
+from conftest import SESSION_TEST_SECRET, TEST_EMAIL, TEST_PASSWORD
 from fastapi.testclient import TestClient
 
 from nico import auth
@@ -17,8 +17,8 @@ def secret(monkeypatch):
     monkeypatch.setenv("NICO_SECRET_KEY", SESSION_TEST_SECRET)
 
 
-def login(client, password=TEST_PASSWORD, username=TEST_USERNAME):
-    return client.post("/api/login", json={"username": username, "password": password})
+def login(client, password=TEST_PASSWORD, email=TEST_EMAIL):
+    return client.post("/api/login", json={"email": email, "password": password})
 
 
 def _cookie(client):
@@ -91,22 +91,22 @@ def test_forged_cookie_is_401_without_touching_database(monkeypatch):
 def test_login_ok_sets_secure_cookie(client):
     response = login(client)
     assert response.status_code == 200
-    assert response.json() == {"username": TEST_USERNAME}
+    assert response.json() == {"email": TEST_EMAIL}
     header = response.headers["set-cookie"].lower()
     assert "nico_session=" in header
     for part in ("httponly", "secure", "samesite=lax", "path=/", "max-age=2592000"):
         assert part in header
     me = client.get("/api/me")
     assert me.status_code == 200
-    assert me.json()["username"] == TEST_USERNAME
+    assert me.json()["email"] == TEST_EMAIL
     assert me.json()["person_id"]
 
 
 def test_login_wrong_password_and_unknown_user_look_the_same(client):
     wrong = login(client, password="errada-123")
-    unknown = login(client, username="ninguem")
+    unknown = login(client, email="ninguem@example.com")
     assert wrong.status_code == unknown.status_code == 401
-    assert wrong.json() == unknown.json() == {"detail": "Usuário ou senha incorretos"}
+    assert wrong.json() == unknown.json() == {"detail": "E-mail ou senha incorretos"}
     assert "set-cookie" not in wrong.headers
 
 
@@ -163,22 +163,25 @@ def test_successful_login_resets_counter(client):
 
 
 @pytest.mark.parametrize(
-    "field,size", [("username", session.MAX_USERNAME + 1), ("password", session.MAX_PASSWORD + 1)]
+    "field,size", [("email", session.MAX_EMAIL_INPUT + 1), ("password", session.MAX_PASSWORD + 1)]
 )
 def test_login_rejects_huge_fields_without_counting(client, field, size):
     response = client.post(
-        "/api/login", json={"username": "ana", "password": "x", field: "a" * size}
+        "/api/login", json={"email": "ana@example.com", "password": "x", field: "a" * size}
     )
     assert response.status_code == 422
     assert session._failures == {}
 
 
 def test_failure_counter_has_a_ceiling(client, monkeypatch):
-    monkeypatch.setattr(session, "MAX_TRACKED_USERNAMES", 3)
+    monkeypatch.setattr(session, "MAX_TRACKED_EMAILS", 3)
     for i in range(6):
-        assert login(client, username=f"ninguem-{i}", password="errada-123").status_code == 401
+        assert (
+            login(client, email=f"ninguem-{i}@example.com", password="errada-123").status_code
+            == 401
+        )
     assert len(session._failures) == 3
-    assert "ninguem-5" in session._failures
+    assert "ninguem-5@example.com" in session._failures
 
 
 def test_signed_cookie_with_non_uuid_id_is_401(client):
@@ -186,7 +189,7 @@ def test_signed_cookie_with_non_uuid_id_is_401(client):
     assert client.get("/api/me").status_code == 401
 
 
-@pytest.mark.parametrize("field", ["username", "password"])
+@pytest.mark.parametrize("field", ["email", "password"])
 def test_login_nul_is_422_and_not_counted(client, field):
     kwargs = {field: "abc\u0000def"}
     r = login(client, **kwargs)
@@ -196,10 +199,37 @@ def test_login_nul_is_422_and_not_counted(client, field):
 
 
 def test_login_lone_surrogate_is_422(client):
-    raw = '{"username": "a\\ud800", "password": "x"}'
+    raw = '{"email": "a\\ud800", "password": "x"}'
     r = client.post("/api/login", content=raw, headers={"Content-Type": "application/json"})
     assert r.status_code == 422
     assert not session._failures
+
+
+def test_login_normalizes_email(client):
+    response = login(client, email=f"  {TEST_EMAIL.upper()} ")
+    assert response.status_code == 200
+    assert response.json() == {"email": TEST_EMAIL}
+
+
+def test_rate_limit_counts_the_normalized_email(client):
+    for email in (TEST_EMAIL, TEST_EMAIL.upper(), f" {TEST_EMAIL}", "Fulana@Example.com"):
+        assert login(client, password="errada-123", email=email).status_code == 401
+    assert login(client, password="errada-123").status_code == 401
+    assert login(client, email=TEST_EMAIL.title()).status_code == 429
+
+
+def test_login_invalid_email_is_422_without_echo_or_count(client):
+    r = login(client, email="sem-arroba-nenhuma")
+    assert r.status_code == 422
+    assert r.json() == {"detail": "E-mail inválido"}
+    assert not session._failures
+
+
+def test_login_never_logs_the_email(client, caplog):
+    caplog.set_level("DEBUG")
+    login(client)
+    login(client, password="errada-123")
+    assert TEST_EMAIL not in caplog.text
 
 
 # Sessão revogável

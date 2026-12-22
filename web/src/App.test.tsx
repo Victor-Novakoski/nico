@@ -47,7 +47,7 @@ describe("App", () => {
       vi.fn((path: string) =>
         Promise.resolve(
           path === "/api/me"
-            ? jsonResponse(200, { username: "ana", person_id: "p1" })
+            ? jsonResponse(200, { email: "ana@example.com", person_id: "p1" })
             : jsonResponse(200, []),
         ),
       ),
@@ -64,7 +64,7 @@ describe("App", () => {
         path === "/api/logout"
           ? jsonResponse(204)
           : path === "/api/me"
-            ? jsonResponse(200, { username: "ana", person_id: "p1" })
+            ? jsonResponse(200, { email: "ana@example.com", person_id: "p1" })
             : path.endsWith("/summary")
               ? jsonResponse(200, SUMMARY)
               : jsonResponse(200, []),
@@ -113,7 +113,7 @@ describe("App", () => {
       aliases: [],
     };
     const routes: Record<string, unknown> = {
-      "/api/me": { username: "ana", person_id: "p1" },
+      "/api/me": { email: "ana@example.com", person_id: "p1" },
       "/api/people": [{ id: "p1", name: "Ana" }],
       "/api/payment-methods": [method],
       "/api/purchases?status=pendente": [{ id: "c1" }],
