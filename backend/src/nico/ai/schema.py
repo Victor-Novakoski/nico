@@ -39,6 +39,9 @@ class ExtractedItem(BaseModel):
         None, description="Trecho literal da frase com a data (hoje, ontem, dia 10, 10/11)"
     )
     person: str | None = Field(None, description="De quem é o gasto, se a frase diz")
+    category: str | None = Field(
+        None, description="Categoria do gasto, um nome da lista; vazio se nenhuma serve"
+    )
 
 
 class Extraction(BaseModel):
@@ -64,6 +67,14 @@ class Person:
     names: list[str]
 
 
+@dataclass(frozen=True)
+class Category:
+    """Categoria que a pessoa enxerga (lista fechada, decisão 013)."""
+
+    id: str
+    name: str
+
+
 @dataclass
 class AiDraft:
     description: str | None
@@ -73,6 +84,7 @@ class AiDraft:
     purchase_date: date | None
     installments: int
     person_id: str | None
+    category_id: str | None = None
     sources: dict[str, Source] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)
 
@@ -154,17 +166,30 @@ def validate(
     people: list[Person],
     today: date,
     text: str | None = None,
+    categories: list[Category] | None = None,
 ) -> list[AiDraft]:
     """Confere cada item no código. O que não validar fica vazio e vai em `missing`.
 
     Com `text` (a frase), meio e pessoa só valem se a frase cita um apelido deles.
+    Categoria vale se o nome está na lista `categories` (sem exigir a frase: ela é
+    inferida, "posto" vira Combustível); fora da lista fica vazia, a IA não cria categoria.
     """
     method_aliases = {a: m.id for m in methods for a in m.aliases if normalize(a)}
     method_types = {m.id: m.type for m in methods}
     person_aliases = {n: p.id for p in people for n in p.names if normalize(n)}
+    category_names: dict[str, str] = {}
+    for c in categories or []:
+        category_names.setdefault(normalize(c.name), c.id)
     return [
         _validate_item(
-            item, method_aliases, method_types, person_aliases, today, text, len(extraction.items)
+            item,
+            method_aliases,
+            method_types,
+            person_aliases,
+            today,
+            text,
+            len(extraction.items),
+            category_names,
         )
         for item in extraction.items
     ]
@@ -178,6 +203,7 @@ def _validate_item(
     today: date,
     text: str | None = None,
     item_count: int = 1,
+    category_names: dict[str, str] | None = None,
 ) -> AiDraft:
     missing: list[str] = []
     sources: dict[str, Source] = {}
@@ -235,6 +261,10 @@ def _validate_item(
     if person_id is None:
         missing.append("person_id")
 
+    category_id = None
+    if not _blank(item.category):
+        category_id = (category_names or {}).get(normalize(item.category))
+
     for name in (
         "description",
         "amount",
@@ -253,6 +283,7 @@ def _validate_item(
         purchase_date=purchase_date,
         installments=installments,
         person_id=person_id,
+        category_id=category_id,
         sources=sources,
         missing=missing,
     )

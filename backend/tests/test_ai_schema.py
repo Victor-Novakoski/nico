@@ -1,6 +1,6 @@
 from datetime import date
 
-from nico.ai.schema import ExtractedItem, Extraction, Method, Person, validate
+from nico.ai.schema import Category, ExtractedItem, Extraction, Method, Person, validate
 
 TODAY = date(2026, 11, 25)
 METHODS = [
@@ -178,3 +178,22 @@ def test_amount_not_in_sentence_is_refused():
     assert d.amount_cents is None
     d = with_text("R$ 1.234,56 na loja", description="loja", amount_text="1.234,56")
     assert d.amount_cents == 123456
+
+
+CATEGORIES = [Category("c1", "Combustível"), Category("c2", "Mercado")]
+
+
+def with_category(category):
+    item = ExtractedItem(description="posto", amount_text="40", category=category)
+    return validate(Extraction(items=[item]), METHODS, PEOPLE, TODAY, "40 no posto", CATEGORIES)[0]
+
+
+def test_category_from_closed_list_even_if_not_in_sentence():
+    draft = with_category(" combustivel ")
+    assert draft.category_id == "c1"
+
+
+def test_category_outside_list_or_blank_is_empty():
+    assert with_category("Lazer").category_id is None
+    assert with_category("null").category_id is None
+    assert with_category(None).category_id is None
