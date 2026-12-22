@@ -237,7 +237,10 @@ export function updateGroupPrivacy(
   });
 }
 
-export type DraftSources = Record<string, "frase" | "padrao">;
+export type DraftSources = Record<
+  string,
+  "frase" | "padrao" | "ia" | "historico"
+>;
 
 export type DraftSpan = { field: string; start: number; end: number };
 
@@ -259,6 +262,7 @@ export type ParseResult = {
   understood: boolean;
   drafts: Draft[];
   fallback?: string;
+  origin?: string;
 };
 
 export function parseDrafts(text: string): Promise<ParseResult> {

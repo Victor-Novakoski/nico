@@ -29,7 +29,13 @@ import type { DraftSources, DraftSpan, PurchaseStatus } from "../api";
 
 type Props = { personId: string | null; onPendingSaved?: () => void };
 
-type Card = { key: string; values: DraftValues; sources?: DraftSources };
+type Card = {
+  key: string;
+  values: DraftValues;
+  sources?: DraftSources;
+  missing?: string[];
+  origin?: string;
+};
 
 function today(): string {
   const d = new Date();
@@ -146,6 +152,8 @@ export function Entry({ personId, onPendingSaved }: Props) {
         result.drafts.map((d, i) => ({
           key: `draft-${i}`,
           sources: d.sources,
+          missing: d.missing,
+          origin: result.origin,
           values: {
             description: d.description,
             amount: centsToInput(d.amount_cents),
@@ -299,6 +307,8 @@ export function Entry({ personId, onPendingSaved }: Props) {
                 key={`${round}-${c.key}`}
                 initial={c.values}
                 sources={c.sources}
+                missing={c.missing}
+                origin={c.origin}
                 methods={methods}
                 personId={personId}
                 groups={groups}

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAX_INSTALLMENTS } from "@/lib/limits";
@@ -49,6 +49,10 @@ export type SaveInput = {
 type Props = {
   initial: DraftValues;
   sources?: DraftSources;
+  // Campos que o parser não achou (nomes do backend) e quem leu a frase
+  // ("rules" ou o nome do provedor de IA).
+  missing?: string[];
+  origin?: string;
   methods: PaymentMethod[];
   personId: string | null;
   groups: GroupDetail[];
@@ -59,6 +63,29 @@ type Props = {
 };
 
 const HINT = "Assumido pelo app, confira.";
+const MISSING_HINT = "Não entendi, preencha.";
+const AI_HINT = "Palpite da IA, confira.";
+const DOUBT_CLASS = "border-aviso";
+
+type Field = "amount" | "description" | "method" | "date" | "installments";
+
+// Nomes de campo do backend (regras e IA) para os campos deste cartão.
+const MISSING_FIELD: Record<string, Field> = {
+  amount: "amount",
+  amount_cents: "amount",
+  description: "description",
+  method_id: "method",
+  card_id: "method",
+  purchase_date: "date",
+  installments: "installments",
+};
+const SOURCE_FIELD: Record<Field, string> = {
+  amount: "amount_cents",
+  description: "description",
+  method: "method_id",
+  date: "purchase_date",
+  installments: "installments",
+};
 
 export function parseAmountCents(text: string): number | null {
   const raw = text.trim();
@@ -80,6 +107,8 @@ export function centsToInput(cents: number): string {
 export function DraftCard({
   initial,
   sources,
+  missing = [],
+  origin,
   methods,
   personId,
   groups,
@@ -97,6 +126,35 @@ export function DraftCard({
     string | null | undefined
   >(undefined);
   const methodRef = useRef<HTMLSelectElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const descriptionRef = useRef<HTMLInputElement>(null);
+  const dateRef = useRef<HTMLInputElement>(null);
+  const installmentsRef = useRef<HTMLInputElement>(null);
+
+  const missingFields = missing
+    .map((m) => MISSING_FIELD[m])
+    .filter((f): f is Field => f !== undefined);
+  const isMissing = (f: Field) => missingFields.includes(f);
+  // Duvidoso: faltou ou a IA chutou. "padrao" já tem o aviso próprio abaixo.
+  const isDoubtful = (f: Field) =>
+    isMissing(f) || ["ia", "padrao"].includes(sources?.[SOURCE_FIELD[f]] ?? "");
+  const doubtProps = (f: Field) => ({
+    "aria-invalid": isMissing(f) || undefined,
+    className: isDoubtful(f) ? DOUBT_CLASS : undefined,
+  });
+  const fieldRefs: Record<Field, RefObject<HTMLElement | null>> = {
+    amount: amountRef,
+    description: descriptionRef,
+    method: methodRef,
+    date: dateRef,
+    installments: installmentsRef,
+  };
+  const firstMissing = missingFields[0];
+  useEffect(() => {
+    if (firstMissing) fieldRefs[firstMissing].current?.focus();
+    // Só no primeiro render do cartão.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const isIncome = values.kind === "entrada";
   const method = methods.find((m) => m.id === values.methodId);
@@ -134,6 +192,17 @@ export function DraftCard({
     return sources?.[field] === "padrao" ? (
       <small className="-mt-2 text-aviso">{HINT}</small>
     ) : null;
+  }
+
+  // Aviso curto do campo: faltou ou foi palpite da IA.
+  function doubtHint(f: Field) {
+    if (isMissing(f)) {
+      return <small className="-mt-2 text-aviso">{MISSING_HINT}</small>;
+    }
+    if (sources?.[SOURCE_FIELD[f]] === "ia") {
+      return <small className="-mt-2 text-aviso">{AI_HINT}</small>;
+    }
+    return null;
   }
 
   // Meio veio do padrão: aviso leve que abre a escolha do meio ao tocar.
@@ -270,6 +339,11 @@ export function DraftCard({
 
   return (
     <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground">
+      {origin && (
+        <p className="m-0 text-xs text-muted-foreground">
+          {origin === "rules" ? "Lido pelas regras" : "Lido pela IA"}
+        </p>
+      )}
       {isIncome && (
         <p className="m-0 font-display text-sm font-semibold text-entrada">
           Entrada
@@ -278,24 +352,31 @@ export function DraftCard({
       <label className="flex flex-col gap-2 font-semibold">
         Valor (R$)
         <Input
+          ref={amountRef}
           inputMode="decimal"
-          className={`font-display ${isIncome ? "text-entrada" : "text-valor"}`}
+          {...doubtProps("amount")}
+          className={`font-display ${isIncome ? "text-entrada" : "text-valor"} ${isDoubtful("amount") ? DOUBT_CLASS : ""}`}
           value={values.amount}
           onChange={(e) => set("amount", e.target.value)}
         />
       </label>
+      {doubtHint("amount")}
       <label className="flex flex-col gap-2 font-semibold">
         Descrição
         <Input
+          ref={descriptionRef}
+          {...doubtProps("description")}
           value={values.description}
           onChange={(e) => set("description", e.target.value)}
         />
       </label>
+      {doubtHint("description")}
       {!isIncome && (
         <label className="flex flex-col gap-2 font-semibold">
           Meio de pagamento
           <Select
             ref={methodRef}
+            {...doubtProps("method")}
             value={values.methodId}
             onChange={(e) => set("methodId", e.target.value)}
           >
@@ -311,21 +392,27 @@ export function DraftCard({
       {!isIncome && methods.length === 0 && (
         <small className="-mt-2 text-aviso">{NO_METHOD_HINT}</small>
       )}
+      {!isIncome && isMissing("method") && doubtHint("method")}
       {!isIncome && methodHint()}
       <label className="flex flex-col gap-2 font-semibold">
         Data
         <Input
+          ref={dateRef}
           type="date"
+          {...doubtProps("date")}
           value={values.date}
           onChange={(e) => set("date", e.target.value)}
         />
       </label>
+      {!isIncome && isMissing("date") && doubtHint("date")}
       {!isIncome && hint("purchase_date")}
       {!isIncome && !isCash && (
         <label className="flex flex-col gap-2 font-semibold">
           Parcelas
           <Input
+            ref={installmentsRef}
             type="number"
+            {...doubtProps("installments")}
             min={1}
             max={MAX_INSTALLMENTS}
             value={values.installments}
@@ -333,6 +420,7 @@ export function DraftCard({
           />
         </label>
       )}
+      {!isIncome && !isCash && doubtHint("installments")}
       {!isIncome && (
         <ScopePicker groups={groups} value={scope} onChange={changeScope} />
       )}
