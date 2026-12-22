@@ -35,21 +35,22 @@ Com n = 30 e acerto perto de 63%, o erro padrão é √(0,63 · 0,37 / 30) ≈ 8
 
 IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do repositório, a virar código na #276).
 
-| | `rules` | `ollama` (`qwen2.5:3b`, CPU) | `ollama` com o ajuste abaixo |
-|---|---|---|---|
-| Acerto exato (posição) | 63,3% (19/30) [46,7%, 80,0%] | 3,3% (1/30) [0,0%, 10,0%] | 13,3% (4/30) [3,3%, 26,7%] |
-| Acerto exato (húngaro) | 63,3% [46,7%, 80,0%] | 3,3% [0,0%, 10,0%] | 13,3% [3,3%, 26,7%] |
-| Valor | 64,7% (22/34) [46,2%, 84,4%] | 47,1% (16/34) [29,4%, 65,6%] | 97,1% (33/34) [90,6%, 100%] |
-| Meio | 64,7% (22/34) [45,9%, 84,4%] | 14,7% (5/34) [2,9%, 29,7%] | 97,1% (33/34) [90,6%, 100%] |
-| Data | 64,7% (22/34) [46,2%, 83,9%] | 29,4% (10/34) [13,9%, 47,1%] | 38,2% (13/34) [20,6%, 55,6%] |
-| Parcelas | 64,7% (22/34) [45,9%, 83,9%] | 55,9% (19/34) [37,1%, 74,3%] | 100% (34/34) |
-| Pessoa | 55,9% (19/34) [37,1%, 75,0%] | 29,4% (10/34) [14,7%, 45,5%] | 44,1% (15/34) [28,1%, 60,6%] |
-| Falha | 26,7% (8/30) [13,3%, 43,3%] | 40,0% (12/30) [23,3%, 56,7%] | 0% (0/30) |
-| Tempo p95 | 0,2 ms | 60,1 s (p50 3,7 s) | 5,9 s (p50 3,3 s) |
+| | `rules` | `ollama` (`qwen2.5:3b`, CPU) | `ollama` com o ajuste abaixo | `ollama` depois da #280 (22/12) |
+|---|---|---|---|---|
+| Acerto exato (posição) | 63,3% (19/30) [46,7%, 80,0%] | 3,3% (1/30) [0,0%, 10,0%] | 13,3% (4/30) [3,3%, 26,7%] | 56,7% (17/30) [40,0%, 73,3%] |
+| Acerto exato (húngaro) | 63,3% [46,7%, 80,0%] | 3,3% [0,0%, 10,0%] | 13,3% [3,3%, 26,7%] | 56,7% [40,0%, 73,3%] |
+| Valor | 64,7% (22/34) [46,2%, 84,4%] | 47,1% (16/34) [29,4%, 65,6%] | 97,1% (33/34) [90,6%, 100%] | 94,1% (32/34) [84,8%, 100%] |
+| Meio | 64,7% (22/34) [45,9%, 84,4%] | 14,7% (5/34) [2,9%, 29,7%] | 97,1% (33/34) [90,6%, 100%] | 97,1% (33/34) [90,3%, 100%] |
+| Data | 64,7% (22/34) [46,2%, 83,9%] | 29,4% (10/34) [13,9%, 47,1%] | 38,2% (13/34) [20,6%, 55,6%] | 61,8% (21/34) [44,1%, 78,8%] |
+| Parcelas | 64,7% (22/34) [45,9%, 83,9%] | 55,9% (19/34) [37,1%, 74,3%] | 100% (34/34) | 97,1% (33/34) [90,6%, 100%] |
+| Pessoa | 55,9% (19/34) [37,1%, 75,0%] | 29,4% (10/34) [14,7%, 45,5%] | 44,1% (15/34) [28,1%, 60,6%] | 97,1% (33/34) [91,2%, 100%] |
+| Falha | 26,7% (8/30) [13,3%, 43,3%] | 40,0% (12/30) [23,3%, 56,7%] | 0% (0/30) | 0% (0/30) |
+| Tempo p95 | 0,2 ms | 60,1 s (p50 3,7 s) | 5,9 s (p50 3,3 s) | 4,4 s (p50 2,5 s) |
 
 - O acerto da lista pelo húngaro saiu igual ao por posição em todos os casos; no Ollama, o húngaro sobe meio e data em 1 rascunho cada (c22: o rascunho certo veio em segundo, atrás de um que não existia). O caso só conta como certo se a lista inteira bate, então o exato não muda.
 - **Ajuste só para medir** (não está no código): todos os campos do item como `required` no JSON Schema enviado ao modelo e `num_predict: 512`. A coluna serve para dimensionar a #280, que corrige o provedor; não é a base.
-- McNemar no acerto exato: `rules` × `ollama`, só `rules` acerta 19 e só `ollama` 1 (p < 0,0001); `rules` × `ollama` ajustado, 17 contra 2 (p = 0,0007). Hoje o parser de regras acerta mais casos inteiros que o modelo local; o ajustado só ganha em 2 (c16, pessoa citada; c20, sem valor).
+- **Depois da #280** (no código desde 22/12/2026): o ajuste acima, mais `"null"` escrito como texto contado como vazio e meio e pessoa aceitos só quando a frase cita um apelido deles (`schema.validate` recebe a frase). Essa conferência levou a pessoa de 44% para 97% e o acerto exato de 13% para 57%. Valor e parcelas ficaram 1 rascunho abaixo do ajustado (c11 e c22: o modelo copia "15 de sorvete" inteiro em `amount_text`; c29: parcelas na frase falada com valor por extenso). Medido sem outra carga na máquina (load ≈ 2).
+- McNemar no acerto exato: `rules` × `ollama`, só `rules` acerta 19 e só `ollama` 1 (p < 0,0001); `rules` × `ollama` ajustado, 17 contra 2 (p = 0,0007). Hoje o parser de regras acerta mais casos inteiros que o modelo local; o ajustado só ganha em 2 (c16, pessoa citada; c20, sem valor). `rules` × `ollama` depois da #280: 9 contra 7 (p = 0,80), empate; o modelo ganha em dois gastos (c13, c14), pessoa citada (c15, c16, c17), sem valor (c20) e valor por extenso (c28).
 - Tempo medido numa máquina de 16 núcleos com outra carga rodando (load ≈ 12): serve para comparar as colunas, não como número de produção.
 
 #### Catálogo dos erros
@@ -62,8 +63,8 @@ IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do rep
 `ollama`:
 - **Tempo esgotado** (12 casos, 40%): sem limite de tokens, o modelo entra em repetição dentro de um campo de texto (`"person": "Fulana, Beltrano, null, null, null, ..."`) até os 60 s do cliente; a cascata trata como `ProviderUnavailable` e passa adiante. Com `num_predict`, zero.
 - **Campo omitido** (meio 15%, descrição 0%): o schema não marca nenhum campo como obrigatório e, com a gramática do Ollama, o modelo pequeno pula `description` e `method`. Com `required`, o meio vai a 97%.
-- **Pessoa inventada** (só no ajustado, 19 rascunhos): obrigado a preencher `person`, o modelo põe um nome da lista quando a frase não cita ninguém (13 vezes `fulana`, 6 `beltrano`). O código aceita, porque o id existe. Pede `required` só com `null` explícito no prompt, ou ficar fora do `required`.
-- **Data ilegível** (19 rascunhos no ajustado): `date_text` vem preenchido com algo que `parse_date_pt` não lê; a data fica vazia e o campo é marcado para conferir (o destaque é a #39). Em c12 ("... e 15 de pão no débito") o modelo usou o "15" do valor como data e os dois rascunhos foram para 15/12.
+- **Pessoa inventada** (só no ajustado, 19 rascunhos): obrigado a preencher `person`, o modelo põe um nome da lista quando a frase não cita ninguém (13 vezes `fulana`, 6 `beltrano`). O código aceita, porque o id existe. Nem o prompt nem tirar `person` do `required` resolveram (medido: continuou em 41%); a #280 resolve no código, recusando nome que a frase não cita. Sobra 1 rascunho (c30, dois gastos: o nome citado para um foi posto também no outro).
+- **Data ilegível** (19 rascunhos no ajustado): `date_text` vem preenchido com algo que `parse_date_pt` não lê; a data fica vazia e o campo é marcado para conferir (o destaque é a #39). Depois da #280 continua o erro mais comum (12 rascunhos), agora sem o `"null"` em texto: `"10"` para "dia 10" e um número tirado do valor. Em c12 ("... e 15 de pão no débito") o modelo usou o "15" do valor como data e os dois rascunhos foram para 15/12.
 - **Um gasto virando dois** (c22, sem ajuste): a frase tem um gasto só e voltaram dois rascunhos.
 
 ### Invariantes do cálculo
