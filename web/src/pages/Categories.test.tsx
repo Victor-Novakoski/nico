@@ -166,15 +166,35 @@ describe("Categories", () => {
     render(<Categories />);
     await screen.findByText("Transporte");
     fireEvent.click(screen.getByRole("button", { name: "Apagar Transporte" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
     expect(
       await screen.findByText("Apague as subcategorias antes"),
     ).toBeInTheDocument();
     expect(screen.getByText("Transporte")).toBeInTheDocument();
   });
 
-  it("apaga uma categoria sem filhas", async () => {
+  it("apagar pede confirmação e cancelar não chama a API", async () => {
     const state = { tree: [FOOD] };
-    mockApi(state, {
+    const fn = mockApi(state);
+    render(<Categories />);
+    await screen.findByText("Alimentação");
+    fireEvent.click(screen.getByRole("button", { name: "Apagar Alimentação" }));
+    expect(
+      screen.getByText("Apagar Alimentação? As compras ficam sem categoria."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(
+      screen.queryByText("Apagar Alimentação? As compras ficam sem categoria."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Alimentação")).toBeInTheDocument();
+    expect(fn.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(
+      false,
+    );
+  });
+
+  it("apaga uma categoria sem filhas depois de confirmar", async () => {
+    const state = { tree: [FOOD] };
+    const fn = mockApi(state, {
       "DELETE /api/categories/c1": () => {
         state.tree = [];
         return new Response(null, { status: 204 });
@@ -183,9 +203,15 @@ describe("Categories", () => {
     render(<Categories />);
     await screen.findByText("Alimentação");
     fireEvent.click(screen.getByRole("button", { name: "Apagar Alimentação" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
     await waitFor(() =>
       expect(screen.queryByText("Alimentação")).not.toBeInTheDocument(),
     );
+    expect(
+      fn.mock.calls.some(
+        ([p, init]) => p === "/api/categories/c1" && init?.method === "DELETE",
+      ),
+    ).toBe(true);
   });
 
   it("escopo vazio oferece as categorias iniciais", async () => {
