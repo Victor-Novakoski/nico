@@ -35,6 +35,8 @@ export function Categories() {
   const [addingTo, setAddingTo] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  // Categoria com a confirmação de apagar aberta (id).
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const groupId = scope === "" ? null : scope;
@@ -117,6 +119,7 @@ export function Categories() {
   }
 
   function handleDelete(node: CategoryNode) {
+    setConfirmDeleteId(null);
     return run(async () => {
       await apiFetch(`/api/categories/${encodeURIComponent(node.id)}`, {
         method: "DELETE",
@@ -135,12 +138,14 @@ export function Categories() {
 
   function startAdd(id: string) {
     setRenaming(null);
+    setConfirmDeleteId(null);
     setAddingTo(id);
     setDraft("");
   }
 
   function startRename(node: CategoryNode) {
     setAddingTo(null);
+    setConfirmDeleteId(null);
     setRenaming(node.id);
     setDraft(node.name);
   }
@@ -192,17 +197,47 @@ export function Categories() {
               >
                 Renomear
               </Button>
+              {confirmDeleteId !== node.id && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label={`Apagar ${node.name}`}
+                  disabled={busy}
+                  onClick={() => {
+                    setError(null);
+                    setConfirmDeleteId(node.id);
+                  }}
+                >
+                  Apagar
+                </Button>
+              )}
+            </span>
+          </div>
+        )}
+        {renaming !== node.id && confirmDeleteId === node.id && (
+          <div className="flex flex-col gap-2">
+            <p className="m-0">
+              Apagar {node.name}? As compras ficam sem categoria.
+            </p>
+            <div className="flex gap-2">
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
-                aria-label={`Apagar ${node.name}`}
+                variant="destructive"
                 disabled={busy}
                 onClick={() => handleDelete(node)}
               >
                 Apagar
               </Button>
-            </span>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirmDeleteId(null)}
+              >
+                Cancelar
+              </Button>
+            </div>
           </div>
         )}
       </div>
@@ -226,6 +261,7 @@ export function Categories() {
               setScope(e.target.value);
               setAddingTo(null);
               setRenaming(null);
+              setConfirmDeleteId(null);
               setError(null);
             }}
           >
