@@ -12,6 +12,15 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 .venv/bin/uvicorn nico.app:app --reload   # roda local; teste: curl localhost:8000/api/health
 ```
 
+## Evals
+
+A partir da raiz; `--set real` lê `evals/real/frases.jsonl`, fora do git, e nunca imprime as frases (decisão 005). A CI roda o de regras com notas mínimas (`.github/workflows/ci.yml`).
+
+```
+backend/.venv/bin/python -m nico.evals --set examples --provider rules
+backend/.venv/bin/python -m nico.evals --set examples --provider ollama --limit 10   # Ollama local
+```
+
 ## Banco de teste
 
 Os testes de banco usam um Postgres descartável, lido de `NICO_TEST_DATABASE_URL`. Sem a variável, esses testes são pulados (o resto roda normal).

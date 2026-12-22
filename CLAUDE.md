@@ -8,29 +8,7 @@ PWA em React + Vite + TypeScript · um backend só em Python (FastAPI + Pydantic
 
 ## Comandos
 
-Backend (detalhes em `backend/CLAUDE.md`), a partir da raiz:
-
-```
-python3 -m venv backend/.venv && backend/.venv/bin/pip install -e "backend[dev]"
-backend/.venv/bin/pytest backend -q
-backend/.venv/bin/ruff check backend && backend/.venv/bin/ruff format --check backend
-```
-
-Web (`web/`, Node 22), a partir da raiz:
-
-```
-npm --prefix web ci
-npm --prefix web run dev      # proxy de /api para localhost:8000
-npm --prefix web run lint && npm --prefix web run format:check
-npm --prefix web test && npm --prefix web run build
-```
-
-Evals (a partir da raiz; `--set real` lê `evals/real/frases.jsonl`, fora do git, e nunca imprime as frases):
-
-```
-backend/.venv/bin/python -m nico.evals --set examples --provider rules
-backend/.venv/bin/python -m nico.evals --set examples --provider ollama --limit 10   # Ollama local
-```
+Cada módulo tem os seus: backend, migrações e evals em `backend/CLAUDE.md`; app em `web/CLAUDE.md`; testes de ponta a ponta em `e2e/CLAUDE.md`.
 
 ## Como se orientar
 
