@@ -17,7 +17,7 @@ Da sua máquina, na raiz do repositório. O endereço é digitado sem aparecer, 
 python3 -m venv backend/.venv && backend/.venv/bin/pip install -e backend
 read -rsp "Endereço direto do Neon: " DATABASE_URL && export DATABASE_URL
 backend/.venv/bin/python -m nico.migrate
-backend/.venv/bin/python -m nico.create_user <usuario> "<Nome da pessoa>"
+backend/.venv/bin/python -m nico.create_user <email> "<Nome da pessoa>"
 unset DATABASE_URL
 ```
 
@@ -51,5 +51,5 @@ Antes de ligar a IA, veja `docs/LIMITES.md` (no Groq, ligar *Zero Data Retention
 - `https://<endereço>/api/health` responde `{"ok":true}` e `/` abre o app.
 - `/docs` e `/api/me` sem login não mostram nada (404 e 401).
 - Login, um lançamento, sair.
-- Limite do login por IP (só depois da #240): errar a senha até bloquear e, em outra rede (dados do celular), entrar normalmente. Repetir mandando um `X-Forwarded-For` inventado: o bloqueio tem que continuar.
+- Limite do login por IP: errar a senha até bloquear e, em outra rede (dados do celular), entrar normalmente. Repetir mandando um `X-Forwarded-For` inventado: o bloqueio tem que continuar.
 - Primeiro acesso depois de um tempo parado: se der erro 500 uma vez, é conexão velha no pool (o Neon dorme); abrir uma issue.

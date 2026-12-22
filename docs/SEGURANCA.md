@@ -17,7 +17,7 @@ Issue #161. Equipe de segurança em modo completo: especialista (OWASP), atacant
 | Achado | Severidade | Decisão |
 |---|---|---|
 | Login aceita campos de qualquer tamanho e guarda todo usuário errado em memória, sem teto | alta | corrigido no #251 (#239) |
-| Limite do login só por usuário: um terceiro bloqueia a dona da conta; sem limite por IP | média | #240 (depende do IP real atrás do proxy) |
+| Limite do login só por usuário: um terceiro bloqueia a dona da conta; sem limite por IP | média | corrigido no #240: bloqueio por IP e por e-mail+IP; sob ataque de muitos IPs, uma tentativa por IP (riscos que sobram abaixo) |
 | Sessão sem revogação (logout só apaga o cookie; vale 30 dias) | média | #241 |
 | Parcelas, pesos e valores sem teto (trabalho sem limite ou erro 500) | média | #242 |
 | Compra de grupo entra no saldo sem quem deve concordar; devedor registra acerto sem o recebedor confirmar | média | #243, decisão de produto do victor |
@@ -28,7 +28,9 @@ Issue #161. Equipe de segurança em modo completo: especialista (OWASP), atacant
 | Conta fixa de grupo fica sem quem a encerre quando o criador sai | baixa | #248 |
 | Cadastro por convite revela que um usuário existe (exige token válido) | baixa | #249, resolvido pela decisão 015 (aceito para e-mail) |
 | Casos de teste que faltam (isolamento de renda e contas, privacidade em dois grupos, convite vencido logado) | — | #250 |
-| Limite do convite por IP vira global atrás de proxy | média | já anotado no código; entra na configuração da hospedagem |
+| Limite do convite por IP vira global atrás de proxy | média | corrigido no #42 (`nico.client_ip`); conferir no primeiro deploy |
+
+**Riscos que sobram no login (#240):** os contadores são por instância e zeram quando ela reinicia; muitos pedidos ao mesmo tempo passam alguns além do limite; quem tem 6 IPs ou mais consegue pôr um e-mail no modo de uma tentativa por IP, e aí a dona que errar a senha uma vez espera 15 minutos naquele IP; quem tem muitos IPs ainda ganha um chute por IP a cada 15 minutos; quem divide o IP com o atacante (mesma rede ou CGNAT) é bloqueado junto.
 
 **Contra a maioria:** os três pareceres deram média ao login; a líder subiu para alta porque, sem login nenhum, um usuário de 1 MB por requisição enche a memória da instância em poucas centenas de chamadas, e a correção é pequena. Já "dívida sem consentimento" ficou média e não alta: o grupo é uma casa que se convida, e a regra é de produto (decisão 013), não falha de código.
 
