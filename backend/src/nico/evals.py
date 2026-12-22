@@ -10,7 +10,10 @@ casos, nomes de campos e o nome do tipo da exceção (nunca a mensagem).
 from __future__ import annotations
 
 import argparse
+import math
+import random
 import time
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -90,6 +93,11 @@ class Report:
     failures: int
     mean_seconds: float
     failing: list[CaseResult]  # casos com alguma falha de campo, contagem ou exceção
+    p50_seconds: float = 0.0
+    p95_seconds: float = 0.0
+    failure_types: dict[str, int] = field(default_factory=dict)  # nome do tipo -> casos
+    # IC 95% por bootstrap de casos: "exact" e cada campo -> (baixo, alto), em fração 0..1.
+    intervals: dict[str, tuple[float, float]] = field(default_factory=dict)
 
 
 def _description_ok(expected: str | None, predicted: str | None) -> bool:
@@ -114,11 +122,16 @@ def compare(
     failure: str | None = None,
     seconds: float = 0.0,
 ) -> CaseResult:
-    """Compara por índice: o i-ésimo esperado contra o i-ésimo previsto.
+    """Casa esperados e previstos pelo algoritmo húngaro (decisão 014).
 
-    Esperado sem previsto correspondente erra todos os campos; previsto a mais não
-    entra nos campos, só no `count_mismatch`.
+    O custo de um par é o número de `EXACT_FIELDS` que diferem, então a ordem dos
+    rascunhos não importa. Os campos são contados só nos pares casados; esperado sem
+    par erra todos os campos; previsto a mais não entra nos campos, só no
+    `count_mismatch`. O caso é exato se o número de rascunhos bate, não houve falha e
+    todo par casado tem custo 0.
     """
+    from scipy.optimize import linear_sum_assignment  # só no dev: nico em produção não precisa
+
     expected = case.expected
     result = CaseResult(
         case_id=case.id,
@@ -130,9 +143,17 @@ def compare(
         failure=failure,
         seconds=seconds,
     )
+    pairs: dict[int, int] = {}
+    if expected and predicted:
+        cost = [
+            [sum(not _field_ok(f, want, got) for f in EXACT_FIELDS) for got in predicted]
+            for want in expected
+        ]
+        rows, cols = linear_sum_assignment(cost)
+        pairs = {int(r): int(c) for r, c in zip(rows, cols, strict=True)}
     failed: set[str] = set()
     for index, want in enumerate(expected):
-        got = predicted[index] if index < len(predicted) else None
+        got = predicted[pairs[index]] if index in pairs else None
         for name in FIELDS:
             result.total[name] += 1
             if got is not None and _field_ok(name, want, got):
@@ -141,6 +162,44 @@ def compare(
                 failed.add(name)
     result.failed_fields = [f for f in FIELDS if f in failed]
     return result
+
+
+BOOTSTRAP_RESAMPLES = 2000
+BOOTSTRAP_SEED = 42
+
+
+def percentile(values: Sequence[float], q: float) -> float:
+    """Percentil `q` (0 a 100) por posto mais próximo: o menor valor com pelo menos
+    `q`% dos dados até ele (índice `ceil(q/100 * n)`, base 1). Sem dados, 0.0.
+
+    Ex.: 20 tempos, p95 é o 19º menor; com 10 tempos, p95 é o maior.
+    """
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    rank = max(1, math.ceil(q / 100 * len(ordered)))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+def _bootstrap_intervals(results: Sequence[CaseResult]) -> dict[str, tuple[float, float]]:
+    """IC 95% (percentis 2,5 e 97,5) por reamostragem de casos, `random.Random(42)`."""
+    if not results:
+        return {}
+    rng = random.Random(BOOTSTRAP_SEED)
+    n = len(results)
+    samples: dict[str, list[float]] = {name: [] for name in ("exact", *FIELDS)}
+    for _ in range(BOOTSTRAP_RESAMPLES):
+        picked = [results[rng.randrange(n)] for _ in range(n)]
+        samples["exact"].append(sum(r.exact for r in picked) / n)
+        for name in FIELDS:
+            total = sum(r.total.get(name, 0) for r in picked)
+            if total:
+                samples[name].append(sum(r.correct.get(name, 0) for r in picked) / total)
+    return {
+        name: (percentile(vals, 2.5), percentile(vals, 97.5))
+        for name, vals in samples.items()
+        if vals
+    }
 
 
 def summarize(results: Sequence[CaseResult]) -> Report:
@@ -160,11 +219,22 @@ def summarize(results: Sequence[CaseResult]) -> Report:
         failures=sum(1 for r in results if r.failure is not None),
         mean_seconds=(sum(r.seconds for r in results) / count) if count else 0.0,
         failing=[r for r in results if r.failure or r.count_mismatch or r.failed_fields],
+        p50_seconds=percentile([r.seconds for r in results], 50),
+        p95_seconds=percentile([r.seconds for r in results], 95),
+        failure_types=dict(Counter(r.failure for r in results if r.failure).most_common()),
+        intervals=_bootstrap_intervals(results),
     )
 
 
 def _pct(correct: int, total: int) -> str:
     return f"{100 * correct / total:.1f}%" if total else "n/a"
+
+
+def _ci(report: Report, key: str) -> str:
+    interval = report.intervals.get(key)
+    if interval is None:
+        return ""
+    return f" IC95% [{100 * interval[0]:.1f}%, {100 * interval[1]:.1f}%]"
 
 
 def format_report(report: Report, show_text: bool, title: str = "") -> str:
@@ -173,14 +243,20 @@ def format_report(report: Report, show_text: bool, title: str = "") -> str:
     lines.append("Acerto por campo:")
     for name in FIELDS:
         c, t = report.correct[name], report.total[name]
-        lines.append(f"  {name}: {_pct(c, t)} ({c}/{t})")
+        lines.append(f"  {name}: {_pct(c, t)} ({c}/{t}){_ci(report, name)}")
     lines.append(
         f"Acerto exato (todos os campos menos descrição): {_pct(report.exact, report.cases)}"
-        f" ({report.exact}/{report.cases})"
+        f" ({report.exact}/{report.cases}){_ci(report, 'exact')}"
     )
     lines.append(f"Casos com número de rascunhos errado: {report.count_mismatches}")
     lines.append(f"Falhas (erro do provedor ou frase não entendida): {report.failures}")
-    lines.append(f"Tempo médio por caso: {report.mean_seconds * 1000:.1f} ms")
+    if report.failure_types:
+        by_type = ", ".join(f"{name}: {n}" for name, n in report.failure_types.items())
+        lines.append(f"Falhas por tipo: {by_type}")
+    lines.append(
+        f"Tempo por caso: média {report.mean_seconds * 1000:.1f} ms,"
+        f" p50 {report.p50_seconds * 1000:.1f} ms, p95 {report.p95_seconds * 1000:.1f} ms"
+    )
     if report.failing:
         lines.append("Casos com problema:")
         for r in report.failing:

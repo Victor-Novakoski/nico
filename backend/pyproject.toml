@@ -10,7 +10,7 @@ requires-python = ">=3.12"
 dependencies = ["fastapi>=0.121", "uvicorn", "pydantic", "psycopg[binary]", "psycopg-pool", "httpx", "python-multipart"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "httpx"]
+dev = ["pytest", "ruff", "httpx", "hypothesis", "scipy"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
