@@ -9,13 +9,14 @@ A IA só extrai trechos: valor, data, parcelas, meio e pessoa saem de `ai.schema
 import logging
 import re
 import unicodedata
+from datetime import datetime
 from typing import Annotated, Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from pydantic import AfterValidator, BaseModel, StringConstraints
 
-from nico import config, dates, rules, scope
+from nico import categories, config, dates, rules, scope
 from nico.ai.audio import MAX_AUDIO_BYTES, AudioRejected, check_audio
 from nico.ai.base import AllProvidersFailed, ProviderConfigError
 from nico.ai.cascade import Cascade, build_cascade
@@ -81,6 +82,8 @@ class DraftOut(BaseModel):
     person_id: str
     purchase_date: str
     installments: int
+    # Sugerida pelo histórico da pessoa e dos grupos dela; sources["category_id"] = "historico".
+    category_id: str | None = None
     missing: list[str]
     # Campo -> "frase" (veio do texto) ou "padrao" (as regras assumiram o valor).
     # Campo sem valor (descrição vazia, meio não reconhecido, sem principal) não aparece.
@@ -135,6 +138,38 @@ def _load_aliases(
         if name:
             aliases.setdefault(name, method_id)
     return aliases, kinds
+
+
+def _load_category_rules(
+    conn: psycopg.Connection, person_id: str
+) -> dict[str, tuple[str, datetime]]:
+    """{palavra: (id da categoria, updated_at)} das regras da pessoa e dos grupos dela.
+
+    Só esses escopos (decisão 013). Na mesma palavra, vale a regra mais recente.
+    """
+    rules_by_word: dict[str, tuple[str, datetime]] = {}
+    for word, category_id, updated_at in conn.execute(
+        "select word, category_id::text, updated_at from category_rule"
+        " where person_id = %(me)s or group_id in"
+        " (select group_id from group_member where person_id = %(me)s)"
+        " order by updated_at, category_id",
+        {"me": person_id},
+    ):
+        rules_by_word[word] = (category_id, updated_at)
+    return rules_by_word
+
+
+def _suggest_categories(drafts: list[DraftOut], conn: psycopg.Connection, person_id: str) -> None:
+    rule_map = _load_category_rules(conn, person_id)
+    if not rule_map:
+        return
+    for draft in drafts:
+        if draft.kind != "gasto" or draft.category_id is not None:
+            continue
+        suggested = categories.suggest(draft.description, rule_map)
+        if suggested is not None:
+            draft.category_id = suggested
+            draft.sources["category_id"] = "historico"
 
 
 def _segments(text: str) -> list[str]:
@@ -329,6 +364,7 @@ def _parse_text(
         )
         out.spans = _find_spans(segment, offset, out, aliases)
         drafts.append(out)
+    _suggest_categories(drafts, conn, user.person_id)
     return ParseOut(understood=True, drafts=drafts, origin="rules")
 
 
@@ -367,6 +403,7 @@ def _parse_with_ai(
     drafts = [_ai_draft_out(d, kinds, default_method_id, user) for d in ai_drafts]
     for out in drafts:
         out.spans = _find_spans(text, 0, out, aliases)
+    _suggest_categories(drafts, conn, user.person_id)
     return ParseOut(understood=True, drafts=drafts, origin=origin)
 
 

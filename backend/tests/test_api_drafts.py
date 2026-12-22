@@ -51,6 +51,7 @@ def test_simple_sentence_with_alias(logged_client):
             "person_id": logged_client.get("/api/me").json()["person_id"],
             "purchase_date": "2026-11-25",
             "installments": 3,
+            "category_id": None,
             "missing": [],
             "sources": {
                 "amount_cents": "frase",
