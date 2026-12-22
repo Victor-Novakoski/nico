@@ -66,14 +66,16 @@ const INITIAL: DraftValues = {
 };
 
 function renderCard(
-  sources: Record<string, "frase" | "padrao">,
+  sources: api.DraftSources,
   groups: GroupDetail[] = [GROUP],
   onSave = vi.fn(() => Promise.resolve()),
+  extra: { missing?: string[]; origin?: string } = {},
 ) {
   return render(
     <DraftCard
       initial={INITIAL}
       sources={sources}
+      {...extra}
       methods={METHODS}
       personId="p1"
       groups={groups}
@@ -84,6 +86,38 @@ function renderCard(
 
 describe("DraftCard", () => {
   beforeEach(() => localStorage.clear());
+
+  it("campo em missing fica inválido, com aviso e foco no primeiro", () => {
+    renderCard({}, [GROUP], undefined, {
+      missing: ["description", "amount"],
+    });
+    const desc = screen.getByLabelText("Descrição");
+    expect(desc.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getByLabelText("Valor (R$)").getAttribute("aria-invalid"),
+    ).toBe("true");
+    expect(screen.getAllByText("Não entendi, preencha.")).toHaveLength(2);
+    expect(document.activeElement).toBe(desc);
+    expect(
+      screen.getByLabelText("Data").getAttribute("aria-invalid"),
+    ).toBeNull();
+  });
+
+  it("campo chutado pela IA ganha destaque e aviso, sem ser inválido", () => {
+    renderCard({ description: "ia" }, [GROUP], undefined, { origin: "groq" });
+    const desc = screen.getByLabelText("Descrição");
+    expect(desc.className).toContain("border-aviso");
+    expect(desc.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.getByText("Palpite da IA, confira.")).toBeTruthy();
+  });
+
+  it("mostra a origem: regras ou IA", () => {
+    const { unmount } = renderCard({}, [GROUP], undefined, { origin: "rules" });
+    expect(screen.getByText("Lido pelas regras")).toBeTruthy();
+    unmount();
+    renderCard({}, [GROUP], undefined, { origin: "groq" });
+    expect(screen.getByText("Lido pela IA")).toBeTruthy();
+  });
 
   it("meio vindo do padrão mostra o aviso e foca a escolha ao tocar", () => {
     renderCard({ method_id: "padrao" });
