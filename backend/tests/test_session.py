@@ -142,15 +142,82 @@ def test_logout_requires_login(client):
     assert client.post("/api/logout").status_code == 401
 
 
+OWNER_IP, OTHER_IP = "198.51.100.1", "203.0.113.9"
+
+
+@pytest.fixture
+def behind_proxy(monkeypatch):
+    """Como na hospedagem: o IP vem do cabeçalho."""
+    monkeypatch.setenv("VERCEL", "1")
+
+
+def login_from(client, ip, password=TEST_PASSWORD, email=TEST_EMAIL):
+    return client.post(
+        "/api/login",
+        json={"email": email, "password": password},
+        headers={"X-Forwarded-For": ip},
+    )
+
+
+def fail_from(client, ip, email=TEST_EMAIL):
+    return login_from(client, ip, password="errada-123", email=email)
+
+
 def test_rate_limit_blocks_after_five_failures(client, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(session, "_now", lambda: clock[0])
     for _ in range(5):
         assert login(client, password="errada-123").status_code == 401
-    blocked = login(client)  # até a senha certa fica bloqueada
+    blocked = login(client)  # do mesmo IP, até a senha certa fica bloqueada
     assert blocked.status_code == 429
     clock[0] += session.WINDOW_SECONDS + 1
     assert login(client).status_code == 200
+
+
+def test_third_party_errors_do_not_block_the_owner(client, behind_proxy):
+    for _ in range(5):
+        assert fail_from(client, OTHER_IP).status_code == 401
+    assert login_from(client, OTHER_IP).status_code == 429
+    assert login_from(client, OWNER_IP).status_code == 200
+
+
+def test_forwarded_header_does_not_escape_the_limit_outside_hosting(client, monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    for i in range(5):
+        assert fail_from(client, f"203.0.113.{i}").status_code == 401
+    assert login_from(client, OWNER_IP).status_code == 429
+
+
+def test_ip_limit_covers_many_emails(client, behind_proxy):
+    for i in range(session.MAX_IP_FAILURES):
+        assert fail_from(client, OTHER_IP, f"ninguem-{i}@example.com").status_code == 401
+    assert fail_from(client, OTHER_IP, "outro@example.com").status_code == 429
+    assert login_from(client, OTHER_IP).status_code == 429
+    assert login_from(client, OWNER_IP).status_code == 200
+
+
+def test_attack_from_many_ips_gives_one_try_per_ip(client, behind_proxy):
+    for i in range(session.MAX_EMAIL_FAILURES):
+        assert fail_from(client, f"192.0.2.{i // 5}").status_code == 401
+    assert fail_from(client, OTHER_IP).status_code == 401
+    assert fail_from(client, OTHER_IP).status_code == 429
+    assert login_from(client, OWNER_IP).status_code == 200  # a dona ainda entra
+
+
+def test_one_ip_alone_never_triggers_the_account_limit():
+    # Como em pedidos simultâneos, que passam da checagem antes de qualquer erro ser anotado.
+    for _ in range(session.MAX_EMAIL_FAILURES * 2):
+        session._record_failure(TEST_EMAIL, OTHER_IP)
+    assert len(session._email_failures[TEST_EMAIL]) == session.MAX_FAILURES
+    assert not session._blocked(TEST_EMAIL, OWNER_IP)
+
+
+def test_successful_login_keeps_the_ip_counter(client, behind_proxy):
+    for i in range(session.MAX_IP_FAILURES - 1):
+        assert fail_from(client, OTHER_IP, f"ninguem-{i}@example.com").status_code == 401
+    assert login_from(client, OTHER_IP).status_code == 200
+    assert fail_from(client, OTHER_IP, "outro@example.com").status_code == 401
+    assert fail_from(client, OTHER_IP, "mais-um@example.com").status_code == 429
 
 
 def test_successful_login_resets_counter(client):
@@ -170,18 +237,18 @@ def test_login_rejects_huge_fields_without_counting(client, field, size):
         "/api/login", json={"email": "ana@example.com", "password": "x", field: "a" * size}
     )
     assert response.status_code == 422
-    assert session._failures == {}
+    assert session._ip_failures == {}
 
 
-def test_failure_counter_has_a_ceiling(client, monkeypatch):
-    monkeypatch.setattr(session, "MAX_TRACKED_EMAILS", 3)
+def test_failure_counters_have_a_ceiling(client, monkeypatch):
+    monkeypatch.setattr(session, "MAX_TRACKED", 3)
     for i in range(6):
         assert (
             login(client, email=f"ninguem-{i}@example.com", password="errada-123").status_code
             == 401
         )
-    assert len(session._failures) == 3
-    assert "ninguem-5@example.com" in session._failures
+    assert len(session._email_failures) == len(session._pair_failures) == 3
+    assert "ninguem-5@example.com" in session._email_failures
 
 
 def test_signed_cookie_with_non_uuid_id_is_401(client):
@@ -195,14 +262,14 @@ def test_login_nul_is_422_and_not_counted(client, field):
     r = login(client, **kwargs)
     assert r.status_code == 422
     assert "abc" not in r.text
-    assert not session._failures
+    assert not session._ip_failures
 
 
 def test_login_lone_surrogate_is_422(client):
     raw = '{"email": "a\\ud800", "password": "x"}'
     r = client.post("/api/login", content=raw, headers={"Content-Type": "application/json"})
     assert r.status_code == 422
-    assert not session._failures
+    assert not session._ip_failures
 
 
 def test_login_normalizes_email(client):
@@ -222,7 +289,7 @@ def test_login_invalid_email_is_422_without_echo_or_count(client):
     r = login(client, email="sem-arroba-nenhuma")
     assert r.status_code == 422
     assert r.json() == {"detail": "E-mail inválido"}
-    assert not session._failures
+    assert not session._ip_failures
 
 
 def test_login_never_logs_the_email(client, caplog):
