@@ -197,3 +197,39 @@ def test_category_outside_list_or_blank_is_empty():
     assert with_category("Lazer").category_id is None
     assert with_category("null").category_id is None
     assert with_category(None).category_id is None
+
+
+def parts(text, *items):
+    extraction = Extraction(items=[ExtractedItem(**i) for i in items])
+    return validate(extraction, METHODS, PEOPLE, TODAY, text)
+
+
+def test_installments_put_in_date_text_belong_to_the_item():
+    [d] = parts(
+        "2.500 de geladeira no roxinho em 10x",
+        {"amount_text": "2.500", "method": "roxinho", "date_text": "10x"},
+    )
+    assert d.installments == 10
+    assert d.sources["installments"] == "frase"
+    assert d.purchase_date == TODAY
+
+
+def test_single_item_takes_the_only_nx_of_the_sentence():
+    [d] = parts("89,90 de tenis no roxinho em 3x", {"amount_text": "89,90", "method": "roxinho"})
+    assert d.installments == 3
+
+
+def test_two_items_do_not_guess_installments_from_the_sentence():
+    a, b = parts(
+        "120 no roxinho em 3x e 15 de pao no pix",
+        {"amount_text": "120", "method": "roxinho"},
+        {"amount_text": "15", "method": "pix"},
+    )
+    assert (a.installments, b.installments) == (1, 1)
+
+
+def test_recovered_installments_on_cash_are_refused():
+    [d] = parts(
+        "300 de cadeira no pix em 2x", {"amount_text": "300", "method": "pix", "date_text": "2x"}
+    )
+    assert d.installments == 1 and "installments" in d.missing
