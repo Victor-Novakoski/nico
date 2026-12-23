@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { CardDays } from "../components/CardDays";
+import { EditPaymentMethod } from "../components/EditPaymentMethod";
 import {
   ApiError,
   addAlias,
@@ -45,6 +47,8 @@ export function PaymentMethods({ personId }: Props) {
   const [closingDay, setClosingDay] = useState("");
   const [dueDay, setDueDay] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [aliasDrafts, setAliasDrafts] = useState<Record<string, string>>({});
   const [aliasError, setAliasError] = useState<{
@@ -135,7 +139,31 @@ export function PaymentMethods({ personId }: Props) {
               key={m.id}
               className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground"
             >
-              <strong className="font-display text-lg">{m.name}</strong>
+              {editingId === m.id ? (
+                <EditPaymentMethod
+                  method={m}
+                  onSaved={(updated) => {
+                    setMethods((list) => replaceMethod(list, updated));
+                    setEditingId(null);
+                  }}
+                  onCancel={() => setEditingId(null)}
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="min-w-0 font-display text-lg break-words">
+                    {m.name}
+                  </strong>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Editar ${m.name}`}
+                    onClick={() => setEditingId(m.id)}
+                  >
+                    Editar
+                  </Button>
+                </div>
+              )}
               <p className="my-1 text-muted-foreground">
                 {KIND_LABELS[m.kind]}
                 {m.kind === "credito" &&
@@ -217,34 +245,13 @@ export function PaymentMethods({ personId }: Props) {
           ))}
         </Select>
         {kind === "credito" && (
-          <>
-            <label htmlFor="pm-closing" className="font-semibold">
-              Dia de fechamento (1 a 31)
-            </label>
-            <Input
-              id="pm-closing"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={31}
-              required
-              value={closingDay}
-              onChange={(e) => setClosingDay(e.target.value)}
-            />
-            <label htmlFor="pm-due" className="font-semibold">
-              Dia de vencimento (1 a 31)
-            </label>
-            <Input
-              id="pm-due"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={31}
-              required
-              value={dueDay}
-              onChange={(e) => setDueDay(e.target.value)}
-            />
-          </>
+          <CardDays
+            idPrefix="pm"
+            closingDay={closingDay}
+            dueDay={dueDay}
+            onClosingDay={setClosingDay}
+            onDueDay={setDueDay}
+          />
         )}
         {error && (
           <p role="alert" className="m-0 text-destructive">

@@ -22,3 +22,4 @@ O total de cada pessoa numa fatura é a soma das parcelas daquela fatura vezes a
 
 - **TODO: confirmar com faturas reais** o que acontece com compra feita no próprio dia do fechamento e para qual parcela vai o centavo que sobra na divisão. Pode variar por banco; vira regra testada quando confirmado.
 - Renda, resumo do mês e importação de fatura ficam para depois, sem mudar esse modelo.
+- **Editar os dias (2026-12-23):** se o banco mudou a data, as faturas gravadas ficam como estão. Se o cadastro estava errado, a pessoa escolhe refazer: as faturas do cartão são apagadas e recalculadas com os dias novos; compras e valores não mudam.
