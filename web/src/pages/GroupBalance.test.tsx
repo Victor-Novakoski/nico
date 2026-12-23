@@ -412,3 +412,38 @@ describe("GroupBalance", () => {
     expect(onBack).toHaveBeenCalled();
   });
 });
+
+describe("GroupBalance: compra em andamento", () => {
+  const bought = (id: string, description: string, first?: number) => ({
+    id,
+    description,
+    purchase_date: "2026-03-05",
+    total_cents: 40000,
+    installments: 10,
+    first_installment: first,
+    status: "conferido",
+    paid_by: { person_id: "p1", name: "Ana" },
+    shares: [],
+  });
+
+  it("mostra as parcelas que faltam no lugar de 10x", async () => {
+    mockApi({
+      "GET /api/groups/g1/balance": () => jsonResponse(200, balanceOf([])),
+      [`GET ${PURCHASES_PATH(NOW.getFullYear(), NOW.getMonth() + 1)}`]: () =>
+        jsonResponse(200, [
+          bought("a", "Geladeira", 3),
+          bought("b", "Sofá", 10),
+          bought("c", "Fogão", 1),
+          bought("d", "Mesa"),
+        ]),
+    });
+    renderBalance();
+    const item = async (text: string) =>
+      (await screen.findByText(text)).closest("li")!;
+    expect(await item("Geladeira")).toHaveTextContent("parcelas 3 a 10");
+    expect(await item("Geladeira")).not.toHaveTextContent("10x");
+    expect(await item("Sofá")).toHaveTextContent("parcela 10 de 10");
+    expect(await item("Fogão")).toHaveTextContent("10x");
+    expect(await item("Mesa")).toHaveTextContent("10x");
+  });
+});
