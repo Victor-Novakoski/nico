@@ -52,6 +52,20 @@ def test_parse_rejected(text):
         parse_brl(text)
 
 
+@pytest.mark.parametrize(
+    ("text", "cents"),
+    [("doze e cinquenta", 1250), ("Cinquenta reais", 5000), ("cinquenta centavos", 50)],
+)
+def test_parse_spelled_amount(text, cents):
+    assert parse_brl(text) == cents
+
+
+@pytest.mark.parametrize("text", ["doze e cinco", "R$ doze", "-cinco", "12 e cinquenta"])
+def test_parse_rejects_ambiguous_spelled(text):
+    with pytest.raises(ValueError):
+        parse_brl(text)
+
+
 def test_parse_rejects_non_string():
     with pytest.raises(ValueError):
         parse_brl(None)  # type: ignore[arg-type]

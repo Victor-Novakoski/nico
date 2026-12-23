@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from nico.spelled import parse_spelled
+
 _BRL_RE = re.compile(
     r"""
     ^
@@ -23,7 +25,8 @@ _BRL_RE = re.compile(
 def parse_brl(text: str) -> int:
     """Converte um valor escrito em reais (pt-BR) em centavos inteiros.
 
-    Aceita `120`, `120,50`, `15,5`, `1.234,56`, `R$ 15`, `R$15,00`, `15 reais`, `0,99`.
+    Aceita `120`, `120,50`, `15,5`, `1.234,56`, `R$ 15`, `R$15,00`, `15 reais`, `0,99`
+    e, se não houver algarismos, o valor por extenso ("doze e cinquenta", ver `spelled`).
     Recusa vazio, negativo, texto sem número, mais de 2 casas decimais e o formato
     americano (`1,234.56`) com ValueError.
     """
@@ -31,7 +34,10 @@ def parse_brl(text: str) -> int:
         raise ValueError(f"valor inválido: {text!r}")
     match = _BRL_RE.match(text.strip())
     if match is None:
-        raise ValueError(f"valor em reais inválido: {text!r}")
+        try:
+            return parse_spelled(text)
+        except ValueError:
+            raise ValueError(f"valor em reais inválido: {text!r}") from None
     frac = match.group("frac") or ""
     if len(frac) > 2:
         raise ValueError(f"no máximo 2 casas decimais: {text!r}")
