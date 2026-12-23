@@ -5,12 +5,14 @@ import { isOngoing, remaining } from "@/lib/purchase";
 import {
   ApiError,
   getGroup,
+  listCategories,
   listGroups,
   listPaymentMethods,
   listPendingIncomes,
   listPurchases,
   updateIncome,
   updatePurchase,
+  type Category,
   type GroupDetail,
   type Income,
   type PaymentMethod,
@@ -66,6 +68,22 @@ export function Pending({ personId = null, onCountChange }: Props) {
   const [groups, setGroups] = useState<GroupDetail[]>([]);
   const [groupsFailed, setGroupsFailed] = useState(false);
   const [groupsTry, setGroupsTry] = useState(0);
+  const [categories, setCategories] = useState<Category[]>([]);
+
+  // À parte: sem as categorias ainda dá para conferir e editar.
+  useEffect(() => {
+    let active = true;
+    listCategories()
+      .then((list) => {
+        if (active) setCategories(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (active) setCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Os grupos (com membros) carregam à parte: falhar não derruba a lista.
   useEffect(() => {
@@ -306,6 +324,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                   purchase={p}
                   methods={methods}
                   groups={canEditScope(p) ? groups : []}
+                  categories={categories}
                   onSaved={(updated, confirmed) => {
                     setItems((list) =>
                       confirmed

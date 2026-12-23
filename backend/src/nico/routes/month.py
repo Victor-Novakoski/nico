@@ -39,6 +39,13 @@ class CashOut(BaseModel):
     items: list[CashItem]
 
 
+def _month_bounds(year: int, month: int) -> tuple[date, date]:
+    """Primeiro dia do mês e primeiro dia do mês seguinte."""
+    start = date(year, month, 1)
+    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    return start, end
+
+
 @router.get("/{year}/{month}/cash")
 def cash_month(
     year: Annotated[int, Path(ge=2000, le=2100)],
@@ -46,8 +53,7 @@ def cash_month(
     conn: Conn,
     user: User,
 ) -> CashOut:
-    start = date(year, month, 1)
-    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    start, end = _month_bounds(year, month)
     # O total do mês é meu: gasto pessoal de outra pessoa, visível só por show_expenses='todos',
     # é leitura e não entra na soma.
     rows = conn.execute(
@@ -95,7 +101,10 @@ def month_summary(
     conn: Conn,
     user: User,
 ) -> dict[str, Any]:
-    """O mês inteiro de quem pede: total (igual ao do `my_spending`), origens, cartões e contas."""
+    """O mês inteiro de quem pede: total (igual ao do `my_spending`), origens, cartões e contas.
+
+    `bought_later` lista, sem somar no mês, o comprado nele cuja 1ª parcela vence depois.
+    """
     me = UUID(user.person_id)
     by_source, estimated = spending.spending_by_source(conn, me, year, month)
 
@@ -118,6 +127,32 @@ def month_summary(
             }
         )
 
+    start, end = _month_bounds(year, month)
+    bought_later = [
+        {
+            "payment_method_id": r[0],
+            "name": r[1],
+            "year": r[2],
+            "month": r[3],
+            "due_date": r[4],
+            "count": r[5],
+            "total_cents": r[6],
+        }
+        for r in conn.execute(
+            "select m.id, m.name, inv.year, inv.month, inv.due_date, count(*),"
+            " sum(p.total_cents)::bigint"
+            " from purchase p join payment_method m on m.id = p.payment_method_id"
+            " join lateral (select v.id from installment i join invoice v on v.id = i.invoice_id"
+            " where i.purchase_id = p.id order by v.year, v.month limit 1) f on true"
+            " join invoice inv on inv.id = f.id"
+            " where m.kind = 'credito' and m.owner_person_id = %(me)s"
+            " and p.purchase_date >= %(start)s and p.purchase_date < %(end)s"
+            " and (inv.year, inv.month) > (%(year)s, %(month)s)"
+            " group by m.id, inv.id order by inv.due_date, m.name, m.id",
+            {"me": me, "start": start, "end": end, "year": year, "month": month},
+        ).fetchall()
+    ]
+
     items = _month_items(conn, me, year, month)
     income = income_month(year, month, conn, user)
     return {
@@ -127,6 +162,7 @@ def month_summary(
         "estimated": estimated,
         "by_source": by_source,
         "cards": cards,
+        "bought_later": bought_later,
         "bills": {
             "paid_count": sum(1 for b in items if b["status"] == bills_core.PAID),
             "count": len(items),
@@ -162,8 +198,7 @@ def month_categories(
     """
     if person_id is not None and person_id not in scope.visible_people(conn, user.person_id):
         raise HTTPException(status_code=404, detail="Pessoa não encontrada")
-    start = date(year, month, 1)
-    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    start, end = _month_bounds(year, month)
     params = {"me": UUID(user.person_id), "year": year, "month": month, "start": start, "end": end}
     select = "select p.id, {amount}, p.category_id, c.parent_id, c.name, pc.name"
     joins = (

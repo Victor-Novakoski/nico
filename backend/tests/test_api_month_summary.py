@@ -62,6 +62,7 @@ def test_empty_month(logged_client, monkeypatch):
     assert body["estimated"] is False
     assert body["by_source"] == {"cards": 0, "bills": 0, "cash": 0}
     assert body["cards"] == []
+    assert body["bought_later"] == []
     assert body["bills"] == {"paid_count": 0, "count": 0, "total_cents": 0}
     assert body["income"]["received_cents"] == 0
     assert body["income"]["expected_cents"] == 0
@@ -169,3 +170,79 @@ def test_open_before_closing_and_closed_on_closing_day(logged_client, monkeypatc
     assert summary(client)["cards"][0]["status"] == "fechada"
     freeze(monkeypatch, date(2026, 3, 11))
     assert summary(client)["cards"][0]["status"] == "fechada"
+
+
+def test_purchase_after_closing_is_bought_later_then_in_cards(logged_client, monkeypatch):
+    client = logged_client
+    freeze(monkeypatch, date(2026, 3, 20))
+    card = named_card(client, "Cartão Azul", closing=10, due=17)
+    buy(client, card, total_cents=5000, purchase_date="2026-03-15")
+    body = summary(client)
+    assert body["total_cents"] == 0
+    assert body["by_source"]["cards"] == 0
+    assert body["cards"][0]["total_cents"] == 0
+    assert body["bought_later"] == [
+        {
+            "payment_method_id": card,
+            "name": "Cartão Azul",
+            "year": 2026,
+            "month": 4,
+            "due_date": "2026-04-17",
+            "count": 1,
+            "total_cents": 5000,
+        }
+    ]
+    april = summary(client, "/api/months/2026/4/summary")
+    assert april["cards"][0]["total_cents"] == 5000
+    assert april["bought_later"] == []
+
+
+def test_purchase_in_this_invoice_or_cash_is_not_bought_later(logged_client, monkeypatch):
+    client = logged_client
+    freeze(monkeypatch, date(2026, 3, 20))
+    card = named_card(client, "Cartão Azul", closing=10, due=17)
+    pix = make_method(client, "pix")
+    buy(client, card, purchase_date="2026-03-05")
+    buy(client, card, purchase_date="2026-03-05", installments=3)
+    buy(client, pix, purchase_date="2026-03-15")
+    assert summary(client)["bought_later"] == []
+
+
+def test_bought_later_counts_installments_once_and_groups_by_card(logged_client, monkeypatch):
+    client = logged_client
+    freeze(monkeypatch, date(2026, 3, 20))
+    blue = named_card(client, "Cartão Azul", closing=10, due=17)
+    green = named_card(client, "Cartão Verde", closing=10, due=28)
+    buy(client, green, total_cents=2000, purchase_date="2026-03-15")
+    buy(client, blue, total_cents=9000, purchase_date="2026-03-15", installments=3)
+    buy(client, blue, total_cents=1000, purchase_date="2026-03-31")
+    rows = summary(client)["bought_later"]
+    assert [(r["name"], r["count"], r["total_cents"]) for r in rows] == [
+        ("Cartão Azul", 2, 10000),
+        ("Cartão Verde", 1, 2000),
+    ]
+
+
+def test_bought_later_separates_invoices_of_the_same_card(logged_client, monkeypatch):
+    client = logged_client
+    freeze(monkeypatch, date(2026, 3, 20))
+    card = named_card(client, "Cartão Azul", closing=25, due=5)
+    buy(client, card, total_cents=1000, purchase_date="2026-03-26")
+    buy(client, card, total_cents=2000, purchase_date="2026-03-10")
+    rows = summary(client)["bought_later"]
+    assert [(r["month"], r["due_date"], r["total_cents"]) for r in rows] == [
+        (4, "2026-04-05", 2000),
+        (5, "2026-05-05", 1000),
+    ]
+
+
+def test_bought_later_ignores_cards_of_others_in_the_group(logged_client, db_url, monkeypatch):
+    client = logged_client
+    freeze(monkeypatch, date(2026, 3, 20))
+    group = make_group(db_url, client)
+    ana = second_client(client, db_url, "ana")
+    add_member(db_url, group, ana.person)
+    card = named_card(client, "Cartão Azul")
+    buy(client, card, group_id=group, purchase_date="2026-03-15")
+    assert summary(ana)["bought_later"] == []
+    assert len(summary(client)["bought_later"]) == 1

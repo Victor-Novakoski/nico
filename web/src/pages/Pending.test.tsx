@@ -421,6 +421,109 @@ describe("Pending", () => {
   });
 });
 
+describe("Pending: categoria", () => {
+  const category = (id: string, name: string, group_id: string | null) => ({
+    id,
+    name,
+    parent_id: null,
+    group_id,
+    children: [],
+  });
+  const CATEGORIES = [
+    category("k1", "Estudo", null),
+    category("k2", "Feira", "g1"),
+    category("k3", "Limpeza", "g1"),
+    category("k4", "Passeio", "g2"),
+  ];
+  const item = purchase("a", {
+    group_id: "g1",
+    shares: EQUAL,
+    category_id: "k2",
+  });
+
+  async function openItem(
+    categories: () => Response = () => jsonResponse(200, CATEGORIES),
+  ) {
+    const fn = mockApi([item], {
+      "GET /api/categories": categories,
+      "PATCH /api/purchases/a": () => jsonResponse(200, item),
+    });
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    await screen.findByLabelText("De quem é");
+    return fn;
+  }
+
+  const select = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const save = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  const options = () =>
+    [...(screen.getByLabelText("Categoria") as HTMLSelectElement).options].map(
+      (o) => o.text,
+    );
+
+  it("mostra só as categorias do grupo e troca a escolhida", async () => {
+    const fn = await openItem();
+    await screen.findByLabelText("Categoria");
+    expect(options()).toEqual(["Sem categoria", "Feira", "Limpeza"]);
+    select("Categoria", "k3");
+    save();
+    await waitFor(() => expect(patchBody(fn)).toEqual({ category_id: "k3" }));
+  });
+
+  it("mudar o grupo manda category_id nulo", async () => {
+    const fn = await openItem();
+    await screen.findByLabelText("Categoria");
+    select("De quem é", "g2");
+    expect(options()).toEqual(["Sem categoria", "Passeio"]);
+    expect(screen.getByLabelText("Categoria")).toHaveValue("");
+    save();
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({
+        group_id: "g2",
+        shares: EQUAL,
+        category_id: null,
+      }),
+    );
+  });
+
+  it("mudar o grupo e escolher manda a categoria nova", async () => {
+    const fn = await openItem();
+    await screen.findByLabelText("Categoria");
+    select("De quem é", "");
+    select("Categoria", "k1");
+    save();
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({ group_id: null, category_id: "k1" }),
+    );
+  });
+
+  it("voltar ao grupo original recupera a categoria salva", async () => {
+    const fn = await openItem();
+    await screen.findByLabelText("Categoria");
+    select("De quem é", "g2");
+    select("Categoria", "k4");
+    select("De quem é", "g1");
+    expect(screen.getByLabelText("Categoria")).toHaveValue("k2");
+    select("Descrição", "Sacolão");
+    save();
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({ description: "Sacolão" }),
+    );
+  });
+
+  it("sem carregar as categorias, mudar o grupo ainda tira a antiga", async () => {
+    const fn = await openItem(() => jsonResponse(500, { detail: "Erro" }));
+    expect(screen.queryByLabelText("Categoria")).toBeNull();
+    select("De quem é", "");
+    save();
+    await waitFor(() =>
+      expect(patchBody(fn)).toEqual({ group_id: null, category_id: null }),
+    );
+  });
+});
+
 describe("Pending: compra em andamento", () => {
   const invoice = (year: number, month: number) => ({
     year,
