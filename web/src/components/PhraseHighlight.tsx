@@ -6,6 +6,7 @@ const FIELDS: Record<string, { color: string; label: string }> = {
   description: { color: "var(--oque)", label: "O quê" },
   method_id: { color: "var(--meio)", label: "Meio" },
   installments: { color: "var(--parcelas)", label: "Parcelas" },
+  recurring_day: { color: "var(--entrada)", label: "Repete" },
 };
 
 type Props = { phrase: string; spans?: DraftSpan[] };

@@ -668,3 +668,38 @@ describe("Entry: vários gastos de uma vez", () => {
     expect(await screen.findByText(/2 lançamentos/)).toBeInTheDocument();
   });
 });
+
+describe("Entry entrada que repete", () => {
+  const SALARY = {
+    ...DRAFT,
+    kind: "entrada",
+    description: "salário",
+    amount_cents: 300000,
+    method_id: null,
+    method_type: null,
+    purchase_date: "2026-11-10",
+    installments: 1,
+    recurring_day: 10,
+  };
+
+  it("a frase com salário fixo já vem ligada, com o dia", async () => {
+    mockApi({ understood: true, drafts: [SALARY], origin: "rules" });
+    await typeAndParse("meu salário é 3000 todo dia 10");
+    expect(
+      await screen.findByRole("switch", { name: /Repete todo mês/ }),
+    ).toBeChecked();
+    expect(screen.getByLabelText("Dia em que cai todo mês")).toHaveValue("10");
+  });
+
+  it("salário que não deu para ler abre o formulário de entrada", async () => {
+    mockApi({
+      understood: false,
+      drafts: [],
+      fallback: "form",
+      fallback_kind: "entrada",
+    });
+    await typeAndParse("salário da Fulana 900");
+    expect(await screen.findByText("Entrada")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Meio de pagamento")).toBeNull();
+  });
+});
