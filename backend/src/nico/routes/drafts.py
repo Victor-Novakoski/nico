@@ -103,6 +103,8 @@ class ParseOut(BaseModel):
     origin: str | None = None
     # "form": a tela abre o formulário manual. Campos duvidosos de cada rascunho: `missing`.
     fallback: Literal["form"] | None = None
+    # Com `fallback`, o que o formulário deve abrir: a frase fala de dinheiro que entrou.
+    fallback_kind: Literal["gasto", "entrada"] = "gasto"
 
 
 class AudioOut(BaseModel):
@@ -357,6 +359,9 @@ def _parse_text(
         draft.spans = _find_spans(text, 0, draft, aliases)
         return ParseOut(understood=True, drafts=[draft], origin="rules")
     parsed = rules.parse_simple(text, aliases, today)
+    if parsed is None and rules.says_income(text):
+        # A IA só conhece gasto: leria o salário como um. Quem decide é a pessoa.
+        return ParseOut(understood=False, drafts=[], fallback="form", fallback_kind="entrada")
     if parsed is None:
         if ai_enabled and cascade is not None:
             return _parse_with_ai(

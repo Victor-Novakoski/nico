@@ -93,7 +93,13 @@ def test_rules_resolve_without_calling_ai(logged_client, use_ai):
 def test_ai_off_never_calls_ai(logged_client, use_ai):
     provider = use_ai(GOOD)
     body = parse(logged_client, HARD)
-    assert body == {"understood": False, "drafts": [], "origin": None, "fallback": "form"}
+    assert body == {
+        "understood": False,
+        "drafts": [],
+        "origin": None,
+        "fallback": "form",
+        "fallback_kind": "gasto",
+    }
     assert provider.calls == 0
 
 
@@ -133,7 +139,13 @@ def test_all_providers_fail_falls_back_to_form(logged_client, use_ai):
     provider = use_ai(ProviderUnavailable())
     body = parse(logged_client, HARD)
     assert provider.calls == 1
-    assert body == {"understood": False, "drafts": [], "origin": None, "fallback": "form"}
+    assert body == {
+        "understood": False,
+        "drafts": [],
+        "origin": None,
+        "fallback": "form",
+        "fallback_kind": "gasto",
+    }
 
 
 def test_no_cascade_configured_falls_back_to_form(logged_client):
@@ -275,3 +287,12 @@ def test_ai_description_loses_card_machine_prefix(logged_client, use_ai):
     assert draft["description"] == "Padaria Sol"
     assert draft["category_id"] == bakery
     assert draft["sources"]["category_id"] == "historico"
+
+
+def test_ai_never_reads_an_income_phrase_as_an_expense(logged_client, use_ai):
+    set_ai(logged_client, True)
+    fake = use_ai(GOOD)
+    body = parse(logged_client, "salário da Fulana 900")
+    assert fake.calls == 0
+    assert body["drafts"] == [] and body["fallback"] == "form"
+    assert body["fallback_kind"] == "entrada"
