@@ -42,8 +42,13 @@ FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", 
 # Verbos com que a pessoa costuma começar a frase ("gastei 120 no mercado").
 _LEADING_VERBS = {"gastei", "paguei", "comprei"}
 
-# Onde uma linha pode ter outro gasto: "," ou " e ", desde que venha um valor depois.
-_JOIN_RE = re.compile(r",\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
+# Onde uma linha pode ter outro gasto: ",", "." ou " e ", desde que venha um valor depois.
+_JOIN_RE = re.compile(r"[,.]\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
+# "…, tudo no cartão azul" no fim da linha: o meio vale para todos os gastos dela.
+_ALL_WITH_RE = re.compile(
+    r"[\s,.]*(?:\be\s+)?\btudo\s+(?:n[oa]|em|com(?:\s+[oa])?|pel[oa])\s+(?P<method>[^,.]+?)[\s.,!]*$",
+    re.IGNORECASE,
+)
 # Valor em algarismos no começo do pedaço. "3x", "10/11", "15 de maio" e "50 centavos" não são.
 _NEXT_AMOUNT_RE = re.compile(
     r"(?P<symbol>r\$\s*)?(?P<number>\d+(?:[.,]\d+)*)(?=(?:reais|real)?(?![\w/])(?![.,]\d))"
@@ -131,9 +136,39 @@ def _ends_in_number(text: str) -> bool:
 
 
 def _parse_line(line: str, offset: int, aliases: dict[str, str], today: date) -> list[Draft] | None:
+    shared = _ALL_WITH_RE.search(line)
+    card_id = _only_a_method(shared["method"], aliases) if shared else None
+    if shared is None or card_id is None:
+        return _parse_expenses(line, offset, aliases, today)
+    drafts = _parse_expenses(line[: shared.start()], offset, aliases, today)
+    if not drafts or any(d.card_id not in (None, card_id) for d in drafts):
+        return None  # "20 no débito e 30 de pão, tudo no azul": não dá para saber
+    for draft in drafts:
+        draft.card_id = card_id
+        draft.missing = [m for m in draft.missing if m != "card_id"]
+    # O nome do meio está no fim da linha: entra no trecho do último, para ser achado lá.
+    drafts[-1].segment = line[drafts[-1].offset - offset :]
+    return drafts
+
+
+def _only_a_method(text: str, aliases: dict[str, str]) -> str | None:
+    """O meio, se o texto for só o nome dele ("cartão azul"), sem data nem outra coisa junto."""
+    said = re.sub(r"^cartao\s+(?:de\s+credito\s+)?", "", normalize(text))
+    found = {card for alias, card in aliases.items() if normalize(alias) in (said, normalize(text))}
+    return found.pop() if len(found) == 1 else None
+
+
+def _parse_expenses(
+    line: str, offset: int, aliases: dict[str, str], today: date
+) -> list[Draft] | None:
     pieces = split_segments(line)
     drafts = [_parse_segment(piece, aliases, today) for _, piece in pieces]
-    if len(pieces) > 1 and not all(d and d.description for d in drafts):
+    # "R$ 110 no cartão azul. R$ 17 estacionamento": o primeiro diz valor e meio, só falta o quê.
+    first = drafts[0]
+    first_ok = first and (
+        first.description or (first.card_id and _SAYS_CURRENCY_RE.search(pieces[0][1]))
+    )
+    if len(pieces) > 1 and not (first_ok and all(d and d.description for d in drafts[1:])):
         # "ontem, 70 de uber": antes da vírgula não há valor, então é um gasto só.
         if len(pieces) > 2 or _has_amount(pieces[0][1]):
             return None
@@ -167,7 +202,7 @@ def _safe_together(drafts: list[Draft], aliases: dict[str, str]) -> bool:
         return False
     for draft in drafts:
         words = [normalize(w) for w in draft.description.split()]
-        if words[0] in _UNIT_WORDS or (_NOT_AN_EXPENSE | _INCOME_VERBS) & set(words):
+        if set(words[:1]) & _UNIT_WORDS or (_NOT_AN_EXPENSE | _INCOME_VERBS) & set(words):
             return False
         if any(normalize(w) in _INCOME_VERBS for w in draft.segment.split()):
             return False
@@ -244,7 +279,13 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     spelled_text = _spelled_text(tokens, card_words)
     if digit_goes_on_in_words(spelled_text):
         return None
-    tokens = [t for t in tokens if normalize(t) not in card_words]
+    tokens = [
+        t
+        for t, after in zip(tokens, [*tokens[1:], ""], strict=False)
+        # O "cartão" de "cartão azul" é do meio, não do que foi comprado.
+        if normalize(t) not in card_words
+        and not (normalize(t) == "cartao" and normalize(after) in card_words)
+    ]
     amount_cents = None
     description_tokens: list[str] = []
     index = 0
