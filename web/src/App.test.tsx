@@ -140,6 +140,76 @@ describe("App", () => {
     expect(await screen.findByLabelText("3 pra conferir")).toBeInTheDocument();
   });
 
+  it("depois de salvar no crédito, tocar no aviso abre aquela fatura", async () => {
+    const card = {
+      id: "m1",
+      name: "Azul",
+      owner_id: "p1",
+      kind: "credito",
+      closing_day: 5,
+      due_day: 12,
+      aliases: [],
+    };
+    const invoice = {
+      year: 2027,
+      month: 1,
+      closing_date: "2027-01-05",
+      due_date: "2027-01-12",
+    };
+    const routes: Record<string, unknown> = {
+      "/api/me": { email: "ana@example.com", person_id: "p1" },
+      "/api/me/settings": { default_method_id: "m1", ai_enabled: false },
+      "/api/people": [{ id: "p1", name: "Ana" }],
+      "/api/payment-methods": [card],
+      "/api/purchases": {
+        id: "c2",
+        payment_method_id: "m1",
+        installments: 1,
+        installments_list: [{ number: 1, amount_cents: 1800, invoice }],
+      },
+      "/api/payment-methods/m1/invoices/2027/1": {
+        ...invoice,
+        payment_method_id: "m1",
+        opening_date: "2026-12-05",
+        exists: true,
+        total_cents: 1800,
+        per_person: {},
+        pending_count: 0,
+        items: [],
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string) =>
+        Promise.resolve(jsonResponse(200, routes[path] ?? [])),
+      ),
+    );
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Lançar na mão" }),
+    );
+    await screen.findByRole("option", { name: "Azul" });
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), {
+      target: { value: "18" },
+    });
+    fireEvent.change(screen.getByLabelText("Descrição"), {
+      target: { value: "padaria" },
+    });
+    fireEvent.change(screen.getByLabelText("Meio de pagamento"), {
+      target: { value: "m1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Entrou na fatura que vence em 12/01",
+      }),
+    );
+    expect(
+      await screen.findByText("Fatura de janeiro de 2027"),
+    ).toBeInTheDocument();
+    expect(tab("Mês")).toHaveAttribute("aria-current", "page");
+  });
+
   it("envia o guardado ao abrir e reconta os pendentes", async () => {
     await queueFor("fila1").enqueue({
       id: "u1",

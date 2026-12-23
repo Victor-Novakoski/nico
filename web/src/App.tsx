@@ -269,6 +269,11 @@ export function App() {
         <Entry
           personId={state.personId}
           onPendingSaved={() => setPendingCount((n) => n + 1)}
+          onOpenInvoice={(cardId, at) => {
+            setInvoiceTarget({ cardId, period: at });
+            setMonthView("invoice");
+            setTab("month");
+          }}
         />
       )}
       {tab === "pending" && (

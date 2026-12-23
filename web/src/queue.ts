@@ -1,11 +1,17 @@
-import { ApiError, createPurchase, me, type NewPurchase } from "./api";
+import {
+  ApiError,
+  createPurchase,
+  me,
+  type NewPurchase,
+  type Purchase,
+} from "./api";
 
 const DB_NAME = "nico-queue";
 const STORE = "purchases";
 // Recusados no reenvio: ficam guardados até a pessoa ver o aviso.
 const REJECTED = "rejected";
 
-export type Sender = (purchase: NewPurchase) => Promise<unknown>;
+export type Sender = (purchase: NewPurchase) => Promise<Purchase>;
 
 export type DroppedItem = { purchase: NewPurchase; error: ApiError };
 
@@ -148,9 +154,10 @@ export function createQueue({
   }
 
   // Envia agora um gasto novo, guardando antes para não perder. "stored": ficou
-  // na fila. Recusa definitiva (ou falha sem IndexedDB) é lançada para a tela.
-  async function submit(purchase: NewPurchase): Promise<"sent" | "stored"> {
+  // na fila; senão, a compra que o servidor gravou. Recusa definitiva (ou falha sem IndexedDB) é lançada para a tela.
+  async function submit(purchase: NewPurchase): Promise<Purchase | "stored"> {
     submitting.add(purchase.id);
+    let saved: Purchase;
     try {
       let stored = false;
       try {
@@ -160,7 +167,7 @@ export function createQueue({
         // Sem IndexedDB (aba anônima, por exemplo): manda direto.
       }
       try {
-        await send(purchase);
+        saved = await send(purchase);
       } catch (err) {
         if (!stored) throw err;
         if (!isDefinitiveRejection(err)) return "stored";
@@ -173,7 +180,7 @@ export function createQueue({
       notify();
     }
     void flush().catch(() => {});
-    return "sent";
+    return saved;
   }
 
   async function run(): Promise<FlushResult> {

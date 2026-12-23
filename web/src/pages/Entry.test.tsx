@@ -702,4 +702,43 @@ describe("Entry entrada que repete", () => {
     expect(await screen.findByText("Entrada")).toBeInTheDocument();
     expect(screen.queryByLabelText("Meio de pagamento")).toBeNull();
   });
+
+  it("o cartão salvo no crédito diz em qual fatura entrou", async () => {
+    const base = mockApi({ understood: true, drafts: [DRAFT] });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, init?: RequestInit) =>
+        path === "/api/purchases" && init?.method === "POST"
+          ? Promise.resolve(
+              jsonResponse(201, {
+                id: "x",
+                payment_method_id: "m1",
+                installments: 3,
+                installments_list: [
+                  {
+                    number: 1,
+                    amount_cents: 4000,
+                    invoice: {
+                      year: 2027,
+                      month: 1,
+                      closing_date: "2027-01-05",
+                      due_date: "2027-01-12",
+                    },
+                  },
+                ],
+              }),
+            )
+          : base(path, init),
+      ),
+    );
+    await typeAndParse("120 no mercado");
+    fireEvent.click(await screen.findByRole("button", { name: /^Salvar/ }));
+    expect(
+      (
+        await screen.findAllByText(
+          "A parcela 1 entrou na fatura que vence em 12/01",
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+  });
 });

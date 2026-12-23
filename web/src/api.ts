@@ -346,8 +346,8 @@ export function listCategories(): Promise<Category[]> {
   return apiFetch<Category[]>("/api/categories");
 }
 
-export function createPurchase(data: NewPurchase): Promise<{ id: string }> {
-  return apiFetch<{ id: string }>("/api/purchases", {
+export function createPurchase(data: NewPurchase): Promise<Purchase> {
+  return apiFetch<Purchase>("/api/purchases", {
     method: "POST",
     body: JSON.stringify(data),
   });
