@@ -605,4 +605,148 @@ describe("QuickForm compra em andamento", () => {
     parcels("10");
     expect(box()).not.toBeChecked();
   });
+
+  describe("entrada", () => {
+    function mockIncomes(failFirstPayment = false) {
+      let fail = failFirstPayment;
+      const fn = vi.fn((url: string, init?: RequestInit) => {
+        const reply = (body: unknown, status = 200) =>
+          Promise.resolve(new Response(JSON.stringify(body), { status }));
+        if (url.endsWith("/api/me/settings"))
+          return reply({ default_method_id: null, ai_enabled: false });
+        if (init?.method === "PUT" && fail) {
+          fail = false;
+          return reply({}, 500);
+        }
+        return reply({ id: "r1" }, 201);
+      });
+      vi.stubGlobal("fetch", fn);
+      const sent = () =>
+        fn.mock.calls
+          .filter(([, init]) => init?.method && init.method !== "GET")
+          .map(([url, init]) => ({
+            call: `${init!.method} ${url}`,
+            body: JSON.parse(String(init!.body)),
+          }));
+      return { sent };
+    }
+
+    const chooseIncome = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Entrada" }));
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 11, 11, 10, 0));
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("começa em gasto; entrada pede só descrição, valor, data e repetição", () => {
+      mockIncomes();
+      setup({ categories: TREE });
+      expect(screen.getByRole("button", { name: "Gasto" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(method$()).toBeInTheDocument();
+      fill("100", "Bico");
+      chooseIncome();
+      expect(screen.getByLabelText("Valor (R$)")).toHaveValue("100");
+      expect(screen.getByLabelText("Descrição")).toHaveValue("Bico");
+      expect(screen.getByLabelText("Data")).toBeInTheDocument();
+      expect(screen.getByLabelText("Repete todo mês")).toBeInTheDocument();
+      for (const label of ["Meio de pagamento", "De quem é", "Categoria"])
+        expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    });
+
+    it("salva a avulsa como pendente, limpa e avisa", async () => {
+      const { sent } = mockIncomes();
+      const onIncomeSaved = vi.fn();
+      const { onSave } = setup({ onIncomeSaved });
+      chooseIncome();
+      fill("250,50", " Bico ");
+      pendente();
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        /Entrada salva como pendente: Bico \(R\$\s250,50\)/,
+      );
+      expect(sent()).toEqual([
+        {
+          call: "POST /api/incomes",
+          body: {
+            id: expect.any(String),
+            description: "Bico",
+            amount_cents: 25050,
+            received_on: "2026-12-11",
+            status: "pendente",
+          },
+        },
+      ]);
+      expect(onIncomeSaved).toHaveBeenCalledWith("pendente");
+      expect(onSave).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Valor (R$)")).toHaveValue("");
+
+      // Outra igual é outra entrada: o id muda.
+      fill("250,50", "Bico");
+      pendente();
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[1].body.id).not.toBe(sent()[0].body.id);
+    });
+
+    it("salário que repete vira renda fixa e o mês entra como recebido", async () => {
+      const { sent } = mockIncomes(true);
+      const onIncomeSaved = vi.fn();
+      setup({ onIncomeSaved });
+      chooseIncome();
+      fill("3000", "Salário");
+      fireEvent.click(screen.getByLabelText("Repete todo mês"));
+      fireEvent.change(screen.getByLabelText("Dia em que cai todo mês"), {
+        target: { value: "5" },
+      });
+      const save = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Salvar renda fixa" }),
+        );
+      save();
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      // Tentar de novo não cadastra outra renda.
+      save();
+      expect(await screen.findByRole("status")).toHaveTextContent(
+        /Renda fixa salva, todo dia 5: Salário/,
+      );
+      const posts = sent().filter((s) => s.call.startsWith("POST"));
+      expect(posts).toHaveLength(1);
+      expect(posts[0].body).toEqual({
+        name: "Salário",
+        day: 5,
+        amount_cents: 300000,
+      });
+      expect(onIncomeSaved).toHaveBeenCalledWith("conferido");
+    });
+
+    it("sem valor, sem descrição ou com dia errado não envia", () => {
+      const { sent } = mockIncomes();
+      setup();
+      chooseIncome();
+      pendente();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Informe um valor maior que zero.",
+      );
+      fill("10", "");
+      pendente();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Informe a descrição.",
+      );
+      fill("10", "Bico");
+      fireEvent.click(screen.getByLabelText("Repete todo mês"));
+      fireEvent.change(screen.getByLabelText("Dia em que cai todo mês"), {
+        target: { value: "32" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Salvar renda fixa" }),
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Diga em que dia cai, de 1 a 31.",
+      );
+      expect(sent()).toEqual([]);
+    });
+  });
 });

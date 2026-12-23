@@ -9,16 +9,12 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { isFuture } from "@/lib/dates";
 import { MAX_INSTALLMENTS } from "@/lib/limits";
 import { formatCents } from "@/lib/money";
+import { incomeProblem, useIncomeSaver } from "@/lib/useIncomeSaver";
 import { Select } from "@/components/ui/select";
 import {
   ApiError,
-  createIncome,
-  createRecurringIncome,
-  markIncomeReceived,
-  updateRecurringIncome,
   type Category,
   type DraftSources,
   type GroupDetail,
@@ -136,10 +132,6 @@ function dayLabel(iso: string): string {
   return year === now.getFullYear() ? short : `${short}/${year}`;
 }
 
-function isMonthDay(day = ""): boolean {
-  return /^\d{1,2}$/.test(day.trim()) && Number(day) >= 1 && Number(day) <= 31;
-}
-
 type Field = "amount" | "description" | "method" | "date" | "installments";
 
 // Nomes de campo do backend (regras e IA) para os campos deste cartão.
@@ -197,9 +189,7 @@ export function DraftCard({
   const [saved, setSaved] = useState<PurchaseStatus | null>(null);
   const [stored, setStored] = useState(false);
   const busy = useRef(false);
-  // Os mesmos ids em toda tentativa: salvar de novo depois de um erro não duplica.
-  const [incomeId] = useState(() => crypto.randomUUID());
-  const recurringId = useRef<string | null>(null);
+  const incomeSaver = useIncomeSaver();
   const [error, setError] = useState<string | null>(null);
   // Escolha da pessoa; enquanto for null vale o último escopo lembrado.
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
@@ -337,58 +327,26 @@ export function DraftCard({
     return false;
   }
 
-  /** Cadastra a renda fixa e, se já caiu, marca o mês da data como recebido. */
-  async function saveRecurring(amountCents: number) {
-    const data = {
-      name: values.description.trim(),
-      day: Number(values.day),
-      amount_cents: amountCents,
-    };
-    if (recurringId.current) {
-      await updateRecurringIncome(recurringId.current, data);
-    } else {
-      recurringId.current = (await createRecurringIncome(data)).id;
-    }
-    if (isFuture(values.date)) return;
-    const [year, month] = values.date.split("-").map(Number);
-    await markIncomeReceived(
-      recurringId.current,
-      year,
-      month,
-      amountCents,
-      values.date,
-    );
-  }
-
   async function save(status: PurchaseStatus): Promise<boolean> {
     const totalCents = parseAmountCents(values.amount);
     if (isIncome) {
-      if (totalCents === null || totalCents <= 0) {
-        return fail("Informe um valor maior que zero.");
-      }
-      if (!values.description.trim()) {
-        return fail("Informe a descrição.");
-      }
-      if (!values.date) return fail("Informe a data.");
-      if (values.repeats && !isMonthDay(values.day)) {
-        setError("Diga em que dia cai, de 1 a 31.");
+      const income = {
+        description: values.description,
+        amountCents: totalCents,
+        date: values.date,
+        repeats: values.repeats ?? false,
+        day: values.day ?? "",
+      };
+      const problem = incomeProblem(income);
+      if (problem?.field === "day") {
+        setError(problem.message);
         return false;
       }
-      if (values.repeats && values.description.trim().length > 120) {
-        return fail("O nome da renda fixa vai até 120 letras.");
-      }
+      if (problem) return fail(problem.message);
       setError(null);
       setSaving(true);
       try {
-        if (values.repeats) await saveRecurring(totalCents);
-        else
-          await createIncome({
-            id: incomeId,
-            description: values.description.trim(),
-            amount_cents: totalCents,
-            received_on: values.date,
-            status,
-          });
+        await incomeSaver.save(income, status);
         // A renda fixa já entra como recebida: não fica nada pendente.
         onIncomeSaved?.(values.repeats ? "conferido" : status);
         setSaved(status);
