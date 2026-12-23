@@ -23,6 +23,7 @@ npm --prefix web test && npm --prefix web run build
 - `themes.test.ts` só lê `index.css` nesse formato; exige contraste de 4,5:1, cores de campo e de entrada diferentes e a quantidade de temas (hoje 6). `theme.test.ts` confere o script do `index.html`.
 - Fonte de tema fica em `fonts/theme-<id>.css`, carregada por `loadFont`. O prefixo `theme-` a tira do precache e a põe no cache em tempo de uso (`vite.config.ts`).
 - Todo tema é tratado como escuro, menos o `papel`: tema claro novo entra no `@custom-variant dark` do `index.css`.
+- Entrada nova pelo cartão da frase ou por "Lançar na mão" passa por `lib/useIncomeSaver.ts`, que valida e mantém os ids entre tentativas.
 - Teto de parcelas: `lib/limits.ts` é cópia de `backend/src/nico/limits.py`; mudou num, mude no outro.
 
 ## Armadilhas conhecidas
@@ -32,7 +33,7 @@ npm --prefix web test && npm --prefix web run build
 - Teste que depende da data usa `vi.useFakeTimers({ toFake: ["Date"] })`, para não travar os outros temporizadores.
 - Proxy de `/api`: o `vite dev` aponta fixo para a porta 8000; só o `vite preview` (usado no E2E) lê `E2E_API_PORT`. Os dois proxies ficam em `vite.config.ts`, e o app sempre usa caminho relativo.
 - PWA: o service worker (`autoUpdate`) só existe no build, não no `npm run dev`. Ele não guarda resposta da API (só o app e, no primeiro uso, as fontes de tema).
-- `queue.ts` (fila offline em IndexedDB): só compras, uma fila por `person_id` (`queueFor`). Lançar usa `submit`, que guarda antes de enviar; o reenvio confere `me()` antes de cada item, e id repetido responde 200. Entradas de dinheiro não são guardadas, e o app ainda não abre sem rede.
+- `queue.ts` (fila offline em IndexedDB): só compras, uma fila por `person_id` (`queueFor`). Gasto novo, de qualquer tela, sai por `lib/savePurchase.ts`, que usa `submit`: guarda antes de enviar e devolve a compra gravada ou `"stored"`; o reenvio confere `me()` antes de cada item, e id repetido responde 200. Entradas de dinheiro não são guardadas, e o app ainda não abre sem rede.
 - Acesso pelo celular por IP em HTTP não serve para testar login nem microfone: o cookie é `Secure` e o navegador só grava em página segura.
 
 ## Ver também
