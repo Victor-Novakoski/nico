@@ -66,6 +66,8 @@ _MONEY_TOKEN_RE = re.compile(r"(?:r\$\s*)?\d+(?:\.\d+)*(?:,\d+)?", re.IGNORECASE
 
 class ParseIn(BaseModel):
     text: Text
+    # A tela pinta a frase enquanto a pessoa escreve: cada pausa não pode custar uma ida à IA.
+    rules_only: bool = False
 
 
 class SpanOut(BaseModel):
@@ -269,7 +271,7 @@ def _find_spans(
 
 @router.post("/parse")
 def parse_drafts(body: ParseIn, conn: Conn, user: User, cascade: Ai) -> ParseOut:
-    return _parse_text(body.text, conn, user, cascade)
+    return _parse_text(body.text, conn, user, None if body.rules_only else cascade)
 
 
 @router.post("/audio")

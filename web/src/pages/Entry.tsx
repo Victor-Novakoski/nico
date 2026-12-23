@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import {
   ApiError,
   createPurchase,
@@ -27,6 +26,7 @@ import {
 } from "../components/DraftCard";
 import { MicButton } from "../components/MicButton";
 import { QuickForm, type QuickSaveInput } from "../components/QuickForm";
+import { PhraseField } from "../components/PhraseField";
 import { PhraseHighlight } from "../components/PhraseHighlight";
 import type { OpenInvoice } from "../components/SavedInvoice";
 import { StoredPurchases } from "../components/StoredPurchases";
@@ -391,14 +391,12 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
               <label htmlFor="entry-text" className="sr-only">
                 Conte o gasto ou a entrada do jeito que vier
               </label>
-              <Textarea
+              <PhraseField
                 ref={textRef}
                 id="entry-text"
-                rows={3}
                 placeholder="120 no mercado no Azul em 3x e 15 de pão"
-                className="field-sizing-content max-h-[50dvh] min-h-36 resize-none rounded-[22px] border-border bg-card p-[18px] font-display text-2xl leading-[1.6]"
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={setText}
               />
             </form>
           )}
