@@ -109,3 +109,15 @@ def test_ai_text_not_in_phrase_has_no_span(logged_client, use_ai):
     [draft] = parse(logged_client, "paguei o mercado ontem")["drafts"]
     assert "amount_cents" in draft["missing"]  # valor que a frase não diz é recusado
     assert draft["spans"] == []
+
+
+def test_card_machine_prefix_is_not_underlined(logged_client, use_ai):
+    text = "35 PAG*Padaria Sol"
+    [draft] = parse(logged_client, text)["drafts"]
+    assert texts(text, draft) == {"amount_cents": "35", "description": "Padaria Sol"}
+
+    logged_client.patch("/api/me/settings", json={"ai_enabled": True})
+    use_ai(Extraction(items=[ExtractedItem(description="PAG*Padaria Sol", amount_text="35 reais")]))
+    text = "paguei na PAG*Padaria Sol 35 reais"
+    [draft] = parse(logged_client, text)["drafts"]
+    assert texts(text, draft) == {"amount_cents": "35", "description": "Padaria Sol"}
