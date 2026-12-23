@@ -155,3 +155,47 @@ test("lançar uma compra que já está na parcela 3 de 10", async ({ page }) => 
   await expect(page.getByText("parcela 3/10")).toBeVisible();
   await expect(page.getByTestId("invoice-total")).toHaveText(/50,00/);
 });
+
+test("conferir a fatura com o arquivo do banco e lançar o que falta", async ({
+  page,
+}) => {
+  await login(page);
+  const { card } = await prepare(page, "amarelinho");
+
+  // Data de hoje no fuso do navegador: cai sempre na fatura aberta.
+  const now = new Date();
+  const today = [now.getDate(), now.getMonth() + 1, now.getFullYear()]
+    .map((n) => String(n).padStart(2, "0"))
+    .join("/");
+  const file = {
+    name: "fatura.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      [
+        "data;descricao;valor",
+        `${today};PAG*Padaria Sol;12,50`,
+        `${today};Loja Mar 3/10;100,00`,
+      ].join("\n"),
+    ),
+  };
+
+  await page.reload();
+  const nav = page.getByRole("navigation", { name: "Navegação" });
+  await nav.getByRole("button", { name: "Mês" }).click();
+  await openInvoice(page, card);
+  await page.getByLabel("Arquivo da fatura (CSV ou OFX)").setInputFiles(file);
+  const missing = page.getByRole("region", { name: "Faltam no Nico" });
+  await expect(missing.getByText("parcela 3/10")).toBeVisible();
+
+  await missing.getByRole("button", { name: "Lançar Padaria Sol" }).click();
+  await expect(missing.getByText("Padaria Sol")).toHaveCount(0);
+  await missing.getByRole("button", { name: "Lançar Loja Mar" }).click();
+  await expect(
+    page.getByText("Todas as compras do arquivo batem com a fatura do Nico."),
+  ).toBeVisible();
+  await expect(page.getByTestId("invoice-total")).toHaveText(/112,50/);
+
+  await nav.getByRole("button", { name: /Conferir/ }).click();
+  await expect(page.getByRole("button", { name: /Padaria Sol/ })).toBeVisible();
+  await expect(page.getByText(/parcelas 3 a 10/)).toBeVisible();
+});

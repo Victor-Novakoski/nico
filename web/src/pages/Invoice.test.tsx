@@ -184,4 +184,87 @@ describe("Invoice", () => {
       expect.anything(),
     );
   });
+
+  it("descarta a conferência que chega depois de trocar de mês", async () => {
+    const fn = mockApi();
+    const base = fn.getMockImplementation()!;
+    let answer: (res: Response) => void = () => {};
+    fn.mockImplementation((path: string) =>
+      path.endsWith("/check")
+        ? new Promise<Response>((resolve) => (answer = resolve))
+        : base(path),
+    );
+    render(<Invoice />);
+    fireEvent.change(
+      await screen.findByLabelText("Arquivo da fatura (CSV ou OFX)"),
+      { target: { files: [new File(["x"], "fatura.ofx")] } },
+    );
+    expect(screen.getByText("Conferindo…")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Próximo mês" }));
+    await screen.findByText("Fatura de janeiro de 2027");
+    answer(
+      jsonResponse(200, {
+        statement_total_cents: 0,
+        invoice_total_cents: 0,
+        matched: [],
+        missing: [],
+        extra: [],
+        credits: [],
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(screen.queryByText("Arquivo do banco")).toBeNull();
+    expect(screen.queryByText("Conferindo…")).toBeNull();
+  });
+
+  it("busca a fatura de novo depois de lançar uma linha", async () => {
+    const fn = mockApi();
+    const base = fn.getMockImplementation()!;
+    fn.mockImplementation((path: string) => {
+      if (path === "/api/purchases")
+        return Promise.resolve(jsonResponse(201, { id: "c" }));
+      if (path.endsWith("/check"))
+        return Promise.resolve(
+          jsonResponse(200, {
+            statement_total_cents: 500,
+            invoice_total_cents: 0,
+            matched: [],
+            missing: [
+              {
+                date: "2026-11-22",
+                description: "Padaria",
+                amount_cents: 500,
+                installment_number: 1,
+                installments: 1,
+                purchase_date: "2026-11-22",
+              },
+            ],
+            extra: [],
+            credits: [],
+          }),
+        );
+      return base(path);
+    });
+    const onPendingSaved = vi.fn();
+    render(<Invoice onPendingSaved={onPendingSaved} />);
+    fireEvent.change(
+      await screen.findByLabelText("Arquivo da fatura (CSV ou OFX)"),
+      { target: { files: [new File(["x"], "fatura.csv")] } },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Lançar Padaria" }),
+    );
+
+    await vi.waitFor(() =>
+      expect(
+        paths(fn).filter((p) => p.endsWith("/invoices/current")),
+      ).toHaveLength(2),
+    );
+    expect(
+      screen.getByText("Lançado como pendente. Está na aba Conferir."),
+    ).toBeInTheDocument();
+    expect(onPendingSaved).toHaveBeenCalledTimes(1);
+  });
 });
