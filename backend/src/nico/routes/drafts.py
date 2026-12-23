@@ -26,6 +26,7 @@ from nico.ai.schema import AiDraft, Category, Method, Person, validate
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.merchants import clean_merchant
 from nico.money import parse_brl
 from nico.routes import categories as categories_route
 from nico.text import check_text
@@ -353,7 +354,7 @@ def _parse_text(
         has_times = bool(_INSTALLMENT_RE.search(segment))
         sources["installments"] = "frase" if has_times and installments > 1 else "padrao"
         out = DraftOut(
-            description=draft.description,
+            description=clean_merchant(draft.description),
             amount_cents=draft.amount_cents,
             method_id=method_id,
             method_type=kind,
@@ -458,7 +459,7 @@ def _ai_draft_out(
         if value is None:
             sources.pop(field, None)
     return DraftOut(
-        description=draft.description or "",
+        description=clean_merchant(draft.description or ""),
         amount_cents=draft.amount_cents or 0,
         method_id=method_id,
         method_type=kind,
