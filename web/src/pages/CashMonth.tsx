@@ -1,5 +1,13 @@
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  BigMoney,
+  LIST_ROW,
+  MONTH_MAIN,
+  MonthHeader,
+  PeopleBar,
+  ROW_VALUE,
+  SECTION_TITLE,
+} from "@/components/MonthParts";
 import {
   ApiError,
   getCashMonth,
@@ -10,21 +18,6 @@ import {
   type Person,
 } from "../api";
 import { formatCents } from "../lib/money";
-
-const MONTH_NAMES = [
-  "janeiro",
-  "fevereiro",
-  "março",
-  "abril",
-  "maio",
-  "junho",
-  "julho",
-  "agosto",
-  "setembro",
-  "outubro",
-  "novembro",
-  "dezembro",
-];
 
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
@@ -38,7 +31,7 @@ function shortDate(isoDate: string): string {
   return `${day}/${month}`;
 }
 
-export function CashMonth() {
+export function CashMonth({ tabs }: { tabs?: ReactNode }) {
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -100,28 +93,14 @@ export function CashMonth() {
     methods.find((m) => m.id === id)?.name ?? "—";
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">À vista</h1>
-
-      <nav className="mb-4 flex items-center justify-between gap-2">
-        <Button
-          variant="outline"
-          aria-label="Mês anterior"
-          onClick={() => shiftMonth(-1)}
-        >
-          ‹
-        </Button>
-        <h2 className="text-center font-display text-lg font-semibold">
-          Gastos de {MONTH_NAMES[month - 1]} de {year}
-        </h2>
-        <Button
-          variant="outline"
-          aria-label="Próximo mês"
-          onClick={() => shiftMonth(1)}
-        >
-          ›
-        </Button>
-      </nav>
+    <main className={MONTH_MAIN}>
+      <MonthHeader
+        title="À vista"
+        prefix="Gastos de "
+        period={{ year, month }}
+        onShift={shiftMonth}
+        tabs={tabs}
+      />
 
       {error && (
         <p role="alert" className="m-0 text-destructive">
@@ -133,62 +112,42 @@ export function CashMonth() {
         <p>Carregando…</p>
       ) : cash ? (
         <>
-          <section className="mb-4 rounded-lg border border-border bg-surface p-4">
-            <p className="m-0 text-sm text-muted-foreground">Total à vista</p>
-            <p className="m-0 font-display text-4xl font-semibold text-valor">
-              {formatCents(cash.total_cents)}
-            </p>
-            {cash.pending_count > 0 && (
-              <p role="status" className="mt-2 mb-0 text-sm text-aviso">
-                {cash.pending_count === 1
-                  ? "1 lançamento ainda pra conferir"
-                  : `${cash.pending_count} lançamentos ainda pra conferir`}
-              </p>
-            )}
-          </section>
-
-          <section className="mb-4">
-            <h3 className="mb-2 font-semibold">Por pessoa</h3>
-            <ul
-              aria-label="Total por pessoa"
-              className="m-0 flex list-none flex-col gap-1 p-0"
-            >
-              {Object.entries(cash.per_person).map(([id, cents]) => (
-                <li key={id} className="flex justify-between">
-                  <span>{personName(id)}</span>
-                  <span>{formatCents(cents)}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-
+          <BigMoney label="total à vista" cents={cash.total_cents} />
+          <PeopleBar perPerson={cash.per_person} personName={personName} />
           <section>
-            <h3 className="mb-2 font-semibold">Lançamentos</h3>
+            <h3 className={SECTION_TITLE}>Lançamentos</h3>
             {cash.items.length === 0 ? (
-              <p>Nenhum gasto à vista neste mês.</p>
+              <p className="m-0 text-muted-foreground">
+                Nenhum gasto à vista neste mês.
+              </p>
             ) : (
-              <ul
-                aria-label="Gastos à vista"
-                className="m-0 flex list-none flex-col gap-2 p-0"
-              >
+              <ul aria-label="Gastos à vista" className="m-0 list-none p-0">
                 {cash.items.map((item) => (
-                  <li
-                    key={item.purchase_id}
-                    className="flex flex-col gap-1 rounded-lg border border-border bg-surface p-3"
-                  >
-                    <div className="flex justify-between gap-2">
-                      <span>{item.description}</span>
-                      <span>{formatCents(item.amount_cents)}</span>
+                  <li key={item.purchase_id} className={LIST_ROW}>
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 text-[15px] break-words">
+                        {item.description}
+                      </p>
+                      <p className="m-0 text-xs text-muted-foreground">
+                        {shortDate(item.purchase_date)} ·{" "}
+                        {methodName(item.payment_method_id)}
+                      </p>
                     </div>
-                    <p className="m-0 text-sm text-muted-foreground">
-                      {shortDate(item.purchase_date)} ·{" "}
-                      {methodName(item.payment_method_id)}
-                    </p>
+                    <span className={ROW_VALUE}>
+                      {formatCents(item.amount_cents)}
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
           </section>
+          {cash.pending_count > 0 && (
+            <p role="status" className="m-0 text-[13px] text-aviso">
+              {cash.pending_count === 1
+                ? "1 lançamento ainda pra conferir"
+                : `${cash.pending_count} lançamentos ainda pra conferir`}
+            </p>
+          )}
         </>
       ) : null}
     </main>

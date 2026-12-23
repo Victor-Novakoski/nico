@@ -15,6 +15,7 @@ import { Incomes } from "./pages/Incomes";
 import { BillsSettings } from "./pages/BillsSettings";
 import { CashMonth } from "./pages/CashMonth";
 import { MonthSummary } from "./pages/MonthSummary";
+import { MonthTabs } from "./components/MonthParts";
 import { Entry } from "./pages/Entry";
 import { Invoice, type InvoiceTarget } from "./pages/Invoice";
 import { currentPeriod, type Period } from "./lib/period";
@@ -251,6 +252,16 @@ export function App() {
   if (state.status === "out") {
     return <Login onLoggedIn={handleLoggedIn} />;
   }
+  const monthTabs = (
+    <MonthTabs
+      views={MONTH_VIEWS}
+      value={monthView}
+      onChange={(id) => {
+        setInvoiceTarget(null);
+        setMonthView(id);
+      }}
+    />
+  );
   return (
     <>
       {tab === "entry" && (
@@ -264,25 +275,9 @@ export function App() {
       )}
       {tab === "month" && (
         <>
-          <div className="mx-auto flex max-w-[480px] flex-wrap gap-1.5 px-4 pt-4">
-            {MONTH_VIEWS.map(({ id, label }) => (
-              <Button
-                key={id}
-                type="button"
-                variant={monthView === id ? "default" : "outline"}
-                className="h-11 flex-1 px-2"
-                aria-pressed={monthView === id}
-                onClick={() => {
-                  setInvoiceTarget(null);
-                  setMonthView(id);
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
           {monthView === "all" && (
             <MonthOverview
+              tabs={monthTabs}
               period={period}
               onPeriodChange={setPeriod}
               onOpenInvoice={(cardId) => {
@@ -294,18 +289,27 @@ export function App() {
           )}
           {monthView === "invoice" && (
             <Invoice
+              tabs={monthTabs}
               key={invoiceTarget ? "target" : "current"}
               target={invoiceTarget}
               onPendingSaved={() => setPendingCount((n) => n + 1)}
             />
           )}
-          {monthView === "cash" && <CashMonth />}
-          {monthView === "categories" && <MonthSummary />}
+          {monthView === "cash" && <CashMonth tabs={monthTabs} />}
+          {monthView === "categories" && <MonthSummary tabs={monthTabs} />}
           {monthView === "bills" && (
-            <Bills period={period} onPeriodChange={setPeriod} />
+            <Bills
+              tabs={monthTabs}
+              period={period}
+              onPeriodChange={setPeriod}
+            />
           )}
           {monthView === "incomes" && (
-            <Incomes period={period} onPeriodChange={setPeriod} />
+            <Incomes
+              tabs={monthTabs}
+              period={period}
+              onPeriodChange={setPeriod}
+            />
           )}
         </>
       )}

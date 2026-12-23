@@ -71,7 +71,9 @@ describe("MonthSummary", () => {
         name: "Gastos de novembro de 2026",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/R\$\s200,00/)).toBeInTheDocument();
+    expect(
+      screen.getByText("total do mês").nextElementSibling,
+    ).toHaveTextContent(/^R\$\s200,00$/);
 
     const list = screen.getByRole("list", { name: "Total por categoria" });
     const rows = within(list).getAllByRole("listitem");
@@ -117,8 +119,8 @@ describe("MonthSummary", () => {
     });
 
     expect(
-      await screen.findByText(/R\$\s40,00/, { selector: "p" }),
-    ).toBeInTheDocument();
+      (await screen.findByText("total do mês")).nextElementSibling,
+    ).toHaveTextContent(/^R\$\s40,00$/);
     expect(fn.mock.calls.map((c) => c[0])).toContain(
       "/api/months/2026/11/categories?person_id=p2",
     );

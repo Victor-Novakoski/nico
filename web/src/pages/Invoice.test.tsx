@@ -26,6 +26,7 @@ const INVOICE = {
   payment_method_id: "m1",
   year: 2026,
   month: 12,
+  opening_date: "2026-11-05",
   closing_date: "2026-12-05",
   due_date: "2026-12-12",
   exists: true,
@@ -96,7 +97,9 @@ describe("Invoice", () => {
       /R\$\s*300,00/,
     );
     expect(screen.getByText("Fatura de dezembro de 2026")).toBeInTheDocument();
-    expect(screen.getByText(/Fecha em 05\/12 · vence em 12\/12/)).toBeVisible();
+    expect(screen.getByText("abriu").parentElement).toHaveTextContent("05/11");
+    expect(screen.getByText("fecha").parentElement).toHaveTextContent("05/12");
+    expect(screen.getByText("vence").parentElement).toHaveTextContent("12/12");
     expect(screen.getByTestId("person-total-p1")).toHaveTextContent(
       /R\$\s*100,00/,
     );
@@ -178,7 +181,8 @@ describe("Invoice", () => {
     expect(
       await screen.findByRole("heading", { name: "Fatura de outubro de 2026" }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Cartão")).toHaveValue("m3");
+    expect(await screen.findByLabelText("Cartão")).toHaveValue("m3");
+    await screen.findByTestId("invoice-total");
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/payment-methods/m3/invoices/2026/10",
       expect.anything(),

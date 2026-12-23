@@ -36,6 +36,7 @@ O usuário de teste é criado com `E2E_EMAIL` (padrão `e2e@example.com`; use se
 - `npx --prefix e2e playwright test`, da raiz, não acha o `playwright.config.ts`: use `npm --prefix e2e test`.
 - A trava do `prepare_db.py` só recusa host que não seja local; ela não distingue um banco local com dados de verdade.
 - As portas precisam estar livres (`reuseExistingServer: false`): feche o `uvicorn` e o `vite preview` abertos.
+- Numa worktree com o venv da pasta principal, o `nico` importado é o da pasta principal: defina `PYTHONPATH=<worktree>/backend/src`, ou o teste roda o app novo contra a API velha.
 - `E2E_PYTHON` sem valor usa o `python` do sistema, que em geral não tem o pacote `nico`.
 
 ## Ver também

@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { LIST_ROW, ROW_VALUE, SECTION_TITLE } from "@/components/MonthParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCents } from "@/lib/money";
@@ -38,17 +39,17 @@ function Row({
   children?: ReactNode;
 }) {
   return (
-    <li className="rounded-lg border border-border bg-surface p-3">
-      <div className="flex items-start justify-between gap-2">
+    <li className={`${LIST_ROW} flex-wrap justify-end`}>
+      <div className="flex w-full items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <p className="break-words">{description}</p>
-          <p className="text-sm text-muted-foreground">
+          <p className="m-0 text-[15px] break-words">{description}</p>
+          <p className="m-0 text-xs text-muted-foreground">
             {formatDayMonth(date)}
             {installments > 1 &&
               ` · parcela ${installmentNumber}/${installments}`}
           </p>
         </div>
-        <span className="whitespace-nowrap">{formatCents(cents)}</span>
+        <span className={ROW_VALUE}>{formatCents(cents)}</span>
       </div>
       {children}
     </li>
@@ -58,8 +59,8 @@ function Row({
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="mt-4">
-      <h4 className="mb-2 font-semibold">{title}</h4>
-      <ul className="space-y-2">{children}</ul>
+      <h4 className={SECTION_TITLE}>{title}</h4>
+      <ul className="m-0 list-none p-0">{children}</ul>
     </section>
   );
 }
@@ -153,11 +154,20 @@ export function InvoiceCheck({
     inexact.length === 0;
 
   return (
-    <section aria-labelledby="invoice-check-title" className="mt-8">
-      <h3 id="invoice-check-title" className="mb-2 font-semibold">
+    <section
+      aria-labelledby="invoice-check-title"
+      className="mt-2 rounded-[18px] border border-border bg-card px-4 py-4"
+    >
+      <h3
+        id="invoice-check-title"
+        className="m-0 mb-2 font-display text-xl font-medium"
+      >
         Conferir com o banco
       </h3>
-      <label htmlFor="invoice-file" className="mb-1 block text-sm">
+      <label
+        htmlFor="invoice-file"
+        className="mb-1 block text-sm text-muted-foreground"
+      >
         Arquivo da fatura (CSV ou OFX)
       </label>
       <Input
@@ -170,7 +180,10 @@ export function InvoiceCheck({
         onClick={(e) => (e.currentTarget.value = "")}
         onChange={(e) => choose(e.target.files?.[0])}
       />
-      <p id="invoice-file-help" className="mt-1 text-sm text-muted-foreground">
+      <p
+        id="invoice-file-help"
+        className="m-0 mt-1.5 text-xs text-muted-foreground"
+      >
         O arquivo é lido e descartado; nada fica guardado.
       </p>
 
@@ -188,7 +201,7 @@ export function InvoiceCheck({
 
       {result && (
         <>
-          <dl className="mt-4 space-y-1">
+          <dl className="mt-4 space-y-1 text-[15px]">
             {[
               ["Arquivo do banco", result.statement_total_cents],
               ["Nico", result.invoice_total_cents],
@@ -199,7 +212,7 @@ export function InvoiceCheck({
             ].map(([label, cents]) => (
               <div key={label} className="flex justify-between">
                 <dt>{label}</dt>
-                <dd>{formatCents(cents as number)}</dd>
+                <dd className={ROW_VALUE}>{formatCents(cents as number)}</dd>
               </div>
             ))}
           </dl>
@@ -225,7 +238,7 @@ export function InvoiceCheck({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="mt-2"
+                    className="h-11 rounded-full px-4"
                     aria-label={`Lançar ${line.description}`}
                     disabled={launching || checking || launched.has(line)}
                     onClick={() => void launch(line)}
@@ -254,11 +267,9 @@ export function InvoiceCheck({
 
           {result.matched.length > 0 && (
             <section aria-label="Batem" className="mt-4">
-              <h4 className="mb-2 font-semibold">
-                Batem: {result.matched.length}
-              </h4>
+              <h4 className={SECTION_TITLE}>Batem: {result.matched.length}</h4>
               {inexact.length > 0 && (
-                <ul className="space-y-2">
+                <ul className="m-0 list-none p-0">
                   {inexact.map((m, i) => (
                     <Row
                       key={i}
@@ -268,7 +279,7 @@ export function InvoiceCheck({
                       installmentNumber={m.line.installment_number}
                       installments={m.line.installments}
                     >
-                      <p className="text-sm text-aviso">
+                      <p className="m-0 w-full text-xs text-aviso">
                         Valor diferente: no Nico está{" "}
                         {formatCents(m.amount_cents)}
                       </p>

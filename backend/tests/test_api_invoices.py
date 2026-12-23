@@ -130,6 +130,23 @@ def test_stored_dates_win(logged_client, db_url):
     assert data["due_date"] == "2025-12-08"
 
 
+def test_opening_date_is_the_stored_previous_closing(logged_client, db_url):
+    client = logged_client
+    method = new_method(client)
+    buy(db_url, method, created_by=me(client))
+    with psycopg.connect(db_url) as conn:
+        conn.execute(
+            "update invoice set closing_date = '2026-01-07' where payment_method_id = %s",
+            (method,),
+        )
+    # A de janeiro está gravada: fevereiro abre no fechamento dela, não no dia do cartão.
+    data = client.get(f"{URL}/{method}/invoices/2026/2").json()
+    assert data["opening_date"] == "2026-01-07"
+    # Dezembro não existe: vale o calculado, do ano anterior.
+    data = client.get(f"{URL}/{method}/invoices/2026/1").json()
+    assert data["opening_date"] == "2025-12-10"
+
+
 def test_empty_month_has_computed_dates(logged_client):
     client = logged_client
     method = new_method(client)
@@ -138,6 +155,7 @@ def test_empty_month_has_computed_dates(logged_client):
         "payment_method_id": method,
         "year": 2026,
         "month": 5,
+        "opening_date": "2026-04-10",
         "closing_date": "2026-05-10",
         "due_date": "2026-05-17",
         "exists": False,

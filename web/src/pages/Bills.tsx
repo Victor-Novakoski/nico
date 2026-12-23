@@ -1,6 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dots,
+  LIST_ROW,
+  MONTH_MAIN,
+  MonthHeader,
+  ROW_VALUE,
+} from "@/components/MonthParts";
+import { RoundCheck } from "@/components/RoundCheck";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -20,11 +33,12 @@ import {
 } from "../api";
 import { centsToInput, parseAmountCents } from "../components/DraftCard";
 import { formatCents } from "../lib/money";
-import { MONTHS, shiftPeriod, type Period } from "../lib/period";
+import { shiftPeriod, type Period } from "../lib/period";
 
 export type BillsProps = {
   period: Period;
   onPeriodChange: (period: Period) => void;
+  tabs?: ReactNode;
 };
 
 function errorMessage(err: unknown): string {
@@ -54,7 +68,7 @@ function periodKey(p: Period): string {
   return `${p.year}-${p.month}`;
 }
 
-export function Bills({ period, onPeriodChange }: BillsProps) {
+export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
   const key = periodKey(period);
   // Cada resposta guarda o mês de que veio; só vale se for o mês da tela.
   const [loaded, setLoaded] = useState<{
@@ -199,27 +213,33 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
     return (
       <li
         key={bill.bill_id}
-        className={`flex items-start gap-2 rounded-lg border border-border bg-surface p-2 ${
-          isPaid ? "opacity-60" : ""
-        }`}
+        className={
+          isPaid
+            ? LIST_ROW
+            : "mt-2 flex items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3"
+        }
       >
-        <Checkbox
-          className="size-11 shrink-0 rounded-full"
+        <RoundCheck
+          tone="parcelas"
           aria-label={`Marcar ${bill.name} como paga`}
           checked={isPaid}
           disabled={!bill.can_edit || busy.has(bill.bill_id)}
           onCheckedChange={() => onToggle(bill)}
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1">
-          <div className="flex justify-between gap-2">
-            <span className="font-medium">{bill.name}</span>
-            <span className={bill.estimated ? "text-valor" : ""}>{value}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="min-w-0 text-[15px] break-words">{bill.name}</span>
+            <span
+              className={`${ROW_VALUE} ${isPaid ? "text-muted-foreground" : "text-valor"}`}
+            >
+              {value}
+            </span>
           </div>
-          <p className="m-0 text-sm text-muted-foreground">
+          <p className="m-0 text-xs text-muted-foreground">
             {shortDate(bill.due_date)}
             {overdue && <span className="ml-2 text-aviso">venceu</span>}
             {card && (
-              <span className="ml-2">
+              <span className="ml-2 text-meio">
                 {isPaid
                   ? `na fatura do ${card}`
                   : `vai para a fatura do ${card}`}
@@ -228,7 +248,7 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
           </p>
           {bill.installment_total !== null &&
             bill.installment_number !== null && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span>
                   {bill.installment_number} de {bill.installment_total}
                 </span>
@@ -238,10 +258,10 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
                   aria-valuemin={0}
                   aria-valuemax={bill.installment_total}
                   aria-valuenow={bill.installment_number}
-                  className="h-1.5 flex-1 overflow-hidden rounded-full bg-border"
+                  className="order-first h-1 flex-1 overflow-hidden rounded-full bg-border"
                 >
                   <div
-                    className="h-full bg-valor"
+                    className="h-full bg-parcelas"
                     style={{
                       width: `${(bill.installment_number / bill.installment_total) * 100}%`,
                     }}
@@ -260,30 +280,13 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
   }
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">
-        Contas do mês
-      </h1>
-
-      <nav className="mb-4 flex items-center justify-between gap-2">
-        <Button
-          variant="outline"
-          aria-label="Mês anterior"
-          onClick={() => onPeriodChange(shiftPeriod(period, -1))}
-        >
-          ‹
-        </Button>
-        <h2 className="text-center font-display text-lg font-semibold">
-          {MONTHS[period.month - 1]} de {period.year}
-        </h2>
-        <Button
-          variant="outline"
-          aria-label="Próximo mês"
-          onClick={() => onPeriodChange(shiftPeriod(period, 1))}
-        >
-          ›
-        </Button>
-      </nav>
+    <main className={MONTH_MAIN}>
+      <MonthHeader
+        title="Contas do mês"
+        period={period}
+        onShift={(delta) => onPeriodChange(shiftPeriod(period, delta))}
+        tabs={tabs}
+      />
 
       {error && (
         <p role="alert" className="m-0 mb-2 text-destructive">
@@ -297,16 +300,24 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
         <p>Nenhuma conta neste mês. Cadastre em Mais › Contas fixas.</p>
       ) : (
         <>
-          <div
-            aria-hidden="true"
-            className="relative mx-3 mb-6 h-11 border-b border-border"
-          >
+          <p className="m-0 -mb-2 text-sm text-muted-foreground">
+            <Dots done={paid.length} total={ordered.length} /> {paid.length} de{" "}
+            {ordered.length} pagas
+          </p>
+          <div aria-hidden="true" className="relative mx-2 h-11">
+            <span className="absolute inset-x-0 bottom-[9px] h-0.5 bg-border" />
+            {isCurrentMonth && (
+              <span
+                className="absolute bottom-[9px] left-0 h-0.5 bg-foreground"
+                style={{ width: percent(Number(today.split("-")[2])) }}
+              />
+            )}
             {ordered.map((b) => (
               <span
                 key={b.bill_id}
                 data-testid="timeline-dot"
-                className={`absolute bottom-1 size-3 -translate-x-1/2 rounded-full border border-valor ${
-                  b.status === "paga" ? "bg-valor" : "bg-transparent"
+                className={`absolute bottom-1 size-3 -translate-x-1/2 rounded-full border-2 border-parcelas ${
+                  b.status === "paga" ? "bg-parcelas" : "bg-background"
                 }`}
                 style={{ left: percent(dayOf(b.due_date)) }}
               />
@@ -318,25 +329,32 @@ export function Bills({ period, onPeriodChange }: BillsProps) {
                 style={{ left: percent(Number(today.split("-")[2])) }}
               >
                 hoje
-                <span className="w-px flex-1 bg-aviso/60" />
+                <span className="mt-auto mb-0.5 size-4 rounded-full bg-valor" />
               </span>
             )}
           </div>
 
           <ul
             aria-label="Contas do mês"
-            className="m-0 mb-4 flex list-none flex-col gap-2 p-0"
+            className="m-0 flex list-none flex-col p-0"
           >
             {ordered.map(renderItem)}
           </ul>
 
-          <section className="rounded-lg border border-border bg-surface p-4">
-            <p className="m-0 text-sm text-muted-foreground">Falta pagar</p>
-            <p className="m-0 font-display text-3xl font-semibold text-valor">
-              {approximate ? "~" : ""}
-              {formatCents(remaining)}
-            </p>
-          </section>
+          <p className="m-0 text-center font-display text-[15px] text-muted-foreground italic">
+            {toPay.length === 0 ? (
+              "tudo pago neste mês"
+            ) : (
+              <>
+                faltam{" "}
+                <span className="text-foreground">
+                  {approximate ? "~" : ""}
+                  {formatCents(remaining)}
+                </span>{" "}
+                para pagar
+              </>
+            )}
+          </p>
         </>
       )}
 

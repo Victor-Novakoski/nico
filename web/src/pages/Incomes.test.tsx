@@ -70,9 +70,7 @@ describe("Incomes", () => {
     mockApi([month({ estimated: true })]);
     render(<Incomes period={PERIOD} onPeriodChange={() => {}} />);
     const box = await screen.findByRole("region", { name: "Sobra do mês" });
-    expect(box.textContent).toContain(
-      "Previsto − sua parte dos gastos = sobra prevista",
-    );
+    expect(box.textContent).toMatch(/Sua parte dos gastos− R\$/);
     expect(box.textContent).toContain("Previsto~R$");
     expect(box.textContent).toContain("Sobra prevista~R$");
     expect(box.textContent).not.toContain("Entrou");

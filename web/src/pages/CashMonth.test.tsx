@@ -96,7 +96,9 @@ describe("CashMonth", () => {
         name: "Gastos de novembro de 2026",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/R\$\s150,00/)).toBeInTheDocument();
+    expect(
+      screen.getByText("total à vista").nextElementSibling,
+    ).toHaveTextContent(/^R\$\s150,00$/);
 
     const perPerson = screen.getByRole("list", { name: "Total por pessoa" });
     const rows = within(perPerson).getAllByRole("listitem");
