@@ -86,7 +86,13 @@ export function MicButton({ onResult }: Props) {
       }
       setPhase("sending");
       try {
-        onResult(await parseAudio(new Blob(chunks, { type })));
+        const result = await parseAudio(new Blob(chunks, { type }));
+        // Sem transcrição não há frase para mostrar: a tela fica como estava.
+        if (result.transcript?.trim()) onResult(result);
+        else
+          setError(
+            "O áudio chegou, mas não consegui transformar em texto. Tente de novo ou escreva a frase.",
+          );
       } catch (err) {
         setError(
           err instanceof ApiError
