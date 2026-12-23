@@ -86,3 +86,54 @@ def test_invalid_date_raises(text):
 def test_leap_day_valid_in_leap_year():
     assert parse_date_pt("29/02/2024", TODAY) == date(2024, 2, 29)
     assert parse_date_pt("29/02/28", TODAY) == date(2028, 2, 29)
+
+
+# TODAY é uma quarta-feira.
+@pytest.mark.parametrize(
+    ("text", "day"),
+    [
+        ("sexta", 20),
+        ("Sexta-feira", 20),
+        ("na sexta", 20),
+        ("sexta passada", 20),
+        ("segunda", 23),
+        ("terça", 24),
+        ("terca-feira", 24),
+        ("quarta", 18),  # hoje é quarta: vale a da semana passada
+        ("quinta", 19),
+        ("sábado", 21),
+        ("sabado passado", 21),
+        ("domingo", 22),
+        ("cinema sexta, 40", 20),
+        ("sexta, 40 de cinema", 20),
+        ("30 de pizza quinta.", 19),
+        ("40 de cinema na sexta com amigos", 20),
+        ("30 de pão nesta segunda cedo", 23),
+        ("na última quinta fui ao cinema", 19),
+    ],
+)
+def test_weekday_is_the_last_one_that_passed(text, day):
+    assert parse_date_pt(text, TODAY) == date(2026, 11, day)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "segunda parcela",
+        "na segunda parcela",
+        "segunda via do documento",
+        "quinta vez",
+        "Quinta da Boa Vista",
+        "ingresso na Quinta da Boa Vista",
+        "terceira",
+        "carne de segunda",
+        "comprei a segunda, 30",
+        "30 de quinta categoria",
+        "bar do Domingo",
+        "toda sexta",
+        "próxima sexta",
+        "sexta que vem",
+    ],
+)
+def test_weekday_in_doubt_is_not_a_date(text):
+    assert parse_date_pt(text, TODAY) is None
