@@ -12,15 +12,16 @@ npm --prefix e2e ci
 (cd e2e && npx playwright install chromium)
 ```
 
-Rodar. A senha é qualquer uma, inventada na hora; a chave precisa de 32 caracteres ou mais:
+Rodar. A senha é qualquer uma, inventada na hora:
 
 ```
 export DATABASE_URL=<Postgres local só de teste>
 export E2E_PASSWORD="$(openssl rand -hex 16)"
-export NICO_SECRET_KEY="$(openssl rand -hex 32)"
 export E2E_PYTHON=../backend/.venv/bin/python   # relativo à pasta e2e
 npm --prefix e2e test
 ```
+
+`NICO_SECRET_KEY` é opcional: sem ela, o config gera uma chave aleatória a cada execução (se definir, use 32 caracteres ou mais).
 
 O usuário de teste é criado com `E2E_EMAIL` (padrão `e2e@example.com`; use sempre um domínio reservado). Portas: `E2E_API_PORT` (padrão 8000) e `E2E_WEB_PORT` (padrão 4173). A CI faz o mesmo no job `e2e` de `.github/workflows/ci.yml`.
 
@@ -34,7 +35,6 @@ O usuário de teste é criado com `E2E_EMAIL` (padrão `e2e@example.com`; use se
 
 - `npx --prefix e2e playwright test`, da raiz, não acha o `playwright.config.ts`: use `npm --prefix e2e test`.
 - A trava do `prepare_db.py` só recusa host que não seja local; ela não distingue um banco local com dados de verdade.
-- Sem `NICO_SECRET_KEY`, o config usa uma chave curta demais e o login falha.
 - As portas precisam estar livres (`reuseExistingServer: false`): feche o `uvicorn` e o `vite preview` abertos.
 - `E2E_PYTHON` sem valor usa o `python` do sistema, que em geral não tem o pacote `nico`.
 
