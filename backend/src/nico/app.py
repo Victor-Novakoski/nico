@@ -15,6 +15,7 @@ from nico.routes import (
     income_month,
     incomes,
     invites,
+    invoice_check_file,
     invoices,
     month,
     payment_methods,
@@ -63,6 +64,7 @@ app.include_router(drafts.router, dependencies=PROTECTED)
 app.include_router(settings.router, dependencies=PROTECTED)
 app.include_router(purchases.router, dependencies=PROTECTED)
 app.include_router(invoices.router, dependencies=PROTECTED)
+app.include_router(invoice_check_file.router, dependencies=PROTECTED)
 app.include_router(month.router, dependencies=PROTECTED)
 app.include_router(bills.router, dependencies=PROTECTED)
 app.include_router(bill_payments.router, dependencies=PROTECTED)
