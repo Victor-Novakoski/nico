@@ -11,7 +11,7 @@ async function login(page: Page) {
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha").fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Como foi/ })).toBeVisible();
 }
 
 // Prepara pela API (com o cookie do login): grupo com duas pessoas e um
@@ -60,6 +60,7 @@ async function enterPurchase(page: Page, alias: string, group: string) {
     .getByLabel("Conte o gasto ou a entrada do jeito que vier")
     .fill(`120 mercado ${alias} 3x`);
   await page.getByRole("button", { name: "Montar lançamentos" }).click();
+  await page.getByRole("button", { name: "Ajustar mercado" }).click();
   await expect(page.getByLabel("Descrição")).toHaveValue("mercado");
   await expect(page.getByLabel("Valor (R$)")).toHaveValue("120,00");
   await expect(page.getByLabel("Parcelas")).toHaveValue("3");
@@ -71,9 +72,9 @@ test("lançar, conferir e ver a parcela na fatura", async ({ page }) => {
   const { group, card } = await prepare(page, "roxinho");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Como foi/ })).toBeVisible();
   await enterPurchase(page, "roxinho", group);
-  await page.getByRole("button", { name: "Salvar como pendente" }).click();
+  await page.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(page.getByText(/Salvo como pendente: mercado/)).toBeVisible();
 
   const nav = page.getByRole("navigation", { name: "Navegação" });
@@ -105,9 +106,9 @@ test("o mesmo lançamento enviado duas vezes aparece uma vez só", async ({
   const { group, card } = await prepare(page, "azulzinho");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Como foi/ })).toBeVisible();
   await enterPurchase(page, "azulzinho", group);
-  await page.getByRole("button", { name: "Salvar como pendente" }).dblclick();
+  await page.getByRole("button", { name: "Salvar", exact: true }).dblclick();
   await expect(page.getByText(/Salvo como pendente: mercado/)).toBeVisible();
 
   const nav = page.getByRole("navigation", { name: "Navegação" });
@@ -125,7 +126,7 @@ test("lançar uma compra que já está na parcela 3 de 10", async ({ page }) => 
   const { group, card } = await prepare(page, "verdinho");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Como foi/ })).toBeVisible();
   await page.getByRole("button", { name: "Lançar na mão" }).click();
   const form = page.getByRole("region", { name: "Lançar na mão" });
   await form.getByLabel("Valor").first().fill("50,00");

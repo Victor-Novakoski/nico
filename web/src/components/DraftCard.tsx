@@ -1,7 +1,16 @@
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  type RefObject,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAX_INSTALLMENTS } from "@/lib/limits";
+import { formatCents } from "@/lib/money";
 import { Select } from "@/components/ui/select";
 import {
   ApiError,
@@ -52,7 +61,13 @@ export type SaveInput = {
   categoryId?: string | null;
 };
 
+// O botão de salvar fica fora do cartão e salva todos de uma vez.
+export type DraftHandle = {
+  save: (status: PurchaseStatus) => Promise<boolean>;
+};
+
 type Props = {
+  ref?: Ref<DraftHandle>;
   initial: DraftValues;
   sources?: DraftSources;
   // Campos que o parser não achou (nomes do backend) e quem leu a frase
@@ -66,12 +81,50 @@ type Props = {
   // Sugestão de categoria do rascunho (histórico ou IA); só vale se couber no escopo do cartão.
   suggestion?: { category_id: string; source: "historico" | "ia" } | null;
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<SaveResult>;
+  onRemove?: () => void;
 };
 
 const HINT = "Assumido pelo app, confira.";
 const MISSING_HINT = "Não entendi, preencha.";
 const AI_HINT = "Palpite da IA, confira.";
 const DOUBT_CLASS = "border-aviso";
+const CHIP =
+  "inline-flex min-h-8 items-center rounded-full border px-2.5 text-[13px]";
+const KIND_NAMES: Record<PaymentMethod["kind"], string> = {
+  credito: "crédito",
+  debito: "débito",
+  pix: "Pix",
+  dinheiro: "dinheiro",
+};
+
+/** "Azul · crédito"; sem repetir quando o nome já é o tipo ("Pix"). */
+function methodLabel(m: PaymentMethod): string {
+  const kind = KIND_NAMES[m.kind];
+  return m.name.toLowerCase().includes(kind.toLowerCase())
+    ? m.name
+    : `${m.name} · ${kind}`;
+}
+
+/** "●○○ 3× R$ 40,00"; quando não divide certo, o valor é aproximado. */
+function installmentLabel(totalCents: number, count: number): string {
+  const each = formatCents(Math.floor(totalCents / count));
+  const dots = count <= 12 ? `●${"○".repeat(count - 1)} ` : "";
+  return `${dots}${count}× ${totalCents % count ? "~" : ""}${each}`;
+}
+
+function dayLabel(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const now = new Date();
+  const days = Math.round(
+    (new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
+      new Date(year, month - 1, day).getTime()) /
+      86_400_000,
+  );
+  if (days === 0) return "hoje";
+  if (days === 1) return "ontem";
+  const short = `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}`;
+  return year === now.getFullYear() ? short : `${short}/${year}`;
+}
 
 type Field = "amount" | "description" | "method" | "date" | "installments";
 
@@ -111,6 +164,7 @@ export function centsToInput(cents: number): string {
 }
 
 export function DraftCard({
+  ref,
   initial,
   sources,
   missing = [],
@@ -121,11 +175,13 @@ export function DraftCard({
   categories = [],
   suggestion = null,
   onSave,
+  onRemove,
 }: Props) {
   const [values, setValues] = useState<DraftValues>(initial);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<PurchaseStatus | null>(null);
   const [stored, setStored] = useState(false);
+  const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
   // Escolha da pessoa; enquanto for null vale o último escopo lembrado.
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
@@ -157,8 +213,12 @@ export function DraftCard({
     installments: installmentsRef,
   };
   const firstMissing = missingFields[0];
+  // O meio dá para escolher no cartão curto; o resto pede o formulário.
+  const [open, setOpen] = useState(
+    initial.amount === "" || missingFields.some((f) => f !== "method"),
+  );
   useEffect(() => {
-    if (firstMissing) fieldRefs[firstMissing].current?.focus();
+    if (open && firstMissing) fieldRefs[firstMissing].current?.focus();
     // Só no primeiro render do cartão.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -239,16 +299,34 @@ export function DraftCard({
     }
   }
 
-  async function save(status: PurchaseStatus) {
+  useImperativeHandle(ref, () => ({
+    save: async (status) => {
+      if (saved) return true;
+      if (busy.current) return false;
+      busy.current = true;
+      try {
+        return await save(status);
+      } finally {
+        busy.current = false;
+      }
+    },
+  }));
+
+  // Erro num campo: abre o formulário para a pessoa ver onde.
+  function fail(message: string | null): false {
+    setError(message);
+    setOpen(true);
+    return false;
+  }
+
+  async function save(status: PurchaseStatus): Promise<boolean> {
     const totalCents = parseAmountCents(values.amount);
     if (isIncome) {
       if (totalCents === null || totalCents <= 0) {
-        setError("Informe um valor maior que zero.");
-        return;
+        return fail("Informe um valor maior que zero.");
       }
       if (!values.description.trim()) {
-        setError("Informe a descrição.");
-        return;
+        return fail("Informe a descrição.");
       }
       setError(null);
       setSaving(true);
@@ -267,37 +345,33 @@ export function DraftCard({
             ? err.message
             : "Sem conexão com o servidor. Tente de novo.",
         );
+        return false;
       } finally {
         setSaving(false);
       }
-      return;
+      return true;
     }
     const installments = Number(values.installments);
     if (totalCents === null || totalCents <= 0) {
-      setError("Informe um valor maior que zero.");
-      return;
+      return fail("Informe um valor maior que zero.");
     }
     if (!values.description.trim()) {
-      setError("Informe a descrição.");
-      return;
+      return fail("Informe a descrição.");
     }
     if (!values.methodId) {
       setError(
         methods.length === 0 ? NO_METHOD_HINT : "Escolha o meio de pagamento.",
       );
-      return;
+      return false;
     }
     if (!Number.isInteger(installments) || installments < 1) {
-      setError("Parcelas deve ser 1 ou mais.");
-      return;
+      return fail("Parcelas deve ser 1 ou mais.");
     }
     if (!isCash && installments > MAX_INSTALLMENTS) {
-      setError(`Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`);
-      return;
+      return fail(`Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`);
     }
     if (scope.groupId && scope.shares.length === 0) {
-      setError(null); // O seletor já mostra "Marque quem participa."
-      return;
+      return fail(null); // O seletor já mostra "Marque quem participa."
     }
     setError(null);
     setSaving(true);
@@ -323,14 +397,16 @@ export function DraftCard({
           ? err.message
           : "Sem conexão com o servidor. Tente de novo.",
       );
+      return false;
     } finally {
       setSaving(false);
     }
+    return true;
   }
 
   if (saved) {
     return (
-      <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground">
+      <li className="flex flex-col gap-2 rounded-[18px] border border-border bg-card px-4 py-3.5 text-card-foreground">
         {stored && <p role="status">{STORED_MESSAGE}</p>}
         <p>
           {stored ? "Vai" : isIncome ? "Entrada salva" : "Salvo"} como {saved}:{" "}
@@ -346,8 +422,119 @@ export function DraftCard({
     );
   }
 
+  const cents = parseAmountCents(values.amount);
+  const count = Number(values.installments);
+  const guessed = Object.values(sources ?? {}).includes("ia");
+  const category = scopeCategories
+    .flatMap((c) => [c, ...c.children])
+    .find((c) => c.id === categoryId);
+
+  if (!open) {
+    return (
+      <li
+        aria-busy={saving}
+        className="flex flex-col gap-2.5 rounded-[18px] border border-border bg-card px-4 py-3.5 text-card-foreground"
+      >
+        <div className="flex items-baseline justify-between gap-3">
+          <span
+            className={`min-w-0 text-[17px] break-words ${isIncome ? "text-entrada" : "text-oque"}`}
+          >
+            {values.description}
+          </span>
+          <span
+            className={`font-display text-2xl whitespace-nowrap tabular-nums ${isIncome ? "text-entrada" : "text-valor"}`}
+          >
+            {cents === null ? values.amount : formatCents(cents)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isIncome ? (
+            <span className={`${CHIP} border-entrada text-entrada`}>
+              Entrada
+            </span>
+          ) : (
+            <select
+              ref={methodRef}
+              aria-label="Meio de pagamento"
+              aria-invalid={!values.methodId || undefined}
+              className={`${CHIP} max-w-full cursor-pointer appearance-none bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                !values.methodId
+                  ? "border-aviso text-aviso"
+                  : `border-meio text-meio ${sources?.method_id === "padrao" ? "border-dashed" : ""}`
+              }`}
+              value={values.methodId}
+              onChange={(e) => {
+                set("methodId", e.target.value);
+                setError(null);
+              }}
+            >
+              <option value="">Pagou com quê?</option>
+              {methods.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {methodLabel(m)}
+                </option>
+              ))}
+            </select>
+          )}
+          {!isIncome && !isCash && cents !== null && count > 1 && (
+            <span className={`${CHIP} border-parcelas text-parcelas`}>
+              {installmentLabel(cents, count)}
+            </span>
+          )}
+          {!isIncome && groups.length > 0 && (
+            <span className={`${CHIP} border-pessoa-1 text-pessoa-1`}>
+              {group ? group.name : "só meu"}
+            </span>
+          )}
+          {category && !isIncome && (
+            <span className={`${CHIP} border-border text-muted-foreground`}>
+              {category.name}
+            </span>
+          )}
+        </div>
+        {!isIncome && values.methodId !== "" && methodHint()}
+        {!isIncome && methods.length === 0 && (
+          <small className="text-aviso">{NO_METHOD_HINT}</small>
+        )}
+        {guessed && <small className="text-aviso">{AI_HINT}</small>}
+        {error && (
+          <p role="alert" className="m-0 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="-mt-1 -mr-3 -mb-2 flex items-center">
+          <span className="mr-auto text-[13px] text-muted-foreground">
+            {dayLabel(values.date)}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 px-3 font-medium text-muted-foreground"
+            aria-label={`Ajustar ${values.description}`}
+            disabled={saving}
+            onClick={() => setOpen(true)}
+          >
+            Ajustar
+          </Button>
+          {onRemove && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 px-3 font-medium text-muted-foreground"
+              aria-label={`Tirar ${values.description}`}
+              disabled={saving}
+              onClick={onRemove}
+            >
+              Tirar
+            </Button>
+          )}
+        </div>
+      </li>
+    );
+  }
+
   return (
-    <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground">
+    <li className="flex flex-col gap-2 rounded-[18px] border border-border bg-card px-4 py-3.5 text-card-foreground">
       {origin && (
         <p className="m-0 text-xs text-muted-foreground">
           {origin === "rules" ? "Lido pelas regras" : "Lido pela IA"}
@@ -453,23 +640,31 @@ export function DraftCard({
           {error}
         </p>
       )}
-      <Button
-        type="button"
-        size="lg"
-        disabled={saving}
-        onClick={() => save("pendente")}
-      >
-        Salvar como pendente
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="lg"
-        disabled={saving}
-        onClick={() => save("conferido")}
-      >
-        Conferido
-      </Button>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1 rounded-full"
+          disabled={saving}
+          onClick={() => {
+            setError(null);
+            setOpen(false);
+          }}
+        >
+          Pronto
+        </Button>
+        {onRemove && (
+          <Button
+            type="button"
+            variant="ghost"
+            className="flex-1 rounded-full"
+            disabled={saving}
+            onClick={onRemove}
+          >
+            Tirar
+          </Button>
+        )}
+      </div>
     </li>
   );
 }

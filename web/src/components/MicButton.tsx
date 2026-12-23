@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Mic } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ApiError, parseAudio, type AudioResult } from "../api";
 
@@ -123,15 +124,23 @@ export function MicButton({ onResult }: Props) {
         : "Segure para falar";
 
   return (
-    <div className="mt-2 flex flex-col gap-1">
+    <>
       <Button
         type="button"
         variant="outline"
-        size="lg"
-        className="w-full touch-none select-none"
+        size="icon"
+        aria-label={label}
+        title={label}
+        className={`size-[60px] touch-none rounded-full bg-card text-valor select-none [-webkit-touch-callout:none] ${
+          phase === "recording" ? "border-valor bg-valor text-background" : ""
+        }`}
         disabled={phase === "sending"}
         aria-pressed={phase === "recording"}
-        onPointerDown={() => void start()}
+        onPointerDown={(e) => {
+          if (e.button === 0) void start();
+        }}
+        // Segurar no toque abriria o menu do navegador.
+        onContextMenu={(e) => e.preventDefault()}
         onPointerUp={stop}
         onPointerLeave={() => phase === "recording" && stop()}
         onPointerCancel={stop}
@@ -141,13 +150,24 @@ export function MicButton({ onResult }: Props) {
         }}
         onClick={(e) => e.preventDefault()}
       >
-        {label}
+        <Mic aria-hidden="true" className="size-6" />
       </Button>
+      {phase !== "idle" && (
+        <p
+          role="status"
+          className="order-first m-0 basis-full text-center text-sm text-muted-foreground"
+        >
+          {label}
+        </p>
+      )}
       {error && (
-        <p role="alert" className="m-0 text-sm text-destructive">
+        <p
+          role="alert"
+          className="order-first m-0 basis-full text-sm text-destructive"
+        >
           {error}
         </p>
       )}
-    </div>
+    </>
   );
 }

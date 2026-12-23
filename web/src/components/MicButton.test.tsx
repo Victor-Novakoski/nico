@@ -90,6 +90,18 @@ describe("MicButton", () => {
     expect(stopTrack).toHaveBeenCalled();
   });
 
+  it("segurar não abre o menu do navegador e o botão direito não grava", async () => {
+    const getUserMedia = mockMic();
+    render(<MicButton onResult={vi.fn()} />);
+    const btn = screen.getByRole("button", { name: "Segure para falar" });
+    // fireEvent devolve false quando o evento foi cancelado.
+    expect(fireEvent.contextMenu(btn)).toBe(false);
+    await act(async () => {
+      fireEvent.pointerDown(btn, { button: 2 });
+    });
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
   it("para sozinho em 60 s", async () => {
     vi.useFakeTimers();
     mockMic();

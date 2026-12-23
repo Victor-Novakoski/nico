@@ -30,7 +30,7 @@ export function PhraseHighlight({ phrase, spans = [] }: Props) {
       <span
         key={`${s.field}-${s.start}`}
         data-field={s.field}
-        className="underline decoration-2 underline-offset-4"
+        className="underline decoration-2 underline-offset-[6px]"
         style={{ color: FIELDS[s.field].color }}
       >
         {phrase.slice(s.start, s.end)}
@@ -46,14 +46,14 @@ export function PhraseHighlight({ phrase, spans = [] }: Props) {
 
   return (
     <div>
-      <p className="text-base leading-relaxed">{parts}</p>
+      <p className="font-display text-2xl leading-[1.6] break-words">{parts}</p>
       {used.length > 0 && (
-        <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        <ul className="mt-3 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-xs text-muted-foreground">
           {used.map((f) => (
-            <li key={f.label} className="flex items-center gap-1">
+            <li key={f.label} className="flex items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="inline-block h-0.5 w-3"
+                className="inline-block size-[7px] rounded-full"
                 style={{ backgroundColor: f.color }}
               />
               {f.label}

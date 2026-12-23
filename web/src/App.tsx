@@ -387,7 +387,7 @@ export function App() {
       )}
       <nav
         aria-label="Navegação"
-        className="fixed inset-x-0 bottom-0 z-10 border-t bg-background"
+        className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background"
       >
         <div className="mx-auto flex max-w-[480px]">
           {TABS.map(({ id, label }) => {

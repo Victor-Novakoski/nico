@@ -112,6 +112,18 @@ async function typeAndParse(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
 }
 
+/** Abre o formulário do cartão, quando ele chegou curto. */
+async function openForm() {
+  await waitFor(() =>
+    expect(
+      screen.queryAllByRole("button", { name: /^Ajustar / }).length +
+        screen.queryAllByLabelText("Descrição").length,
+    ).toBeGreaterThan(0),
+  );
+  for (const b of screen.queryAllByRole("button", { name: /^Ajustar / }))
+    fireEvent.click(b);
+}
+
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
@@ -138,6 +150,7 @@ describe("Entry", () => {
       ],
     });
     await typeAndParse(phrase);
+    await openForm();
     await screen.findAllByLabelText("Descrição");
     const valores = [
       ...document.querySelectorAll('[data-field="amount_cents"]'),
@@ -148,6 +161,7 @@ describe("Entry", () => {
   it("sem frase entendida (formulário manual) não mostra a frase colorida", async () => {
     mockApi({ understood: false, drafts: [] });
     await typeAndParse("comprei uma coisa ontem");
+    await openForm();
     await screen.findAllByLabelText("Descrição");
     expect(document.querySelector("[data-field]")).toBeNull();
   });
@@ -155,6 +169,7 @@ describe("Entry", () => {
   it("frase entendida vira um cartão editável", async () => {
     mockApi({ understood: true, drafts: [DRAFT] });
     await typeAndParse("120 mercado nubank 3x");
+    await openForm();
     expect(await screen.findByLabelText("Descrição")).toHaveValue("mercado");
     expect(screen.getByLabelText("Valor (R$)")).toHaveValue("120,00");
     expect(screen.getByLabelText("Parcelas")).toHaveValue(3);
@@ -166,6 +181,7 @@ describe("Entry", () => {
   it("sem rascunhos abre o formulário com o texto na descrição", async () => {
     mockApi({ understood: false, drafts: [] });
     await typeAndParse("comprei uma coisa ontem");
+    await openForm();
     expect(await screen.findByLabelText("Descrição")).toHaveValue(
       "comprei uma coisa ontem",
     );
@@ -178,7 +194,8 @@ describe("Entry", () => {
     vi.spyOn(crypto, "randomUUID").mockReturnValue(uuid);
     const fn = mockApi({ understood: true, drafts: [DRAFT] });
     await typeAndParse("120 mercado nubank 3x");
-    fireEvent.click(await screen.findByRole("button", { name: "Conferido" }));
+    await openForm();
+    fireEvent.click(await screen.findByRole("button", { name: /^Já conferi/ }));
     await waitFor(() =>
       expect(screen.getByText(/Salvo como conferido/)).toBeInTheDocument(),
     );
@@ -224,7 +241,7 @@ describe("Entry: compra em andamento", () => {
     render(<Entry personId="p1" />);
     fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
     await screen.findByRole("option", { name: "Nubank" });
-    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
     fillOngoing();
     await screen.findByText(/Salvo como pendente/);
     expect(postBody(fn)).toMatchObject({
@@ -246,7 +263,7 @@ describe("Entry: compra em andamento", () => {
     render(<Entry personId="andamento" />);
     fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
     await screen.findByRole("option", { name: "Nubank" });
-    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
     fillOngoing();
     await screen.findByText(/Guardado no celular\. Envio/);
     expect(await queueFor("andamento").pendingCount()).toBe(1);
@@ -261,6 +278,7 @@ describe("Entry: pessoal ou grupo", () => {
   async function openCard(groups: "ok" | "none" | "fail" = "ok") {
     const fn = mockApi({ understood: true, drafts: [DRAFT] }, groups);
     await typeAndParse("120 mercado nubank 3x");
+    await openForm();
     await screen.findByLabelText("Descrição");
     return fn;
   }
@@ -268,7 +286,7 @@ describe("Entry: pessoal ou grupo", () => {
   it("sem grupos o seletor não aparece e salva só meu", async () => {
     const fn = await openCard("none");
     expect(screen.queryByLabelText("De quem é")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Já conferi/ }));
     await screen.findByText(/Salvo como conferido/);
     const body = postBody(fn);
     expect(body.group_id).toBeUndefined();
@@ -283,7 +301,7 @@ describe("Entry: pessoal ou grupo", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Mais partes para Beto" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Já conferi/ }));
     await screen.findByText(/em Casa/);
     const body = postBody(fn);
     expect(body.group_id).toBe("g1");
@@ -302,7 +320,7 @@ describe("Entry: pessoal ou grupo", () => {
       screen.getByRole("button", { name: "Tentar de novo" }),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("De quem é")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Já conferi/ }));
     await screen.findByText(/Salvo como conferido/);
     expect(postBody(fn).group_id).toBeUndefined();
   });
@@ -327,23 +345,24 @@ describe("parseAmountCents", () => {
     expect(parseAmountCents("abc")).toBeNull();
   });
 
-  it("o botão Lançar na mão abre e fecha o formulário rápido", async () => {
+  it("Lançar na mão abre o formulário e Fechar volta para a frase", async () => {
     mockApi({ drafts: [] });
     render(<Entry personId="p1" />);
-    const btn = await screen.findByRole("button", { name: "Lançar na mão" });
-    expect(btn).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
-    fireEvent.click(btn);
-    expect(btn).toHaveAttribute("aria-expanded", "true");
+    const phrase = "Conte o gasto ou a entrada do jeito que vier";
+    fireEvent.change(await screen.findByLabelText(phrase), {
+      target: { value: "120 merc" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
     expect(screen.getByLabelText("Valor (R$)")).toBeInTheDocument();
-    fireEvent.click(btn);
-    expect(btn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
     expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+    expect(screen.getByLabelText(phrase)).toHaveValue("120 merc");
   });
 
   it("categoria e subcategoria escolhidas vão no corpo do POST", async () => {
     const fn = mockApi({ understood: true, drafts: [DRAFT] });
     await typeAndParse("120 mercado nubank 3x");
+    await openForm();
     await screen.findByRole("option", { name: "Mercado" });
     fireEvent.change(screen.getByLabelText("Categoria"), {
       target: { value: "c1" },
@@ -351,7 +370,7 @@ describe("parseAmountCents", () => {
     fireEvent.change(screen.getByLabelText("Subcategoria"), {
       target: { value: "c1a" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Já conferi/ }));
     await screen.findByText(/Salvo como conferido/);
     expect(postBody(fn).category_id).toBe("c1a");
   });
@@ -408,8 +427,8 @@ describe("Entry: sem rede", () => {
       { target: { value: "120 mercado nubank 3x" } },
     );
     fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
-    await screen.findByRole("option", { name: "Nubank" });
-    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    await screen.findByRole("option", { name: "Nubank · crédito" });
+    fireEvent.click(screen.getByRole("button", { name: /^Já conferi/ }));
     return view;
   }
 
@@ -490,5 +509,87 @@ describe("Entry: sem rede", () => {
     await saveDraft("off7");
     expect(await screen.findByText(/Salvo como conferido/)).toBeInTheDocument();
     expect(posts(fn)).toHaveLength(1);
+  });
+});
+
+describe("Entry: vários gastos de uma vez", () => {
+  const TWO = {
+    understood: true,
+    drafts: [
+      DRAFT,
+      { ...DRAFT, description: "pão", amount_cents: 1500, installments: 1 },
+    ],
+  };
+  const posts = (fn: ReturnType<typeof mockApi>) =>
+    fn.mock.calls
+      .filter(([p, init]) => p === "/api/purchases" && init?.method === "POST")
+      .map(([, init]) => JSON.parse(init!.body as string));
+
+  it("um botão salva todos como pendentes e a frase volta vazia", async () => {
+    const fn = mockApi(TWO, "none");
+    await typeAndParse("120 mercado 3x e 15 de pão");
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar os 2" }));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Salvo como pendente/)).toHaveLength(2),
+    );
+    expect(posts(fn).map((b) => [b.description, b.status])).toEqual([
+      ["mercado", "pendente"],
+      ["pão", "pendente"],
+    ]);
+    expect(
+      screen.getByLabelText("Conte o gasto ou a entrada do jeito que vier"),
+    ).toHaveValue("");
+  });
+
+  it("o que falha fica na tela e tentar de novo não repete o outro", async () => {
+    const base = mockApi(TWO, "none");
+    let fail = true;
+    const fn = vi.fn((path: string, init: RequestInit = {}) => {
+      const isBread =
+        path === "/api/purchases" && String(init.body).includes("pão");
+      return isBread && fail
+        ? Promise.resolve(jsonResponse(422, { detail: "Meio não encontrado" }))
+        : base(path, init);
+    });
+    vi.stubGlobal("fetch", fn);
+    await typeAndParse("120 mercado 3x e 15 de pão");
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar os 2" }));
+    expect(await screen.findByText("Meio não encontrado")).toBeInTheDocument();
+    fail = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
+    await waitFor(() =>
+      expect(screen.getAllByText(/Salvo como pendente/)).toHaveLength(2),
+    );
+    expect(posts(fn).map((b) => b.description)).toEqual([
+      "mercado",
+      "pão",
+      "pão",
+    ]);
+  });
+
+  it("Tirar remove só aquele gasto", async () => {
+    const fn = mockApi(TWO, "none");
+    await typeAndParse("120 mercado 3x e 15 de pão");
+    fireEvent.click(await screen.findByRole("button", { name: "Tirar pão" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await screen.findByText(/Salvo como pendente/);
+    expect(posts(fn).map((b) => b.description)).toEqual(["mercado"]);
+  });
+
+  it("dá para voltar à frase ou desistir do formulário sem salvar", async () => {
+    const phrase = "Conte o gasto ou a entrada do jeito que vier";
+    mockApi(TWO, "none");
+    await typeAndParse("120 mercado 3x e 15 de pão");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mudar a frase" }),
+    );
+    expect(screen.getByLabelText(phrase)).toHaveValue(
+      "120 mercado 3x e 15 de pão",
+    );
+    mockApi({ understood: false, drafts: [] }, "none");
+    fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+    expect(screen.getByLabelText(phrase)).toHaveValue("");
   });
 });
