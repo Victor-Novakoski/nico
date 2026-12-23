@@ -27,12 +27,12 @@ npm --prefix web test && npm --prefix web run build
 
 ## Armadilhas conhecidas
 
-- O teclado do Android manda "12.50" com ponto. `parseAmountCents` trata ponto com 1 ou 2 dígitos no fim como decimal e, fora disso, como milhar; não troque por um `replace` de pontos. `pages/Pending.tsx` ainda tem uma leitura própria (`parseReais`).
+- O teclado do Android manda "12.50" com ponto. `parseAmountCents` trata ponto com 1 ou 2 dígitos no fim como decimal e, fora disso, como milhar; não troque por um `replace` de pontos.
 - "Hoje" é a data do aparelho (`getFullYear`/`getMonth`/`getDate`); `toISOString()` devolve UTC e à noite já é o dia seguinte no Brasil.
 - Teste que depende da data usa `vi.useFakeTimers({ toFake: ["Date"] })`, para não travar os outros temporizadores.
 - Proxy de `/api`: o `vite dev` aponta fixo para a porta 8000; só o `vite preview` (usado no E2E) lê `E2E_API_PORT`. Os dois proxies ficam em `vite.config.ts`, e o app sempre usa caminho relativo.
 - PWA: o service worker (`autoUpdate`) só existe no build, não no `npm run dev`. Ele não guarda resposta da API (só o app e, no primeiro uso, as fontes de tema).
-- `queue.ts` (fila offline em IndexedDB) tem teste, mas nenhuma tela usa: hoje, sem rede, o lançamento não é guardado.
+- `queue.ts` (fila offline em IndexedDB): só compras, uma fila por `person_id` (`queueFor`). Lançar usa `submit`, que guarda antes de enviar; o reenvio confere `me()` antes de cada item, e id repetido responde 200. Entradas de dinheiro não são guardadas, e o app ainda não abre sem rede.
 - Acesso pelo celular por IP em HTTP não serve para testar login nem microfone: o cookie é `Secure` e o navegador só grava em página segura.
 
 ## Ver também

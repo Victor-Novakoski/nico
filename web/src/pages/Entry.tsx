@@ -9,22 +9,27 @@ import {
   getGroup,
   listGroups,
   getSettings,
+  me,
   parseDrafts,
   type AudioResult,
   type ParseResult,
   type Category,
   type GroupDetail,
   type PaymentMethod,
+  type NewPurchase,
 } from "../api";
 import {
   DraftCard,
   centsToInput,
   type DraftValues,
   type SaveInput,
+  type SaveResult,
 } from "../components/DraftCard";
 import { MicButton } from "../components/MicButton";
 import { QuickForm } from "../components/QuickForm";
 import { PhraseHighlight } from "../components/PhraseHighlight";
+import { StoredPurchases } from "../components/StoredPurchases";
+import { queueFor } from "../queue";
 import type { Draft, DraftSources, DraftSpan, PurchaseStatus } from "../api";
 
 type Props = { personId: string | null; onPendingSaved?: () => void };
@@ -197,8 +202,18 @@ export function Entry({ personId, onPendingSaved }: Props) {
     }
   }
 
-  async function save(input: SaveInput, status: PurchaseStatus) {
-    await createPurchase({
+  async function save(
+    input: SaveInput,
+    status: PurchaseStatus,
+  ): Promise<SaveResult> {
+    // Logo depois do login a pessoa ainda não chegou: pergunta agora. Sem
+    // saber quem é, manda direto, sem fila.
+    const owner =
+      personId ??
+      (await me()
+        .then((u) => u.person_id)
+        .catch(() => null));
+    const purchase: NewPurchase = {
       id: crypto.randomUUID(),
       payment_method_id: input.methodId,
       description: input.description,
@@ -209,16 +224,21 @@ export function Entry({ personId, onPendingSaved }: Props) {
       ...(input.categoryId ? { category_id: input.categoryId } : {}),
       ...(input.scope.groupId
         ? { group_id: input.scope.groupId, shares: input.scope.shares }
-        : personId
-          ? { shares: [{ person_id: personId, weight: 1 }] }
+        : owner
+          ? { shares: [{ person_id: owner, weight: 1 }] }
           : {}),
-    });
+    };
+    if (!owner) await createPurchase(purchase);
+    else if ((await queueFor(owner).submit(purchase)) === "stored") {
+      return "stored";
+    }
     if (status === "pendente") onPendingSaved?.();
   }
 
   return (
     <main className="mx-auto max-w-[480px] p-4">
       <h1 className="mb-4 font-display text-3xl font-semibold">Lançar</h1>
+      {personId && <StoredPurchases key={personId} personId={personId} />}
       <form onSubmit={handleParse} className="flex flex-col gap-2">
         <label htmlFor="entry-text" className="font-semibold">
           Conte o gasto ou a entrada do jeito que vier

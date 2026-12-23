@@ -7,6 +7,7 @@ import {
   me,
   onUnauthorized,
 } from "./api";
+import { queueFor } from "./queue";
 import { AcceptInvite } from "./pages/AcceptInvite";
 import { Appearance } from "./pages/Appearance";
 import { Bills } from "./pages/Bills";
@@ -93,6 +94,9 @@ export function App() {
   const [invite, setInvite] = useState<string | null>(inviteFromHash);
   const [joinedGroupId, setJoinedGroupId] = useState<string | null>(null);
   const loggedIn = state.status === "in";
+  const personId = state.status === "in" ? state.personId : null;
+  // Sobe quando um pendente guardado chega ao servidor: reconta.
+  const [countVersion, setCountVersion] = useState(0);
 
   useEffect(() => {
     if (!loggedIn) return;
@@ -105,7 +109,38 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [loggedIn]);
+  }, [loggedIn, countVersion]);
+
+  // Envia o que ficou guardado: ao abrir já logado e quando a rede volta.
+  useEffect(() => {
+    if (!personId) return;
+    const queue = queueFor(personId);
+    const unsubscribe = queue.subscribe((sent) => {
+      if (sent?.status === "pendente") setCountVersion((v) => v + 1);
+    });
+    const stop = queue.startAutoFlush();
+    void queue.flush().catch(() => {});
+    return () => {
+      unsubscribe();
+      stop();
+    };
+  }, [personId]);
+
+  // A rede pode cair entre o login e o me(): tenta de novo quando voltar.
+  useEffect(() => {
+    if (!loggedIn || personId) return;
+    function retry() {
+      me()
+        .then((user) =>
+          setState((s) =>
+            s.status === "in" ? { ...s, personId: user.person_id } : s,
+          ),
+        )
+        .catch(() => {});
+    }
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [loggedIn, personId]);
 
   useEffect(() => {
     clearInviteFromUrl();

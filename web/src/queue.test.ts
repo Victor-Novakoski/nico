@@ -74,13 +74,85 @@ describe("fila local", () => {
     expect(await q.pendingCount()).toBe(0);
   });
 
-  it("409 (já existe) conta como enviado", async () => {
-    const send = vi.fn().mockRejectedValue(new ApiError(409, "existe"));
+  it("o recusado no reenvio fica registrado até a pessoa ver", async () => {
+    const send = vi.fn().mockRejectedValue(new ApiError(422, "inválido"));
     const q = newQueue(send);
     await q.enqueue(purchase("a"));
-    const res = await q.flush();
-    expect(res.sent).toBe(1);
+    await q.flush();
+    expect(await q.rejected()).toMatchObject([
+      { id: "a", message: "inválido" },
+    ]);
+    await q.dismiss("a");
+    expect(await q.rejected()).toEqual([]);
+  });
+
+  it("submit: sem rede, 5xx, 408, 429 e 401 guardam", async () => {
+    for (const error of [
+      new TypeError("Failed to fetch"),
+      ...[500, 408, 429, 401].map((status) => new ApiError(status, "x")),
+    ]) {
+      const q = newQueue(vi.fn().mockRejectedValue(error));
+      expect(await q.submit(purchase("a"))).toBe("stored");
+      expect(await q.pendingCount()).toBe(1);
+    }
+  });
+
+  it("submit: 4xx lança o erro e não guarda", async () => {
+    const q = newQueue(vi.fn().mockRejectedValue(new ApiError(422, "não")));
+    await expect(q.submit(purchase("a"))).rejects.toThrow("não");
     expect(await q.pendingCount()).toBe(0);
+    expect(await q.rejected()).toEqual([]);
+  });
+
+  it("o reenvio não manda o que está sendo enviado agora", async () => {
+    let release!: () => void;
+    const send = vi.fn(
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    const q = newQueue(send);
+    const saving = q.submit(purchase("a"));
+    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+    await q.flush();
+    release();
+    expect(await saving).toBe("sent");
+    await q.flush();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("um envio que deu certo leva junto o que estava guardado", async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const q = newQueue(send);
+    await q.enqueue(purchase("velho"));
+    await q.submit(purchase("novo"));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(await q.pendingCount()).toBe(0);
+  });
+
+  it("sessão de outra pessoa (ou sem resposta) não envia nem descarta", async () => {
+    for (const canSend of [
+      () => Promise.resolve(false),
+      () => Promise.reject(new ApiError(404, "x")),
+    ]) {
+      const send = vi.fn();
+      const q = createQueue({ send, canSend, dbName: `db${++n}` });
+      await q.enqueue(purchase("a"));
+      expect((await q.flush()).stopped).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+      expect(await q.pendingCount()).toBe(1);
+    }
+  });
+
+  it("sem IndexedDB manda direto e o erro chega à tela", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    try {
+      const send = vi.fn().mockResolvedValueOnce({});
+      const q = newQueue(send);
+      expect(await q.submit(purchase("a"))).toBe("sent");
+      send.mockRejectedValue(new TypeError("Failed to fetch"));
+      await expect(q.submit(purchase("b"))).rejects.toThrow("Failed to fetch");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("5xx e sessão expirada mantêm o item", async () => {
