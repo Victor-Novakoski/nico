@@ -457,7 +457,7 @@ export function DraftCard({
               ref={methodRef}
               aria-label="Meio de pagamento"
               aria-invalid={!values.methodId || undefined}
-              className={`${CHIP} max-w-full cursor-pointer appearance-none bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`${CHIP} max-w-full cursor-pointer bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 !values.methodId
                   ? "border-aviso text-aviso"
                   : `border-meio text-meio ${sources?.method_id === "padrao" ? "border-dashed" : ""}`
