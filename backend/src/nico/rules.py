@@ -67,6 +67,54 @@ _UNIT_WORDS = {
     *("h", "horas", "dias", "meses", "pessoas", "un", "unidades"),
 }
 
+# A pessoa se corrige falando: "em três vezes, quatro vezes, perdão", "R$ 30, não, R$ 40".
+_SORRY = r"\b(?:perd[ãa]o|desculp[ae]|ali[áa]s|digo|minto|corrigindo|quer\s+dizer|ou\s+melhor)\b"
+# Sobrou uma correção que não sabemos do que é. "Não" só conta solto, entre pontuação.
+_SORRY_LEFT_RE = re.compile(rf"{_SORRY}|[,.]\s*n[ãa]o\s*(?:[,.]|$)", re.IGNORECASE)
+_COUNT = (
+    r"(?:\d{1,2}|(?:vinte\s+e\s+)?(?:uma|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove)|dez|onze"
+    r"|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte)"
+)
+_TIMES = rf"\b(?:{_COUNT}\s+vezes|\d{{1,2}}\s*x)\b"
+_AMOUNT = r"(?<![\w.,/])(?:r\$\s*)?\d+(?:[.,]\d+)*(?:\s+reais\b)?(?![\w/]|[.,]\d|\s*(?:x|vezes)\b)"
+
+
+def _corrected(what: str, before: str = "") -> re.Pattern[str]:
+    """O que foi dito e a versão nova (`new`), com a palavra de correção entre as duas ou no
+    fim. No fim, "não" não vale: pode ser o começo de outra coisa."""
+    return re.compile(
+        rf"{before}{what}[\s,.]+(?:"
+        rf"(?:(?:{_SORRY}|\bn[ãa]o\b)[\s,.]*)+{before}(?P<a>{what})(?:[\s,.]+{_SORRY})*"
+        rf"|{before}(?P<b>{what})(?:[\s,.]+{_SORRY})+)",
+        re.IGNORECASE,
+    )
+
+
+_TIMES_FIX_RE = _corrected(_TIMES, r"(?:\bem\s+)?")
+_AMOUNT_FIX_RE = _corrected(_AMOUNT)
+# "parcelado em 3x" diz como foi pago, não o que foi comprado.
+_SPLIT_WORD_RE = re.compile(
+    rf"\b(?:parcelad[oa]s?|dividid[oa]s?)\s+(?=(?:em\s+)?{_TIMES})", re.IGNORECASE
+)
+
+
+def keep_last_said(text: str) -> str | None:
+    """Apaga com espaços o que a pessoa corrigiu; o tamanho não muda, e as posições valem.
+
+    `None` se ela corrigiu algo que não sabemos o que é."""
+
+    def fix(match: re.Match[str]) -> str:
+        start, end = match.span("a" if match["a"] else "b")
+        kept = match.string[start:end]
+        if kept.lower().endswith("vezes"):  # só é parcela com "em" antes
+            kept = "em " + kept
+        return kept.rjust(end - match.start()) + " " * (match.end() - end)
+
+    text = _AMOUNT_FIX_RE.sub(fix, _TIMES_FIX_RE.sub(fix, text))
+    if _SORRY_LEFT_RE.search(text):
+        return None
+    return _SPLIT_WORD_RE.sub(lambda m: " " * len(m.group()), text)
+
 
 @dataclass
 class Draft:
@@ -87,7 +135,10 @@ def parse_simple(text: str, aliases: dict[str, str], today: date) -> list[Draft]
     """Um gasto por linha, por `;` ou ligados por "e" e vírgula. `None` se alguma parte não
     for entendida."""
     drafts: list[Draft] = []
-    for line in re.finditer(r"[^\n;]+", text):
+    said = keep_last_said(text)
+    if said is None:
+        return None
+    for line in re.finditer(r"[^\n;]+", said):
         if not line.group().strip():
             continue
         found = _parse_line(line.group(), line.start(), aliases, today)
@@ -252,6 +303,8 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         [spoken] = spelled_times
         installments = spoken.count
         rest = _TRAILING_EM_RE.sub("", rest[: spoken.start]) + " " + rest[spoken.end :]
+    if (times or spelled_times) and _LOOSE_TIMES_RE.search(rest):
+        return None  # "em três vezes, quatro vezes": duas contagens
 
     date_hits = (
         len(_SLASH_RE.findall(rest)) + len(_WORD_DATE_RE.findall(rest)) + len(_DAY_RE.findall(rest))
@@ -322,9 +375,12 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     if not amount_cents:
         return None
 
-    while description_tokens and normalize(description_tokens[0]) in _LEADING_VERBS | FILLERS:
+    # "" é pontuação solta, que sobra quando a pessoa se corrige.
+    while description_tokens and normalize(description_tokens[0]) in _LEADING_VERBS | FILLERS | {
+        ""
+    }:
         description_tokens.pop(0)
-    while description_tokens and normalize(description_tokens[-1]) in FILLERS:
+    while description_tokens and normalize(description_tokens[-1]) in FILLERS | {""}:
         description_tokens.pop()
     description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
 
@@ -381,7 +437,7 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     """Uma entrada de dinheiro ("recebi 350 do cliente no pix"). `None` se não for entrada
     ou se for ambíguo (sem valor, dois valores, duas datas). Só tira palavras de meio de
     recebimento (pix, ted...) e conectivos da descrição; o resto fica como a pessoa disse."""
-    rest = text.strip()
+    rest = (keep_last_said(text) or "").strip()
     if not rest or re.search(r"[\n;]", rest):
         return None
     date_hits = (
