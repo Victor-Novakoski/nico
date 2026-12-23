@@ -184,6 +184,24 @@ describe("Entry", () => {
     ).toBeInTheDocument();
   });
 
+  it("estorno não abre o formulário de gasto e mantém a frase", async () => {
+    mockApi({
+      understood: false,
+      drafts: [],
+      fallback: "form",
+      fallback_reason: "estorno",
+    });
+    await typeAndParse("estorno de 50 no mercado");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Estorno ainda não dá para lançar pela frase.",
+    );
+    expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Salvar" })).toBeNull();
+    expect(
+      screen.getByLabelText("Conte o gasto ou a entrada do jeito que vier"),
+    ).toHaveValue("estorno de 50 no mercado");
+  });
+
   it("frase entendida vira um cartão editável", async () => {
     mockApi({ understood: true, drafts: [DRAFT] });
     await typeAndParse("120 mercado nubank 3x");

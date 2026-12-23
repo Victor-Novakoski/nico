@@ -303,3 +303,28 @@ def test_split_is_left_for_the_person(text, description):
 def test_divided_in_parcels_is_not_a_split():
     draft = one("150 sofá dividido em 3x roxinho")
     assert (draft.description, draft.installments, draft.missing) == ("sofá", 3, [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "estorno de 50 no roxinho",
+        "50 estornado no roxinho",
+        "a loja estornou 50",
+        "estornaram 50",
+        "devolução de 50 do tênis",
+        "tênis devolvido 50",
+        "50 de reembolso",
+        "reembolsado 50",
+        "chargeback de 50",
+        "30 de pão e 50 de estorno",
+        "30 de pão\nestorno 50",
+    ],
+)
+def test_refund_is_never_an_expense(text):
+    assert parse_simple(text, ALIASES, TODAY) is None
+    assert parse_simple(text, ALIASES, TODAY, partly=True) is None
+
+
+def test_giving_money_back_is_still_an_expense():
+    assert one("devolvi 50 pro Beltrano").amount_cents == 5000

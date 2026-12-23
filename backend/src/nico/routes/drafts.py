@@ -115,6 +115,8 @@ class ParseOut(BaseModel):
     fallback: Literal["form"] | None = None
     # Com `fallback`, o que o formulário deve abrir: a frase fala de dinheiro que entrou.
     fallback_kind: Literal["gasto", "entrada"] = "gasto"
+    # "estorno": a tela explica, em vez de abrir o formulário de gasto com a frase.
+    fallback_reason: Literal["estorno"] | None = None
 
 
 class AudioOut(BaseModel):
@@ -377,6 +379,9 @@ def _parse_text(
     if parsed is None and rules.says_income(text):
         # A IA só conhece gasto: leria o salário como um. Quem decide é a pessoa.
         return ParseOut(understood=False, drafts=[], fallback="form", fallback_kind="entrada")
+    if parsed is None and rules.says_refund(text):
+        # Também não vai para a IA: ela leria um gasto, e a fatura aumentaria.
+        return ParseOut(understood=False, drafts=[], fallback="form", fallback_reason="estorno")
     if parsed is None:
         if ai_enabled and cascade is not None:
             by_ai = _parse_with_ai(
