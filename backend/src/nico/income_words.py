@@ -46,6 +46,16 @@ def _words(text: str) -> list[str]:
     return [w for t in text.split() if (w := normalize(t.strip(_EDGE_CHARS)))]
 
 
+def says_received(text: str) -> bool:
+    """Tem um verbo que só quem recebe usa ("recebi", "ganhei", "me pagaram")."""
+    return bool(set(_words(text)) & _RECEIVED or PAID_ME_RE.search(text))
+
+
+def says_spent(text: str) -> bool:
+    """Tem um verbo de quem gastou ou mandou dinheiro."""
+    return bool(set(_words(text)) & _SPENT)
+
+
 def income_kind(text: str) -> Literal["entrada", "duvida"] | None:
     """`None`: nada na frase fala de entrada. "duvida": fala, mas pode ser um gasto."""
     words = _words(text)

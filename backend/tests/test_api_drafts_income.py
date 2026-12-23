@@ -78,3 +78,30 @@ def test_income_without_a_day_is_a_default_and_workday_is_a_doubt(logged_client)
     assert draft["missing"] == ["recurring_day"]
     draft = parse(logged_client, "recebi 350 do cliente")["drafts"][0]
     assert draft["recurring_day"] is None
+
+
+def test_income_and_expense_in_the_same_sentence(logged_client):
+    body = parse(logged_client, "Recebi 3000 de salário e gastei 50 no mercado")
+    assert body["origin"] == "rules"
+    assert [(d["kind"], d["amount_cents"], d["description"]) for d in body["drafts"]] == [
+        ("entrada", 300000, "salário"),
+        ("gasto", 5000, "mercado"),
+    ]
+
+
+def test_mixed_sentence_spans_point_into_the_whole_sentence(logged_client):
+    text = "gastei 50 no mercado e recebi 3000 de salário, cai todo dia 5"
+    drafts = parse(logged_client, text)["drafts"]
+    spans = [{s["field"]: text[s["start"] : s["end"]] for s in d["spans"]} for d in drafts]
+    assert spans == [
+        {"amount_cents": "50", "description": "mercado"},
+        {"amount_cents": "3000", "description": "salário", "recurring_day": "todo dia 5"},
+    ]
+
+
+def test_income_piece_that_cannot_be_read_waits_for_the_value(logged_client):
+    text = "gastei 50 no mercado e recebi o salário"
+    income = parse(logged_client, text)["drafts"][1]
+    assert (income["kind"], income["amount_cents"]) == ("entrada", 0)
+    assert income["missing"] == ["amount_cents"]
+    assert "amount_cents" not in income["sources"]
