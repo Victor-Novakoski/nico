@@ -16,6 +16,7 @@ import {
   SECTION_TITLE,
 } from "@/components/MonthParts";
 import { IncomeSheet } from "@/components/IncomeSheet";
+import { RecurringIncomeSheet } from "@/components/RecurringIncomeSheet";
 import { RoundCheck } from "@/components/RoundCheck";
 import { Input } from "@/components/ui/input";
 import {
@@ -73,6 +74,7 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
   const [sheetValue, setSheetValue] = useState("");
   const [sheetWarning, setSheetWarning] = useState<string | null>(null);
   const [editing, setEditing] = useState<MonthIncomeExtra | "new" | null>(null);
+  const [recurringId, setRecurringId] = useState<string | null>(null);
   const currentKey = useRef(key);
   const busyRef = useRef<Set<string>>(new Set());
 
@@ -235,10 +237,16 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
                     disabled={busy.has(item.recurring_income_id)}
                     onCheckedChange={() => onToggle(item)}
                   />
-                  <span className="min-w-0 flex-1 text-[15px]">
-                    {item.name}
-                  </span>
-                  <span className={ROW_VALUE}>{value}</span>
+                  <button
+                    type="button"
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-left"
+                    onClick={() => setRecurringId(item.recurring_income_id)}
+                  >
+                    <span className="min-w-0 flex-1 text-[15px] break-words">
+                      {item.name}
+                    </span>
+                    <span className={ROW_VALUE}>{value}</span>
+                  </button>
                 </li>
               );
             })}
@@ -318,6 +326,11 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
         defaultDate={defaultDateIn(period)}
         onClose={() => setEditing(null)}
         onChanged={onIncomeChanged}
+      />
+      <RecurringIncomeSheet
+        recurringId={recurringId}
+        onClose={() => setRecurringId(null)}
+        onChanged={() => void fetchMonth(period)}
       />
 
       <Sheet

@@ -17,6 +17,7 @@ import {
   type MonthIncomeExtra,
 } from "../api";
 import { centsToInput, parseAmountCents } from "./DraftCard";
+import { RecurringIncomeForm } from "./RecurringIncomeSheet";
 
 type Props = {
   // "new": adicionar; null: fechada.
@@ -28,7 +29,7 @@ type Props = {
   onChanged: (receivedOn?: string) => void;
 };
 
-/** Entrada avulsa: adicionar, editar ou apagar. */
+/** Adicionar entrada (avulsa ou fixa), e editar ou apagar uma avulsa. */
 export function IncomeSheet({ target, onClose, ...rest }: Props) {
   const isNew = target === "new";
   return (
@@ -52,16 +53,51 @@ export function IncomeSheet({ target, onClose, ...rest }: Props) {
               : "Edite ou apague esta entrada."}
           </SheetDescription>
         </SheetHeader>
-        {target && (
-          <IncomeForm
-            key={isNew ? "new" : target.id}
-            income={isNew ? null : target}
-            onClose={onClose}
-            {...rest}
-          />
+        {isNew ? (
+          <NewIncome onClose={onClose} {...rest} />
+        ) : (
+          target && (
+            <IncomeForm
+              key={target.id}
+              income={target}
+              onClose={onClose}
+              {...rest}
+            />
+          )
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+function NewIncome(props: Omit<Props, "target">) {
+  const [everyMonth, setEveryMonth] = useState(false);
+  return (
+    <>
+      <div role="group" aria-label="Repetição" className="flex gap-2">
+        {[false, true].map((option) => (
+          <Button
+            key={String(option)}
+            type="button"
+            variant={everyMonth === option ? "default" : "outline"}
+            aria-pressed={everyMonth === option}
+            className="flex-1"
+            onClick={() => setEveryMonth(option)}
+          >
+            {option ? "Todo mês" : "Só desta vez"}
+          </Button>
+        ))}
+      </div>
+      {everyMonth ? (
+        <RecurringIncomeForm
+          income={null}
+          onClose={props.onClose}
+          onChanged={() => props.onChanged()}
+        />
+      ) : (
+        <IncomeForm income={null} {...props} />
+      )}
+    </>
   );
 }
 
