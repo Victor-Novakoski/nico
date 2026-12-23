@@ -90,13 +90,37 @@ def split_installments(total_cents: int, n: int) -> list[int]:
     return [first] + [base] * (n - 1)
 
 
+def _check_first_installment(first: int, n: int) -> None:
+    if not 1 <= first <= n:
+        raise ValueError("A parcela atual deve estar entre 1 e o número de parcelas")
+
+
+def remaining_cents(amount_cents: int, n: int, first: int, amount_is: str) -> int:
+    """Quanto falta pagar da parcela `first` até a `n` (decisão 016).
+
+    `amount_is` diz o que é `amount_cents`: o valor de uma "parcela" ou o "total" da compra.
+    """
+    _check_first_installment(first, n)
+    if amount_cents < 0:
+        raise ValueError("amount_cents não pode ser negativo")
+    if amount_is == "parcela":
+        return amount_cents * (n - first + 1)
+    if amount_is == "total":
+        return sum(split_installments(amount_cents, n)[first - 1 :])
+    raise ValueError('amount_is deve ser "total" ou "parcela"')
+
+
 def installment_schedule(
-    card: Card, purchase_date: date, total_cents: int, n: int
+    card: Card, purchase_date: date, total_cents: int, n: int, first: int = 1
 ) -> list[tuple[Invoice, int]]:
-    """Parcela 1 na fatura da compra; as seguintes, uma por fatura."""
-    amounts = split_installments(total_cents, n)
-    first = invoice_for(card, purchase_date)
-    return [(next_invoice(card, first, i), amount) for i, amount in enumerate(amounts)]
+    """Parcela `first` na fatura da compra; as seguintes, até a `n`, uma por fatura.
+
+    `total_cents` é o que falta: divide só entre as parcelas da `first` em diante (decisão 016).
+    """
+    _check_first_installment(first, n)
+    amounts = split_installments(total_cents, n - first + 1)
+    invoice = invoice_for(card, purchase_date)
+    return [(next_invoice(card, invoice, i), amount) for i, amount in enumerate(amounts)]
 
 
 def split_by_shares(amount_cents: int, shares: dict[str, int]) -> dict[str, int]:

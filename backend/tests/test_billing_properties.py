@@ -51,6 +51,15 @@ def test_installment_schedule_sums_and_has_consecutive_competences(card, purchas
     assert months == list(range(months[0], months[0] + n))
 
 
+@given(card=cards, purchase=purchase_dates, total=totals, n=installments, data=st.data())
+def test_schedule_from_any_installment_sums_and_is_consecutive(card, purchase, total, n, data):
+    first = data.draw(st.integers(min_value=1, max_value=n))
+    schedule = installment_schedule(card, purchase, total, n, first=first)
+    assert sum(amount for _, amount in schedule) == total
+    months = [inv.year * 12 + inv.month for inv, _ in schedule]
+    assert months == list(range(months[0], months[0] + n - first + 1))
+
+
 @given(amount=totals, shares=shares_maps)
 def test_split_by_shares_sums_and_stays_within_one_cent_of_exact(amount, shares):
     result = split_by_shares(amount, shares)
