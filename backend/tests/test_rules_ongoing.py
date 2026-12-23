@@ -106,7 +106,14 @@ def test_method_said_first_is_for_all():
 
 
 @pytest.mark.parametrize(
-    "text", ["pão 11 e 25", "11 e 25 de pão", "gastei 11 e 25 no pão", "pão, 11 e 25."]
+    "text",
+    [
+        "pão 11 e 25",
+        "11 e 25 de pão",
+        "gastei 11 e 25 no pão",
+        "pão, 11 e 25.",
+        "ontem 11 e 25 de pão",
+    ],
 )
 def test_spoken_cents(text):
     assert read(text) == [("pão", 1125, None, 1, None)]

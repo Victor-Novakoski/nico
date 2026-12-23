@@ -187,6 +187,7 @@ def test_not_understood(logged_client):
         "fallback": "form",
         "fallback_kind": "gasto",
         "fallback_reason": None,
+        "left_out": [],
     }
 
 

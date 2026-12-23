@@ -100,6 +100,7 @@ def test_ai_off_never_calls_ai(logged_client, use_ai):
         "fallback": "form",
         "fallback_kind": "gasto",
         "fallback_reason": None,
+        "left_out": [],
     }
     assert provider.calls == 0
 
@@ -147,6 +148,7 @@ def test_all_providers_fail_falls_back_to_form(logged_client, use_ai):
         "fallback": "form",
         "fallback_kind": "gasto",
         "fallback_reason": None,
+        "left_out": [],
     }
 
 
@@ -315,3 +317,52 @@ def test_refund_never_reaches_the_ai(logged_client, use_ai):
     body = parse(logged_client, "a loja estornou 120 do mercado")
     assert fake.calls == 0
     assert body["drafts"] == [] and body["fallback_reason"] == "estorno"
+
+
+def items(*pairs):
+    return Extraction(items=[ExtractedItem(description=d, amount_text=a) for d, a in pairs])
+
+
+@pytest.mark.parametrize(
+    ("text", "extraction", "left_out"),
+    [
+        (
+            "120 reais no mercado, 30 de pão e 20 de bala ontem",
+            items(("mercado", "120"), ("pão", "30")),
+            ["20 de bala ontem"],
+        ),
+        (
+            "120 reais no mercado, 30 de pão e 20 de bala ontem",
+            items(("mercado", "120"), ("pão", "30"), ("bala", "20")),
+            [],
+        ),
+        (
+            "tênis em 3x de 40 reais e 30 de pão ontem",
+            items(("tênis", "40"), ("pão", "30")),
+            [],
+        ),
+        (
+            "tênis de 120 em 3 vezes de 40 e 30 de pão ontem",
+            items(("tênis", "120"), ("pão", "30")),
+            [],
+        ),
+        (
+            "mercado 1.234,50 no dia 10, pão 15 em 10/11 e 2 bolos de 14 de novembro",
+            items(("mercado", "1.234,50"), ("pão", "15")),
+            [],
+        ),
+        ("uber 50 e táxi 50 ontem", items(("uber", "50")), ["táxi 50 ontem"]),
+        (
+            "mercado 80, vinte e cinco reais de pão e bala R$ 5 ontem",
+            items(("mercado", "80")),
+            ["vinte e cinco reais de pão", "bala R$ 5 ontem"],
+        ),
+    ],
+)
+def test_ai_warns_about_values_left_out(logged_client, use_ai, text, extraction, left_out):
+    set_ai(logged_client, True)
+    use_ai(extraction)
+    body = parse(logged_client, text)
+    assert body["origin"] == "fake"
+    assert len(body["drafts"]) == len(extraction.items)
+    assert body["left_out"] == left_out
