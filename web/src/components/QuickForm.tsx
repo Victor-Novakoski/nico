@@ -50,6 +50,11 @@ type Props = {
   methods: PaymentMethod[];
   groups: GroupDetail[];
   categories?: Category[];
+  // Dentro de uma tela do mês: só gasto, sem moldura nem título próprios.
+  embedded?: boolean;
+  // Meio e data que já vêm escolhidos; sem eles, o principal e hoje.
+  initialMethodId?: string;
+  initialDate?: string;
   onClose?: () => void;
   onSave: (
     input: QuickSaveInput,
@@ -101,11 +106,15 @@ export function QuickForm({
   methods,
   groups,
   categories = [],
+  embedded = false,
+  initialMethodId,
+  initialDate,
   onClose,
   onSave,
   onOpenInvoice,
   onIncomeSaved,
 }: Props) {
+  const startDate = () => initialDate ?? today();
   const [kind, setKind] = useState<"gasto" | "entrada">("gasto");
   const isIncome = kind === "entrada";
   const [repeats, setRepeats] = useState(false);
@@ -117,7 +126,9 @@ export function QuickForm({
     undefined,
   );
   // Escolha da pessoa; enquanto for null vale o padrão calculado.
-  const [pickedMethod, setPickedMethod] = useState<string | null>(null);
+  const [pickedMethod, setPickedMethod] = useState<string | null>(
+    initialMethodId ?? null,
+  );
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
@@ -126,7 +137,7 @@ export function QuickForm({
   const [ongoing, setOngoing] = useState(false);
   const [current, setCurrent] = useState("2");
   const [amountIs, setAmountIs] = useState<AmountIs>("parcela");
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState(startDate);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -226,7 +237,7 @@ export function QuickForm({
       setDescription("");
       setRepeats(false);
       setDay("");
-      setDate(today());
+      setDate(startDate());
       amountRef.current?.focus();
     } catch (err) {
       setError(
@@ -313,7 +324,7 @@ export function QuickForm({
       setDescription("");
       setInstallments("1");
       resetOngoing();
-      setDate(today());
+      setDate(startDate());
       amountRef.current?.focus();
     } catch (err) {
       setError(
@@ -330,31 +341,37 @@ export function QuickForm({
   return (
     <section
       aria-label="Lançar na mão"
-      className="flex flex-col gap-2 rounded-[22px] border border-border bg-card p-4 text-card-foreground"
+      className={`flex flex-col gap-2 ${embedded ? "" : "rounded-[22px] border border-border bg-card p-4 text-card-foreground"}`}
     >
-      <div className="flex items-center justify-between">
-        <h2 className="m-0 font-display text-xl font-medium">Lançar na mão</h2>
-        {onClose && (
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            Fechar
-          </Button>
-        )}
-      </div>
-      <div role="group" aria-label="Tipo" className="flex gap-2">
-        {(["gasto", "entrada"] as const).map((option) => (
-          <Button
-            key={option}
-            type="button"
-            variant={kind === option ? "default" : "outline"}
-            aria-pressed={kind === option}
-            className="flex-1"
-            disabled={saving}
-            onClick={() => changeKind(option)}
-          >
-            {option === "gasto" ? "Gasto" : "Entrada"}
-          </Button>
-        ))}
-      </div>
+      {!embedded && (
+        <>
+          <div className="flex items-center justify-between">
+            <h2 className="m-0 font-display text-xl font-medium">
+              Lançar na mão
+            </h2>
+            {onClose && (
+              <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+                Fechar
+              </Button>
+            )}
+          </div>
+          <div role="group" aria-label="Tipo" className="flex gap-2">
+            {(["gasto", "entrada"] as const).map((option) => (
+              <Button
+                key={option}
+                type="button"
+                variant={kind === option ? "default" : "outline"}
+                aria-pressed={kind === option}
+                className="flex-1"
+                disabled={saving}
+                onClick={() => changeKind(option)}
+              >
+                {option === "gasto" ? "Gasto" : "Entrada"}
+              </Button>
+            ))}
+          </div>
+        </>
+      )}
       <label className="flex flex-col gap-2 font-semibold">
         Valor (R$)
         <Input

@@ -1,5 +1,12 @@
+import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { CashMonth } from "./CashMonth";
 
 function jsonResponse(status: number, body: unknown) {
@@ -176,5 +183,58 @@ describe("CashMonth", () => {
     ).toBeInTheDocument();
     const paths = fn.mock.calls.map(([path]) => path);
     expect(paths).toContain("/api/months/2026/12/cash");
+  });
+
+  it("adiciona um gasto só com meios à vista e busca o mês de novo", async () => {
+    setToday(new Date(2026, 10, 15));
+    const base = mockApi({ "/api/months/2026/11/cash": NOVEMBER });
+    const posts: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, init?: RequestInit) => {
+        if (path === "/api/payment-methods")
+          return Promise.resolve(
+            jsonResponse(200, [
+              ...METHODS,
+              { ...METHODS[0], id: "m9", name: "Azul", kind: "credito" },
+            ]),
+          );
+        if (path === "/api/purchases" && init?.method === "POST") {
+          posts.push(JSON.parse(String(init.body)));
+          return Promise.resolve(
+            jsonResponse(201, { id: "novo", installments_list: [] }),
+          );
+        }
+        return base(path);
+      }),
+    );
+    const onPurchaseChanged = vi.fn();
+    render(<CashMonth personId="p1" onPurchaseChanged={onPurchaseChanged} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adicionar gasto" }),
+    );
+    expect(await screen.findByLabelText("Meio de pagamento")).toHaveValue("m1");
+    expect(screen.queryByRole("option", { name: "Azul" })).toBeNull();
+    expect(screen.getByLabelText("Data")).toHaveValue("2026-11-15");
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), {
+      target: { value: "7,50" },
+    });
+    fireEvent.change(screen.getByLabelText("Descrição"), {
+      target: { value: "café" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Salvar como pendente" }),
+    );
+    await waitFor(() => expect(onPurchaseChanged).toHaveBeenCalledOnce());
+    expect(posts[0]).toMatchObject({
+      payment_method_id: "m1",
+      total_cents: 750,
+      status: "pendente",
+    });
+    await waitFor(() =>
+      expect(
+        base.mock.calls.filter(([p]) => p === "/api/months/2026/11/cash"),
+      ).toHaveLength(2),
+    );
   });
 });

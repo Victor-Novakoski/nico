@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Invoice } from "./Invoice";
@@ -270,5 +271,77 @@ describe("Invoice", () => {
       screen.getByText("Lançado como pendente. Está na aba Conferir."),
     ).toBeInTheDocument();
     expect(onPendingSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("adiciona um gasto já com o cartão da tela, atualiza e abre a fatura em que entrou", async () => {
+    const base = mockApi([CARD, { ...CARD, id: "m3", name: "Verdinho" }]);
+    const posts: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, init?: RequestInit) => {
+        if (path === "/api/purchases" && init?.method === "POST") {
+          posts.push(JSON.parse(String(init.body)));
+          return Promise.resolve(
+            jsonResponse(201, {
+              id: "novo",
+              payment_method_id: "m3",
+              installments: 1,
+              installments_list: [
+                {
+                  number: 1,
+                  amount_cents: 1800,
+                  invoice: {
+                    year: 2027,
+                    month: 1,
+                    closing_date: "2027-01-05",
+                    due_date: "2027-01-12",
+                  },
+                },
+              ],
+            }),
+          );
+        }
+        return base(path);
+      }),
+    );
+    const onPurchaseChanged = vi.fn();
+    render(<Invoice personId="p1" onPurchaseChanged={onPurchaseChanged} />);
+    fireEvent.change(await screen.findByLabelText("Cartão"), {
+      target: { value: "m3" },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Adicionar gasto" }),
+    );
+    expect(await screen.findByLabelText("Meio de pagamento")).toHaveValue("m3");
+    expect(screen.queryByRole("group", { name: "Tipo" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), {
+      target: { value: "18" },
+    });
+    fireEvent.change(screen.getByLabelText("Descrição"), {
+      target: { value: "padaria" },
+    });
+    const loads = () =>
+      paths(base).filter(
+        (p) => p === "/api/payment-methods/m3/invoices/current",
+      ).length;
+    const before = loads();
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    const link = await screen.findByRole("button", {
+      name: "Entrou na fatura que vence em 12/01",
+    });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      payment_method_id: "m3",
+      total_cents: 1800,
+      status: "conferido",
+    });
+    expect(onPurchaseChanged).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(loads()).toBe(before + 1));
+
+    fireEvent.click(link);
+    expect(
+      await screen.findByText("Fatura de janeiro de 2027"),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
   });
 });

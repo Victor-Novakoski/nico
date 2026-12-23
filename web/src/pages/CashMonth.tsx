@@ -8,7 +8,9 @@ import {
   ROW_VALUE,
   SECTION_TITLE,
 } from "@/components/MonthParts";
+import { AddPurchaseSheet } from "@/components/AddPurchaseSheet";
 import { PurchaseSheet } from "@/components/PurchaseSheet";
+import { Button } from "@/components/ui/button";
 import {
   ApiError,
   getCashMonth,
@@ -19,6 +21,7 @@ import {
   type Person,
 } from "../api";
 import { formatCents } from "../lib/money";
+import { defaultDateIn } from "../lib/period";
 
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
@@ -51,6 +54,7 @@ export function CashMonth({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   // Sobe quando um gasto é mudado ou apagado daqui, para buscar o mês de novo.
   const [version, setVersion] = useState(0);
 
@@ -99,6 +103,7 @@ export function CashMonth({
     setError(null);
   }
 
+  const cashMethods = methods.filter((m) => m.kind !== "credito");
   const personName = (id: string) =>
     people.find((p) => p.id === id)?.name ?? "—";
   const methodName = (id: string) =>
@@ -126,6 +131,13 @@ export function CashMonth({
         <>
           <BigMoney label="total à vista" cents={cash.total_cents} />
           <PeopleBar perPerson={cash.per_person} personName={personName} />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setAdding(true)}
+          >
+            Adicionar gasto
+          </Button>
           <section>
             <h3 className={SECTION_TITLE}>Lançamentos</h3>
             {cash.items.length > 0 && (
@@ -173,6 +185,18 @@ export function CashMonth({
           )}
         </>
       ) : null}
+      <AddPurchaseSheet
+        open={adding}
+        personId={personId}
+        methods={cashMethods}
+        methodId={cashMethods.length === 1 ? cashMethods[0].id : undefined}
+        date={defaultDateIn({ year, month })}
+        onClose={() => setAdding(false)}
+        onSaved={() => {
+          setVersion((v) => v + 1);
+          onPurchaseChanged?.();
+        }}
+      />
       <PurchaseSheet
         purchaseId={openId}
         personId={personId}

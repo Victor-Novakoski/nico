@@ -11,7 +11,9 @@ import {
   ROW_VALUE,
   SECTION_TITLE,
 } from "@/components/MonthParts";
+import { AddPurchaseSheet } from "@/components/AddPurchaseSheet";
 import { PurchaseSheet } from "@/components/PurchaseSheet";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { formatCents } from "@/lib/money";
 import { shiftPeriod, type Period } from "@/lib/period";
@@ -70,6 +72,7 @@ export function Invoice({
   const [period, setPeriod] = useState<Period | null>(target?.period ?? null);
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   // Sobe quando uma compra é lançada, mudada ou apagada daqui, para buscar a fatura de novo.
   const [version, setVersion] = useState(0);
 
@@ -204,6 +207,13 @@ export function Invoice({
             today={todayIso()}
           />
           <PeopleBar perPerson={invoice.per_person} personName={personName} />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setAdding(true)}
+          >
+            Adicionar gasto
+          </Button>
 
           {invoice.items.length === 0 ? (
             <p className="m-0 text-muted-foreground">
@@ -272,6 +282,23 @@ export function Invoice({
           )}
         </section>
       )}
+      <AddPurchaseSheet
+        open={adding}
+        personId={personId}
+        methods={methods}
+        methodId={cardId}
+        onClose={() => setAdding(false)}
+        onSaved={() => {
+          setVersion((v) => v + 1);
+          onPurchaseChanged?.();
+        }}
+        onOpenInvoice={(id, at) => {
+          setAdding(false);
+          if (id !== cardId) setInvoice(null);
+          setCardId(id);
+          setPeriod(at);
+        }}
+      />
       <PurchaseSheet
         purchaseId={openId}
         personId={personId}
