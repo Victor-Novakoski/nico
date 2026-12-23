@@ -381,8 +381,9 @@ def _joined_digits(text: str, order: tuple[str, str, str]) -> list[_Token]:
 
 
 def digit_goes_on_in_words(text: str) -> bool:
-    """ "12 e cinquenta": o algarismo é só o começo do valor."""
-    return bool(_joined_digits(text, ("digit", "e", "num")))
+    """ "12 e cinquenta" ou "doze e 50": o algarismo é só um pedaço do valor."""
+    orders = (("digit", "e", "num"), ("num", "e", "digit"))
+    return any(_joined_digits(text, order) for order in orders)
 
 
 def hide_digits_joined_to_words(text: str) -> str:

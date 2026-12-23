@@ -225,3 +225,8 @@ def test_date_does_not_cross_lines():
 )
 def test_several_expenses_in_doubt_returns_none(text):
     assert parse_simple(text, ALIASES, TODAY) is None
+
+
+@pytest.mark.parametrize("text", ["pão doze e 50 no mercado", "doze reais e 50 de pão"])
+def test_digits_that_finish_a_spelled_amount_are_not_the_amount(text):
+    assert parse_simple(text, {}, date(2026, 12, 22)) is None
