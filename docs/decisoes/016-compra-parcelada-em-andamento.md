@@ -35,5 +35,5 @@ Lançar com a data original funciona em parte, mas exige lembrar a data e o tota
 ## Consequência
 
 - A data de uma compra em andamento é a do lançamento, não a da compra original.
-- O valor total original não fica guardado; a tela mostra "faltam 400,00 em 8 parcelas".
+- O valor total original não fica guardado; Conferir mostra "Valor que falta" e "parcelas 3 a 10".
 - Na edição, o valor mostrado é o que falta. Mudar o valor ou a data refaz só as parcelas da atual em diante.
