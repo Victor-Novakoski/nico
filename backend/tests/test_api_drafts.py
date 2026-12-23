@@ -2,6 +2,8 @@ from datetime import date
 
 import psycopg
 import pytest
+from test_api_income_month import buy
+from test_api_month_categories import category
 
 URL = "/api/drafts/parse"
 TODAY = date(2026, 11, 25)
@@ -207,3 +209,13 @@ def test_writes_nothing(logged_client, auth_env):
     parse(logged_client, "120 mercado no roxo 2x")
     parse(logged_client, "texto sem valor")
     assert counts() == before
+
+
+def test_card_machine_prefix_removed_and_history_suggests_category(logged_client):
+    card = create_method(logged_client, "Cartão Roxo", "credito")
+    bakery = category(logged_client, "Lanches")
+    buy(logged_client, card["id"], description="padaria", status="conferido", category_id=bakery)
+    [draft] = parse(logged_client, "35 PAG*Padaria Sol")["drafts"]
+    assert draft["description"] == "Padaria Sol"
+    assert draft["category_id"] == bakery
+    assert draft["sources"]["category_id"] == "historico"

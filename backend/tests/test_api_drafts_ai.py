@@ -263,3 +263,15 @@ def test_prompt_lists_visible_categories(logged_client, use_ai):
     provider.extract = spy
     parse(logged_client, HARD)
     assert "Mercado" in captured["names"]
+
+
+def test_ai_description_loses_card_machine_prefix(logged_client, use_ai):
+    card = create_card(logged_client)
+    bakery = category(logged_client, "Lanches")
+    buy(logged_client, card["id"], description="padaria", status="conferido", category_id=bakery)
+    set_ai(logged_client, True)
+    use_ai(Extraction(items=[ExtractedItem(description="PAG*Padaria Sol", amount_text="35 reais")]))
+    [draft] = parse(logged_client, "paguei na PAG*Padaria Sol 35 reais")["drafts"]
+    assert draft["description"] == "Padaria Sol"
+    assert draft["category_id"] == bakery
+    assert draft["sources"]["category_id"] == "historico"
