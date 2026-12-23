@@ -484,3 +484,125 @@ describe("QuickForm categoria", () => {
     );
   });
 });
+
+describe("QuickForm compra em andamento", () => {
+  const box = () => screen.queryByLabelText("Já está em andamento");
+  const parcels = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Parcelas"), {
+      target: { value },
+    });
+  const current = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Parcela atual"), {
+      target: { value },
+    });
+
+  function ongoing() {
+    mockSettings(null);
+    const view = setup();
+    fill("50", "Geladeira");
+    fireEvent.change(method$(), { target: { value: "m1" } });
+    parcels("10");
+    fireEvent.click(box()!);
+    return view;
+  }
+
+  it("a caixa só aparece no crédito com 2 parcelas ou mais", () => {
+    mockSettings(null);
+    setup();
+    expect(box()).toBeNull();
+    fireEvent.change(method$(), { target: { value: "m1" } });
+    expect(box()).toBeNull();
+    parcels("2");
+    expect(box()).not.toBeChecked();
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    expect(box()).toBeNull();
+  });
+
+  it("começa em 2, valor da parcela, e diz o que vai lançar", () => {
+    ongoing();
+    expect(screen.getByLabelText("Parcela atual")).toHaveValue(2);
+    expect(screen.getByLabelText("O valor é")).toHaveValue("parcela");
+    current("3");
+    expect(
+      screen.getByText(
+        "Lança as parcelas 3 a 10, em 8 faturas. A parcela 3 entra na fatura aberta na data.",
+      ),
+    ).toBeInTheDocument();
+    current("10");
+    expect(
+      screen.getByText(/Lança a parcela 10, em 1 fatura\./),
+    ).toBeInTheDocument();
+  });
+
+  it("com a caixa ligada manda os campos novos e limpa depois de salvar", async () => {
+    const { onSave } = ongoing();
+    current("3");
+    pendente();
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toMatch(/R\$\s50,00 por parcela/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        totalCents: 5000,
+        installments: 10,
+        firstInstallment: 3,
+        amountIs: "parcela",
+      }),
+      "pendente",
+    );
+    expect(box()).toBeNull();
+    parcels("10");
+    expect(box()).not.toBeChecked();
+  });
+
+  it("com o valor total, manda total e não diz por parcela", async () => {
+    const { onSave } = ongoing();
+    fireEvent.change(screen.getByLabelText("O valor é"), {
+      target: { value: "total" },
+    });
+    pendente();
+    const status = await screen.findByRole("status");
+    expect(status.textContent).not.toMatch(/por parcela/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ firstInstallment: 2, amountIs: "total" }),
+      "pendente",
+    );
+  });
+
+  it("sem marcar a caixa não manda os campos novos", async () => {
+    const { onSave } = ongoing();
+    fireEvent.click(box()!);
+    pendente();
+    await screen.findByRole("status");
+    const input = vi.mocked(onSave).mock.calls[0][0];
+    expect(input).not.toHaveProperty("firstInstallment");
+    expect(input).not.toHaveProperty("amountIs");
+  });
+
+  it.each(["", "1", "11", "2.5"])("parcela atual %j não passa", (value) => {
+    const { onSave } = ongoing();
+    current(value);
+    pendente();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A parcela atual vai de 2 a 10.",
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("trocar para meio à vista desliga a caixa", () => {
+    ongoing();
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    fireEvent.change(method$(), { target: { value: "m1" } });
+    expect(box()).not.toBeChecked();
+  });
+
+  it("trocar para 1 parcela desliga a caixa; digitar 12 não", () => {
+    ongoing();
+    parcels("1");
+    parcels("12");
+    expect(box()).toBeChecked();
+    parcels("1");
+    fireEvent.blur(screen.getByLabelText("Parcelas"));
+    parcels("10");
+    expect(box()).not.toBeChecked();
+  });
+});

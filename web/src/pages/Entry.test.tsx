@@ -195,6 +195,68 @@ describe("Entry", () => {
   });
 });
 
+describe("Entry: compra em andamento", () => {
+  function fillOngoing() {
+    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), {
+      target: { value: "50" },
+    });
+    fireEvent.change(screen.getByLabelText("Descrição"), {
+      target: { value: "Geladeira" },
+    });
+    fireEvent.change(screen.getByLabelText("Meio de pagamento"), {
+      target: { value: "m1" },
+    });
+    fireEvent.change(screen.getByLabelText("Parcelas"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByLabelText("Já está em andamento"));
+    fireEvent.change(screen.getByLabelText("Parcela atual"), {
+      target: { value: "3" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Salvar como pendente" }),
+    );
+  }
+
+  it("manda a parcela atual e o que é o valor no POST", async () => {
+    const fn = mockApi({ drafts: [] });
+    render(<Entry personId="p1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    await screen.findByRole("option", { name: "Nubank" });
+    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    fillOngoing();
+    await screen.findByText(/Salvo como pendente/);
+    expect(postBody(fn)).toMatchObject({
+      total_cents: 5000,
+      installments: 10,
+      first_installment: 3,
+      amount_is: "parcela",
+    });
+  });
+
+  it("sem rede, a fila guarda os campos novos", async () => {
+    const base = mockApi({ drafts: [] });
+    const fn = vi.fn((path: string, init: RequestInit = {}) =>
+      path === "/api/purchases" && init.method === "POST"
+        ? Promise.reject(new TypeError("Failed to fetch"))
+        : base(path, init),
+    );
+    vi.stubGlobal("fetch", fn);
+    render(<Entry personId="andamento" />);
+    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    await screen.findByRole("option", { name: "Nubank" });
+    fireEvent.click(screen.getByRole("button", { name: "Lançar na mão" }));
+    fillOngoing();
+    await screen.findByText(/Guardado no celular\. Envio/);
+    expect(await queueFor("andamento").pendingCount()).toBe(1);
+    expect(postBody(fn)).toMatchObject({
+      first_installment: 3,
+      amount_is: "parcela",
+    });
+  });
+});
+
 describe("Entry: pessoal ou grupo", () => {
   async function openCard(groups: "ok" | "none" | "fail" = "ok") {
     const fn = mockApi({ understood: true, drafts: [DRAFT] }, groups);

@@ -293,6 +293,10 @@ export type NewPurchase = {
   total_cents: number;
   purchase_date: string;
   installments: number;
+  // Parcela atual de uma compra em andamento; ausente vale 1.
+  first_installment?: number;
+  // O que é o total_cents enviado; ausente vale "total".
+  amount_is?: "total" | "parcela";
   status: PurchaseStatus;
   group_id?: string | null;
   category_id?: string | null;
@@ -339,6 +343,7 @@ export type Purchase = {
   total_cents: number;
   purchase_date: string;
   installments: number;
+  first_installment?: number;
   status: PurchaseStatus;
   created_by_person_id: string;
   shares: PurchaseShare[];
@@ -351,6 +356,7 @@ export type PurchasePatch = {
   payment_method_id?: string;
   purchase_date?: string;
   installments?: number;
+  first_installment?: number;
   status?: PurchaseStatus;
   shares?: PurchaseShare[];
   group_id?: string | null;
@@ -593,6 +599,7 @@ export type GroupPurchase = {
   purchase_date: string;
   total_cents: number;
   installments: number;
+  first_installment?: number;
   status: PurchaseStatus;
   paid_by: { person_id: string; name: string };
   shares: { person_id: string; name: string; weight: number }[];
