@@ -89,12 +89,14 @@ describe("MonthOverview", () => {
     expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent("Cartão 1");
     expect(items[0]).toHaveTextContent(/R\$\s100,00/);
-    expect(items[0]).toHaveTextContent("vence 01/11 · aberta");
+    expect(items[0]).toHaveTextContent("aberta · vence 01/11");
     expect(items[1]).toHaveTextContent("fechada");
     expect(items[4]).toHaveTextContent(/R\$\s500,00/);
 
-    expect(screen.getByText("Sua parte no mês")).toBeInTheDocument();
-    expect(screen.getByText(/^R\$\s1\.000,00$/)).toBeInTheDocument();
+    expect(screen.getByText("sua parte no mês")).toBeInTheDocument();
+    expect(
+      screen.getByText("sua parte no mês").nextElementSibling,
+    ).toHaveTextContent(/^R\$\s1\.000,00$/);
     const legend = screen.getByRole("list", { name: "Por origem" });
     const values = within(legend)
       .getAllByRole("listitem")
@@ -112,7 +114,9 @@ describe("MonthOverview", () => {
       estimated: true,
       income: { ...SUMMARY.income, estimated: true },
     });
-    expect(await screen.findByText(/^~R\$\s1\.000,00$/)).toBeInTheDocument();
+    expect(
+      (await screen.findByText("sua parte no mês")).nextElementSibling,
+    ).toHaveTextContent(/^~R\$\s1\.000,00$/);
     expect(screen.getByText(/valor estimado/)).toBeInTheDocument();
     expect(screen.getByText(/^~R\$\s2\.000,00$/)).toBeInTheDocument();
   });

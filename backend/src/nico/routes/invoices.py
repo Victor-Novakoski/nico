@@ -32,6 +32,7 @@ class InvoiceOut(BaseModel):
     payment_method_id: UUID
     year: int
     month: int
+    opening_date: date  # primeiro dia de compra desta fatura
     closing_date: date
     due_date: date
     exists: bool
@@ -66,9 +67,23 @@ def _computed(card: billing.Card, year: int, month: int) -> billing.Invoice:
     return billing.next_invoice(card, seed, 0)
 
 
+def _opening_date(
+    conn: psycopg.Connection, method_id: UUID, card: billing.Card, year: int, month: int
+) -> date:
+    """O dia do fechamento anterior: o gravado na fatura, se ela existe, ou o calculado."""
+    previous = (year - 1, 12) if month == 1 else (year, month - 1)
+    row = conn.execute(
+        "select closing_date from invoice"
+        " where payment_method_id = %s and year = %s and month = %s",
+        (method_id, *previous),
+    ).fetchone()
+    return row[0] if row else _computed(card, *previous).closing_date
+
+
 def _build(
     conn: psycopg.Connection, method_id: UUID, card: billing.Card, year: int, month: int
 ) -> InvoiceOut:
+    opening_date = _opening_date(conn, method_id, card, year, month)
     row = conn.execute(
         "select id, closing_date, due_date from invoice"
         " where payment_method_id = %s and year = %s and month = %s",
@@ -80,6 +95,7 @@ def _build(
             payment_method_id=method_id,
             year=year,
             month=month,
+            opening_date=opening_date,
             closing_date=computed.closing_date,
             due_date=computed.due_date,
             exists=False,
@@ -119,6 +135,7 @@ def _build(
         payment_method_id=method_id,
         year=year,
         month=month,
+        opening_date=opening_date,
         closing_date=closing_date,
         due_date=due_date,
         exists=True,

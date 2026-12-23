@@ -1,5 +1,10 @@
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  BigMoney,
+  MONTH_MAIN,
+  MonthHeader,
+  ROW_VALUE,
+} from "@/components/MonthParts";
 import {
   ApiError,
   getMonthCategories,
@@ -8,21 +13,6 @@ import {
   type Person,
 } from "../api";
 import { formatCents } from "../lib/money";
-
-const MONTH_NAMES = [
-  "janeiro",
-  "fevereiro",
-  "março",
-  "abril",
-  "maio",
-  "junho",
-  "julho",
-  "agosto",
-  "setembro",
-  "outubro",
-  "novembro",
-  "dezembro",
-];
 
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
@@ -36,7 +26,7 @@ function percent(cents: number, total: number): string {
   return `${Math.round((cents * 100) / total)}%`;
 }
 
-export function MonthSummary() {
+export function MonthSummary({ tabs }: { tabs?: ReactNode }) {
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -114,33 +104,19 @@ export function MonthSummary() {
     summary.uncategorized_cents === 0;
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">Categorias</h1>
+    <main className={MONTH_MAIN}>
+      <MonthHeader
+        title="Categorias"
+        prefix="Gastos de "
+        period={{ year, month }}
+        onShift={shiftMonth}
+        tabs={tabs}
+      />
 
-      <nav className="mb-4 flex items-center justify-between gap-2">
-        <Button
-          variant="outline"
-          aria-label="Mês anterior"
-          onClick={() => shiftMonth(-1)}
-        >
-          ‹
-        </Button>
-        <h2 className="text-center font-display text-lg font-semibold">
-          Gastos de {MONTH_NAMES[month - 1]} de {year}
-        </h2>
-        <Button
-          variant="outline"
-          aria-label="Próximo mês"
-          onClick={() => shiftMonth(1)}
-        >
-          ›
-        </Button>
-      </nav>
-
-      <label className="mb-4 flex flex-col gap-1 text-sm">
+      <label className="-mb-2 flex items-center gap-2 text-sm text-muted-foreground">
         Pessoa
         <select
-          className="h-11 rounded-md border border-border bg-surface px-2"
+          className="h-11 rounded-full border border-border bg-transparent px-3 text-foreground"
           value={personId}
           onChange={(e) => changePerson(e.target.value)}
         >
@@ -163,42 +139,35 @@ export function MonthSummary() {
         <p>Carregando…</p>
       ) : summary ? (
         <>
-          <section className="mb-4 rounded-lg border border-border bg-surface p-4">
-            <p className="m-0 text-sm text-muted-foreground">Total do mês</p>
-            <p className="m-0 font-display text-4xl font-semibold text-valor">
-              {formatCents(summary.total_cents)}
-            </p>
-          </section>
+          <BigMoney label="total do mês" cents={summary.total_cents} />
 
           {isEmpty ? (
             <p>Nenhum gasto neste mês.</p>
           ) : (
-            <ul
-              aria-label="Total por categoria"
-              className="m-0 flex list-none flex-col gap-2 p-0"
-            >
+            <ul aria-label="Total por categoria" className="m-0 list-none p-0">
               {summary.categories.map((cat) => {
                 const open = expanded.has(cat.id);
                 const hasSubs = cat.subcategories.length > 0;
                 return (
-                  <li
-                    key={cat.id}
-                    className="rounded-lg border border-border bg-surface p-3"
-                  >
+                  <li key={cat.id} className="border-b border-border py-1">
                     <div className="flex items-center justify-between gap-2">
                       {hasSubs ? (
                         <button
                           type="button"
-                          className="min-h-11 flex-1 text-left font-semibold"
+                          className="min-h-11 flex-1 text-left text-[15px]"
                           aria-expanded={open}
                           onClick={() => toggle(cat.id)}
                         >
                           {open ? "▾" : "▸"} {cat.name}
                         </button>
                       ) : (
-                        <span className="flex-1 font-semibold">{cat.name}</span>
+                        <span className="flex min-h-11 flex-1 items-center text-[15px]">
+                          {cat.name}
+                        </span>
                       )}
-                      <span>{formatCents(cat.total_cents)}</span>
+                      <span className={ROW_VALUE}>
+                        {formatCents(cat.total_cents)}
+                      </span>
                       <span className="w-12 text-right text-sm text-muted-foreground">
                         {percent(cat.total_cents, total)}
                       </span>
@@ -225,9 +194,11 @@ export function MonthSummary() {
                 );
               })}
               {summary.uncategorized_cents > 0 && (
-                <li className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface p-3">
-                  <span className="flex-1 font-semibold">Sem categoria</span>
-                  <span>{formatCents(summary.uncategorized_cents)}</span>
+                <li className="flex min-h-13 items-center justify-between gap-2 border-b border-border py-1">
+                  <span className="flex-1 text-[15px]">Sem categoria</span>
+                  <span className={ROW_VALUE}>
+                    {formatCents(summary.uncategorized_cents)}
+                  </span>
                   <span className="w-12 text-right text-sm text-muted-foreground">
                     {percent(summary.uncategorized_cents, total)}
                   </span>

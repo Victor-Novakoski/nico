@@ -1,6 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Lock } from "lucide-react";
+import {
+  BigMoney,
+  LIST_ROW,
+  MONTH_MAIN,
+  MonthHeader,
+  ROW_VALUE,
+  SECTION_TITLE,
+} from "@/components/MonthParts";
+import { RoundCheck } from "@/components/RoundCheck";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
@@ -19,11 +34,12 @@ import {
 } from "../api";
 import { centsToInput, parseAmountCents } from "../components/DraftCard";
 import { formatCents } from "../lib/money";
-import { MONTHS, shiftPeriod, type Period } from "../lib/period";
+import { shiftPeriod, type Period } from "../lib/period";
 
 export type IncomesProps = {
   period: Period;
   onPeriodChange: (period: Period) => void;
+  tabs?: ReactNode;
 };
 
 function errorMessage(err: unknown): string {
@@ -36,7 +52,7 @@ function periodKey(p: Period): string {
   return `${p.year}-${p.month}`;
 }
 
-export function Incomes({ period, onPeriodChange }: IncomesProps) {
+export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
   const key = periodKey(period);
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -134,30 +150,13 @@ export function Incomes({ period, onPeriodChange }: IncomesProps) {
   const tilde = data?.estimated ? "~" : "";
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">
-        Entradas do mês
-      </h1>
-
-      <nav className="mb-4 flex items-center justify-between gap-2">
-        <Button
-          variant="outline"
-          aria-label="Mês anterior"
-          onClick={() => onPeriodChange(shiftPeriod(period, -1))}
-        >
-          ‹
-        </Button>
-        <h2 className="text-center font-display text-lg font-semibold">
-          {MONTHS[period.month - 1]} de {period.year}
-        </h2>
-        <Button
-          variant="outline"
-          aria-label="Próximo mês"
-          onClick={() => onPeriodChange(shiftPeriod(period, 1))}
-        >
-          ›
-        </Button>
-      </nav>
+    <main className={MONTH_MAIN}>
+      <MonthHeader
+        title="Entradas do mês"
+        period={period}
+        onShift={(delta) => onPeriodChange(shiftPeriod(period, delta))}
+        tabs={tabs}
+      />
 
       {error && (
         <p role="alert" className="m-0 mb-2 text-destructive">
@@ -169,18 +168,46 @@ export function Incomes({ period, onPeriodChange }: IncomesProps) {
         !error && <p>Carregando…</p>
       ) : (
         <>
-          <section className="mb-4 rounded-lg border border-border bg-surface p-4">
-            <p className="m-0 text-sm text-muted-foreground">
-              Entrou para você
+          <BigMoney
+            label="entrou pra você"
+            cents={data.received_cents}
+            tone="text-entrada"
+          />
+
+          <section
+            aria-label="Sobra do mês"
+            className="flex flex-col gap-2 rounded-[18px] border border-border bg-card px-4 py-3.5 text-sm"
+          >
+            <p className="m-0 flex items-baseline justify-between">
+              <span className="text-muted-foreground">Previsto</span>
+              <span className={`${ROW_VALUE} text-entrada`}>
+                {tilde}
+                {formatCents(data.expected_cents)}
+              </span>
             </p>
-            <p className="m-0 font-display text-3xl font-semibold text-valor">
-              {formatCents(data.received_cents)}
+            <p className="m-0 flex items-baseline justify-between">
+              <span className="text-muted-foreground">
+                Sua parte dos gastos
+              </span>
+              <span className={ROW_VALUE}>
+                − {formatCents(data.spending_cents)}
+              </span>
+            </p>
+            <p className="m-0 flex items-baseline justify-between border-t border-border pt-2 text-[15px]">
+              <span>Sobra prevista</span>
+              <span className="font-display text-2xl">
+                {tilde}
+                {formatCents(data.leftover_cents)}
+              </span>
             </p>
           </section>
 
+          {data.recurring.length > 0 && (
+            <h3 className={`${SECTION_TITLE} mb-0!`}>Fixas</h3>
+          )}
           <ul
             aria-label="Rendas fixas"
-            className="m-0 mb-4 flex list-none flex-col gap-2 p-0"
+            className="m-0 -mt-4 flex list-none flex-col p-0"
           >
             {data.recurring.map((item) => {
               const received = item.status === "recebida";
@@ -189,100 +216,73 @@ export function Incomes({ period, onPeriodChange }: IncomesProps) {
                   ? "a definir"
                   : `${item.estimated ? "~" : ""}${formatCents(item.amount_cents)}`;
               return (
-                <li
-                  key={item.recurring_income_id}
-                  className={`flex items-center gap-2 rounded-lg border border-border bg-surface p-2 ${
-                    received ? "opacity-60" : ""
-                  }`}
-                >
-                  <Checkbox
-                    className="size-11 shrink-0 rounded-full"
+                <li key={item.recurring_income_id} className={LIST_ROW}>
+                  <RoundCheck
+                    tone="entrada"
                     aria-label={`Marcar ${item.name} como recebida`}
                     checked={received}
                     disabled={busy.has(item.recurring_income_id)}
                     onCheckedChange={() => onToggle(item)}
                   />
-                  <span className="min-w-0 flex-1 font-medium">
+                  <span className="min-w-0 flex-1 text-[15px]">
                     {item.name}
                   </span>
-                  <span className={item.estimated ? "text-valor" : ""}>
-                    {value}
-                  </span>
+                  <span className={ROW_VALUE}>{value}</span>
                 </li>
               );
             })}
           </ul>
 
           {data.extras.length > 0 && (
-            <ul
-              aria-label="Entradas avulsas"
-              className="m-0 mb-4 flex list-none flex-col gap-2 p-0"
-            >
-              {data.extras.map((e) => (
-                <li
-                  key={e.id}
-                  className="flex justify-between gap-2 rounded-lg border border-border bg-surface p-3"
-                >
-                  <span>{e.description}</span>
-                  <span>{formatCents(e.amount_cents)}</span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <h3 className={`${SECTION_TITLE} mb-0!`}>Avulsas</h3>
+              <ul
+                aria-label="Entradas avulsas"
+                className="m-0 -mt-4 flex list-none flex-col p-0"
+              >
+                {data.extras.map((e) => (
+                  <li key={e.id} className={LIST_ROW}>
+                    <span
+                      aria-hidden="true"
+                      className="w-6 text-center text-lg text-entrada"
+                    >
+                      +
+                    </span>
+                    <span className="min-w-0 flex-1 text-[15px] break-words">
+                      {e.description}
+                    </span>
+                    <span className={ROW_VALUE}>
+                      {formatCents(e.amount_cents)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
-
-          <section
-            aria-label="Sobra do mês"
-            className="mb-4 rounded-lg border border-border bg-surface p-4"
-          >
-            <p className="m-0 mb-2 text-sm text-muted-foreground">
-              Previsto − sua parte dos gastos = sobra prevista
-            </p>
-            <p className="m-0 flex justify-between">
-              <span>Previsto</span>
-              <span>
-                {tilde}
-                {formatCents(data.expected_cents)}
-              </span>
-            </p>
-            <p className="m-0 flex justify-between">
-              <span>Seus gastos</span>
-              <span>{formatCents(data.spending_cents)}</span>
-            </p>
-            <p className="m-0 flex justify-between font-semibold">
-              <span>Sobra prevista</span>
-              <span>
-                {tilde}
-                {formatCents(data.leftover_cents)}
-              </span>
-            </p>
-          </section>
 
           {data.people.length > 0 && (
             <ul
               aria-label="Pessoas da casa"
               className="m-0 flex list-none flex-col gap-2 p-0"
             >
-              {data.people.map((p) => (
-                <li
-                  key={p.person_id}
-                  className="flex justify-between gap-2 text-sm"
-                >
-                  {p.shared ? (
-                    <>
-                      <span>{p.name}</span>
-                      <span>
-                        {p.total_cents === null
-                          ? ""
-                          : formatCents(p.total_cents)}
-                      </span>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {p.name} não mostra a renda
+              {data.people.map((p) =>
+                p.shared ? (
+                  <li key={p.person_id} className={LIST_ROW}>
+                    <span className="flex-1 text-[15px]">{p.name}</span>
+                    <span className={ROW_VALUE}>
+                      {p.total_cents === null ? "" : formatCents(p.total_cents)}
                     </span>
-                  )}
-                </li>
-              ))}
+                  </li>
+                ) : (
+                  <li
+                    key={p.person_id}
+                    className="flex items-center gap-3 rounded-2xl border border-dashed border-border px-3.5 py-3 text-sm text-muted-foreground"
+                  >
+                    <Lock aria-hidden="true" className="size-[18px] shrink-0" />
+                    <span>{p.name} não mostra a renda</span>
+                  </li>
+                ),
+              )}
             </ul>
           )}
         </>

@@ -12,6 +12,15 @@ O tema padrão é o **Noturno**, um caderno de contas à noite: fundo escuro e q
 - **Dá para ler.** Texto e cores de campo têm contraste de pelo menos 4,5:1 sobre o fundo, conferido por teste.
 - **Feito para o celular.** Uma coluna estreita, navegação embaixo, botões grandes.
 
+## Estrutura das telas
+
+Seguir a prancheta é seguir a estrutura, não só cor e fonte: compare a imagem da tela com o desenho antes de entregar.
+
+- **Lançar:** a frase é a tela. Campo grande sem rótulo à vista, cartões curtos para o que foi entendido e um botão só para salvar; o formulário abre em "Ajustar" ou "Lançar na mão", sempre com jeito de fechar.
+- **Mês:** mês grande com o ano ao lado, abas em texto que rolam de lado, um número grande com os centavos menores e listas sem caixa, separadas por um traço. As peças comuns estão em [`MonthParts.tsx`](../web/src/components/MonthParts.tsx).
+- **Conferir:** um cartão por gasto, com "Ajustar" e "Está certo".
+- Cartão com fundo e borda só para o que pede ação ou atenção.
+
 ## Temas
 
 São seis, escolhidos em **Mais › Aparência**. A estrutura das telas é a mesma em todos; só mudam cor e fonte.

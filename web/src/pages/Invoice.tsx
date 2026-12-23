@@ -1,9 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { InvoiceCheck } from "@/components/InvoiceCheck";
-import { Button } from "@/components/ui/button";
+import {
+  BigMoney,
+  Dots,
+  InvoiceTimeline,
+  LIST_ROW,
+  MONTH_MAIN,
+  MonthHeader,
+  PeopleBar,
+  ROW_VALUE,
+  SECTION_TITLE,
+} from "@/components/MonthParts";
 import { Select } from "@/components/ui/select";
 import { formatCents } from "@/lib/money";
-import { MONTHS, shiftPeriod, type Period } from "@/lib/period";
+import { shiftPeriod, type Period } from "@/lib/period";
 import {
   ApiError,
   getCurrentInvoice,
@@ -27,15 +37,23 @@ function formatDayMonth(iso: string): string {
   return `${day}/${month}`;
 }
 
+function todayIso(): string {
+  const d = new Date();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  return `${d.getFullYear()}-${month}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 // Cartão e mês em que a tela abre; sem isso, a fatura aberta do primeiro cartão.
 export type InvoiceTarget = { cardId: string; period: Period };
 
 export function Invoice({
   target = null,
   onPendingSaved,
+  tabs,
 }: {
   target?: InvoiceTarget | null;
   onPendingSaved?: () => void;
+  tabs?: ReactNode;
 }) {
   const [cards, setCards] = useState<PaymentMethod[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
@@ -102,8 +120,10 @@ export function Invoice({
   }
 
   function shift(delta: number) {
-    if (!invoice) return;
-    setPeriod(shiftPeriod({ year: invoice.year, month: invoice.month }, delta));
+    // Sem fatura na tela (falhou), as setas ainda andam a partir do mês pedido.
+    const from = invoice ?? period;
+    if (!from) return;
+    setPeriod(shiftPeriod({ year: from.year, month: from.month }, delta));
   }
 
   // Falso enquanto o mês pedido ainda não chegou.
@@ -116,8 +136,14 @@ export function Invoice({
     people.find((p) => p.id === id)?.name ?? "Pessoa removida";
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">Fatura</h1>
+    <main className={MONTH_MAIN}>
+      <MonthHeader
+        title="Fatura"
+        prefix="Fatura de "
+        period={invoice ? { year: invoice.year, month: invoice.month } : period}
+        onShift={shift}
+        tabs={tabs}
+      />
 
       {error && (
         <p role="alert" className="mb-4 text-sm text-destructive">
@@ -136,12 +162,13 @@ export function Invoice({
       )}
 
       {cards.length > 0 && (
-        <div className="mb-4">
-          <label htmlFor="invoice-card" className="mb-1 block text-sm">
+        <div className="-mb-2">
+          <label htmlFor="invoice-card" className="sr-only">
             Cartão
           </label>
           <Select
             id="invoice-card"
+            className="h-11 w-auto max-w-full rounded-full border-meio bg-transparent px-3.5 text-[15px] text-meio"
             value={cardId}
             onChange={(e) => changeCard(e.target.value)}
           >
@@ -155,90 +182,65 @@ export function Invoice({
       )}
 
       {invoice && (
-        <section>
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              aria-label="Mês anterior"
-              onClick={() => shift(-1)}
-            >
-              ‹
-            </Button>
-            <h2 className="text-center font-display text-lg font-semibold">
-              Fatura de {MONTHS[invoice.month - 1]} de {invoice.year}
-            </h2>
-            <Button
-              type="button"
-              variant="outline"
-              aria-label="Próximo mês"
-              onClick={() => shift(1)}
-            >
-              ›
-            </Button>
-          </div>
+        <section className="flex flex-col gap-5">
+          <BigMoney
+            label="total da fatura"
+            cents={invoice.total_cents}
+            testId="invoice-total"
+            note="é esse o número que o banco deve mostrar"
+          />
+          <InvoiceTimeline
+            opens={invoice.opening_date}
+            closes={invoice.closing_date}
+            due={invoice.due_date}
+            today={todayIso()}
+          />
+          <PeopleBar perPerson={invoice.per_person} personName={personName} />
 
-          <p className="mb-4 text-sm text-muted-foreground">
-            Fecha em {formatDayMonth(invoice.closing_date)} · vence em{" "}
-            {formatDayMonth(invoice.due_date)}
-          </p>
-
-          <div className="mb-4 rounded-lg border border-border bg-surface p-4">
-            <p className="text-sm text-muted-foreground">
-              Total esperado (compare com o app do banco)
+          {invoice.items.length === 0 ? (
+            <p className="m-0 text-muted-foreground">
+              Nada nesta fatura ainda.
             </p>
-            <p
-              data-testid="invoice-total"
-              className="font-display text-4xl font-semibold text-valor"
-            >
-              {formatCents(invoice.total_cents)}
-            </p>
-          </div>
-
-          {invoice.pending_count > 0 && (
-            <p role="status" className="mb-4 text-sm text-aviso">
-              {invoice.pending_count === 1
-                ? "1 lançamento ainda pra conferir"
-                : `${invoice.pending_count} lançamentos ainda pra conferir`}
-            </p>
-          )}
-
-          {!invoice.exists && invoice.items.length === 0 ? (
-            <p className="text-muted-foreground">Nada nesta fatura ainda.</p>
           ) : (
-            <>
-              <h3 className="mb-2 font-semibold">Por pessoa</h3>
-              <ul className="mb-6 space-y-1">
-                {Object.entries(invoice.per_person).map(([id, cents]) => (
-                  <li key={id} className="flex justify-between">
-                    <span>{personName(id)}</span>
-                    <span data-testid={`person-total-${id}`}>
-                      {formatCents(cents)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-
-              <h3 className="mb-2 font-semibold">Lançamentos</h3>
-              <ul className="space-y-2">
+            <div>
+              <h3 className={SECTION_TITLE}>Lançamentos</h3>
+              <ul className="m-0 list-none p-0">
                 {invoice.items.map((item) => (
                   <li
                     key={`${item.purchase_id}-${item.installment_number}`}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-border bg-surface p-3"
+                    className={LIST_ROW}
                   >
-                    <div>
-                      <p>{item.description}</p>
-                      <p className="text-sm text-muted-foreground">
+                    <div className="min-w-0 flex-1">
+                      <p className="m-0 text-[15px] break-words">
+                        {item.description}
+                      </p>
+                      <p className="m-0 text-xs text-muted-foreground">
                         {formatDayMonth(item.purchase_date)}
                         {item.installments > 1 &&
                           ` · parcela ${item.installment_number}/${item.installments}`}
                       </p>
                     </div>
-                    <span>{formatCents(item.amount_cents)}</span>
+                    {item.installments > 1 && (
+                      <Dots
+                        done={item.installment_number}
+                        total={item.installments}
+                      />
+                    )}
+                    <span className={ROW_VALUE}>
+                      {formatCents(item.amount_cents)}
+                    </span>
                   </li>
                 ))}
               </ul>
-            </>
+            </div>
+          )}
+
+          {invoice.pending_count > 0 && (
+            <p role="status" className="m-0 text-[13px] text-aviso">
+              {invoice.pending_count === 1
+                ? "1 lançamento ainda pra conferir"
+                : `${invoice.pending_count} lançamentos ainda pra conferir`}
+            </p>
           )}
 
           {showingAsked && (

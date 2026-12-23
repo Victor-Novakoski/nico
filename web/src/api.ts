@@ -392,6 +392,7 @@ export type Invoice = {
   payment_method_id: string;
   year: number;
   month: number;
+  opening_date: string;
   closing_date: string;
   due_date: string;
   exists: boolean;

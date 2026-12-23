@@ -306,8 +306,9 @@ describe("Bills", () => {
       "aria-valuenow",
       "18",
     );
-    expect(screen.getByText("Falta pagar")).toBeInTheDocument();
-    expect(screen.getByText(/^~R\$\s1\.000,00$/)).toBeInTheDocument();
+    expect(screen.getByText(/para pagar/)).toHaveTextContent(
+      /^faltam ~R\$\s1\.000,00 para pagar$/,
+    );
   });
 
   it("mostra mensagem de mês vazio", async () => {

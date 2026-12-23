@@ -1,8 +1,16 @@
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  BigMoney,
+  Dots,
+  LIST_ROW,
+  MONTH_MAIN,
+  MonthHeader,
+  ROW_VALUE,
+  SECTION_TITLE,
+} from "@/components/MonthParts";
 import { ApiError, getMonthSummary, type MonthSummary } from "../api";
 import { formatCents } from "../lib/money";
-import { MONTHS, shiftPeriod, type Period } from "../lib/period";
+import { shiftPeriod, type Period } from "../lib/period";
 
 export type MonthOverviewProps = {
   period: Period;
@@ -10,6 +18,7 @@ export type MonthOverviewProps = {
   // Abrem a fatura do cartão e as contas no mesmo mês do resumo.
   onOpenInvoice: (cardId: string) => void;
   onOpenBills: () => void;
+  tabs?: ReactNode;
 };
 
 function errorMessage(err: unknown): string {
@@ -27,19 +36,19 @@ function shortDate(isoDate: string): string {
 type Result = { key: string; data: MonthSummary | null; error: string | null };
 
 const SOURCES = [
-  { key: "cards", label: "Cartões", bar: "bg-primary" },
-  { key: "bills", label: "Contas", bar: "bg-aviso" },
-  { key: "cash", label: "À vista", bar: "bg-muted-foreground" },
+  { key: "cards", label: "Cartões", bar: "bg-meio" },
+  { key: "bills", label: "Contas", bar: "bg-parcelas" },
+  { key: "cash", label: "À vista", bar: "bg-oque" },
 ] as const;
 
-const ROW_BUTTON =
-  "flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2";
+const ROW_BUTTON = `${LIST_ROW} w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring`;
 
 export function MonthOverview({
   period,
   onPeriodChange,
   onOpenInvoice,
   onOpenBills,
+  tabs,
 }: MonthOverviewProps) {
   const key = `${period.year}-${period.month}`;
   const [result, setResult] = useState<Result | null>(null);
@@ -63,30 +72,13 @@ export function MonthOverview({
   const summary = current?.data ?? null;
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">
-        O mês inteiro
-      </h1>
-
-      <nav className="mb-4 flex items-center justify-between gap-2">
-        <Button
-          variant="outline"
-          aria-label="Mês anterior"
-          onClick={() => onPeriodChange(shiftPeriod(period, -1))}
-        >
-          ‹
-        </Button>
-        <h2 className="text-center font-display text-lg font-semibold">
-          {MONTHS[period.month - 1]} de {period.year}
-        </h2>
-        <Button
-          variant="outline"
-          aria-label="Próximo mês"
-          onClick={() => onPeriodChange(shiftPeriod(period, 1))}
-        >
-          ›
-        </Button>
-      </nav>
+    <main className={MONTH_MAIN}>
+      <MonthHeader
+        title="O mês inteiro"
+        period={period}
+        onShift={(delta) => onPeriodChange(shiftPeriod(period, delta))}
+        tabs={tabs}
+      />
 
       {current?.error && (
         <p role="alert" className="m-0 text-destructive">
@@ -126,72 +118,136 @@ function Summary({
 
   return (
     <>
-      <section className="mb-4 rounded-lg border border-border bg-surface p-4">
-        <p className="m-0 text-sm text-muted-foreground">Sua parte no mês</p>
-        <p className="m-0 font-display text-4xl font-semibold text-valor">
-          {tilde(summary.estimated)}
-          {formatCents(summary.total_cents)}
-        </p>
-        {summary.estimated && (
-          <p className="mt-2 mb-0 text-sm text-muted-foreground">
-            Tem conta com valor estimado, por isso o total é aproximado.
-          </p>
-        )}
-
+      <section className="flex flex-col gap-3">
+        <BigMoney
+          label="sua parte no mês"
+          cents={summary.total_cents}
+          approximate={summary.estimated}
+          note={
+            summary.estimated &&
+            "tem conta com valor estimado, por isso é aproximado"
+          }
+        />
         <div
           aria-hidden="true"
-          className="mt-4 flex h-3 overflow-hidden rounded-full bg-muted"
+          className="flex h-2.5 gap-[3px] overflow-hidden rounded-full bg-muted"
         >
           {sourceTotal > 0 &&
-            SOURCES.map(({ key, bar }) => (
-              <div
-                key={key}
-                className={bar}
-                style={{ width: `${(bySource[key] / sourceTotal) * 100}%` }}
-              />
-            ))}
+            SOURCES.filter(({ key }) => bySource[key] > 0).map(
+              ({ key, bar }) => (
+                <div
+                  key={key}
+                  className={bar}
+                  style={{ width: `${(bySource[key] / sourceTotal) * 100}%` }}
+                />
+              ),
+            )}
         </div>
         <ul
           aria-label="Por origem"
-          className="m-0 mt-2 flex list-none flex-col gap-1 p-0 text-sm"
+          className="m-0 flex list-none flex-wrap justify-between gap-x-3 gap-y-1 p-0 text-[13px] text-muted-foreground"
         >
           {SOURCES.map(({ key, label, bar }) => (
-            <li key={key} className="flex items-center justify-between">
-              <span className="flex items-center gap-2">
+            <li key={key} className="flex flex-col gap-0.5">
+              <span className="flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
-                  className={`inline-block size-2.5 rounded-full ${bar}`}
+                  className={`inline-block size-2 rounded-full ${bar}`}
                 />
                 {label}
               </span>
-              <span>{formatCents(bySource[key])}</span>
+              <span className={`${ROW_VALUE} text-foreground`}>
+                {formatCents(bySource[key])}
+              </span>
             </li>
           ))}
         </ul>
       </section>
 
-      <section className="mb-4">
-        <h3 className="mb-2 font-semibold">Entradas</h3>
-        {noIncome ? (
-          <p className="m-0">Nenhuma entrada lançada neste mês</p>
+      <section>
+        <h3 className={SECTION_TITLE}>Cartões</h3>
+        {cards.length === 0 ? (
+          <p className="m-0 text-muted-foreground">Nenhum cartão neste mês.</p>
         ) : (
-          <ul
-            aria-label="Entradas e sobra"
-            className="m-0 flex list-none flex-col gap-1 p-0"
-          >
-            <li className="flex justify-between">
-              <span>Entrou</span>
-              <span>{formatCents(income.received_cents)}</span>
+          <ul aria-label="Cartões" className="m-0 list-none p-0">
+            {cards.map((card) => (
+              <li key={card.payment_method_id}>
+                <button
+                  type="button"
+                  className={ROW_BUTTON}
+                  onClick={() => onOpenInvoice(card.payment_method_id)}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 rounded-full border-[1.5px] border-meio ${card.status === "aberta" ? "" : "bg-meio"}`}
+                  />
+                  <span className="min-w-0 flex-1 text-[15px]">
+                    {card.name}
+                  </span>
+                  <span
+                    className={`text-xs ${card.status === "fechada" ? "text-aviso" : "text-muted-foreground"}`}
+                  >
+                    {card.status} · vence {shortDate(card.due_date)}
+                  </span>
+                  <span className={ROW_VALUE}>
+                    {formatCents(card.total_cents)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <button
+        type="button"
+        className="flex items-center gap-2.5 rounded-2xl border border-border bg-card px-3.5 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={onOpenBills}
+      >
+        <span className="flex flex-1 flex-col gap-1">
+          <span className="text-[15px]">Contas fixas</span>
+          <span className="text-xs text-muted-foreground">
+            <Dots done={bills.paid_count} total={bills.count} />{" "}
+            {bills.count === 0
+              ? "Nenhuma conta neste mês"
+              : `${bills.paid_count} de ${bills.count} pagas`}
+          </span>
+        </span>
+        <span className={ROW_VALUE}>{formatCents(bills.total_cents)}</span>
+        <span aria-hidden="true" className="text-muted-foreground">
+          ›
+        </span>
+      </button>
+
+      <section>
+        <h3 className={SECTION_TITLE}>Entradas</h3>
+        {noIncome ? (
+          <p className="m-0 text-[15px] text-muted-foreground">
+            Nenhuma entrada lançada neste mês
+          </p>
+        ) : (
+          <ul aria-label="Entradas e sobra" className="m-0 list-none p-0">
+            <li className={LIST_ROW}>
+              <span className="flex-1 text-[15px]">Entrou</span>
+              <span className={`${ROW_VALUE} text-entrada`}>
+                {formatCents(income.received_cents)}
+              </span>
             </li>
             {differs && (
-              <li className="flex justify-between">
-                <span>Previsto</span>
-                <span>{formatCents(income.expected_cents)}</span>
+              <li className={LIST_ROW}>
+                <span className="flex-1 text-[15px]">Previsto</span>
+                <span className={ROW_VALUE}>
+                  {formatCents(income.expected_cents)}
+                </span>
               </li>
             )}
-            <li className="flex justify-between font-semibold">
-              <span>{leftoverLabel}</span>
-              <span className={short ? "text-destructive" : undefined}>
+            <li className="flex min-h-12 items-center gap-2.5 py-2.5">
+              <span className="flex-1 text-[15px] font-semibold">
+                {leftoverLabel}
+              </span>
+              <span
+                className={`font-display text-2xl ${short ? "text-destructive" : ""}`}
+              >
                 {tilde(income.estimated)}
                 {formatCents(Math.abs(income.leftover_cents))}
               </span>
@@ -203,59 +259,15 @@ function Summary({
             group.total_cents !== null && (
               <p
                 key={group.group_id}
-                className="mt-2 mb-0 flex justify-between"
+                className="m-0 mt-1 flex items-center justify-between text-sm text-muted-foreground"
               >
                 <span>Entradas de {group.name}</span>
-                <span>{formatCents(group.total_cents)}</span>
+                <span className={ROW_VALUE}>
+                  {formatCents(group.total_cents)}
+                </span>
               </p>
             ),
         )}
-      </section>
-
-      <section className="mb-4">
-        <h3 className="mb-0 font-semibold">Cartões</h3>
-        <p className="mt-0 mb-2 text-sm text-muted-foreground">
-          valor cheio da fatura
-        </p>
-        {cards.length === 0 ? (
-          <p className="m-0">Nenhum cartão neste mês.</p>
-        ) : (
-          <ul
-            aria-label="Cartões"
-            className="m-0 flex list-none flex-col gap-2 p-0"
-          >
-            {cards.map((card) => (
-              <li key={card.payment_method_id}>
-                <button
-                  type="button"
-                  className={ROW_BUTTON}
-                  onClick={() => onOpenInvoice(card.payment_method_id)}
-                >
-                  <span className="flex flex-col">
-                    <span>{card.name}</span>
-                    <span className="text-sm text-muted-foreground">
-                      vence {shortDate(card.due_date)} · {card.status}
-                    </span>
-                  </span>
-                  <span>{formatCents(card.total_cents)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section>
-        <h3 className="mb-0 font-semibold">Contas fixas</h3>
-        <p className="mt-0 mb-2 text-sm text-muted-foreground">valor cheio</p>
-        <button type="button" className={ROW_BUTTON} onClick={onOpenBills}>
-          <span>
-            {bills.count === 0
-              ? "Nenhuma conta neste mês"
-              : `${bills.paid_count} de ${bills.count} pagas`}
-          </span>
-          <span>{formatCents(bills.total_cents)}</span>
-        </button>
       </section>
     </>
   );
