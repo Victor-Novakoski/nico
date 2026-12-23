@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from nico.aliases import match_card, normalize
-from nico.dates import parse_date_pt
+from nico.dates import MONTH_NAME_RE, parse_date_pt
 from nico.money import parse_brl
 from nico.spelled import (
     digit_goes_on_in_words,
@@ -44,11 +44,12 @@ _LEADING_VERBS = {"gastei", "paguei", "comprei"}
 
 # Onde uma linha pode ter outro gasto: ",", "." ou " e ", desde que venha um valor depois.
 _JOIN_RE = re.compile(r"[,.]\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
-# "…, tudo no cartão azul" no fim da linha: o meio vale para todos os gastos dela.
+# "…, tudo no dia 14, no cartão azul" no fim da linha: vale para todos os gastos dela.
 _ALL_WITH_RE = re.compile(
-    r"[\s,.]*(?:\be\s+)?\btudo\s+(?:n[oa]|em|com(?:\s+[oa])?|pel[oa])\s+(?P<method>[^,.]+?)[\s.,!]*$",
-    re.IGNORECASE,
+    r"[\s,.]*(?:\be\s+)?\btudo\s+(?P<said>(?:(?!\btudo\b).)+)$", re.IGNORECASE
 )
+# "R$ 354 vezes": a transcrição grudou o valor e as parcelas ("350, 4 vezes").
+_GLUED_RE = re.compile(r"(?<![\w.,])r\$\s*\d{3,}\s+vezes\b(?!\s+de\b)", re.IGNORECASE)
 # Valor em algarismos no começo do pedaço. "3x", "10/11", "15 de maio" e "50 centavos" não são.
 _NEXT_AMOUNT_RE = re.compile(
     r"(?P<symbol>r\$\s*)?(?P<number>\d+(?:[.,]\d+)*)(?=(?:reais|real)?(?![\w/])(?![.,]\d))"
@@ -159,7 +160,9 @@ def split_segments(line: str) -> list[tuple[int, str]]:
             continue
         rest = line[join.end() :]
         digits = _NEXT_AMOUNT_RE.match(rest)
-        if digits:
+        if _GLUED_RE.match(rest):
+            small = False
+        elif digits:
             number = digits["number"]
             small = not digits["symbol"] and number.isdigit() and int(number) < 100
         else:
@@ -188,18 +191,60 @@ def _ends_in_number(text: str) -> bool:
 
 def _parse_line(line: str, offset: int, aliases: dict[str, str], today: date) -> list[Draft] | None:
     shared = _ALL_WITH_RE.search(line)
-    card_id = _only_a_method(shared["method"], aliases) if shared else None
-    if shared is None or card_id is None:
+    said = _method_and_date(shared["said"], aliases, today) if shared else None
+    if shared is None or said is None:
         return _parse_expenses(line, offset, aliases, today)
+    card_id, said_date = said
     drafts = _parse_expenses(line[: shared.start()], offset, aliases, today)
-    if not drafts or any(d.card_id not in (None, card_id) for d in drafts):
-        return None  # "20 no débito e 30 de pão, tudo no azul": não dá para saber
+    if not drafts:
+        return None
     for draft in drafts:
-        draft.card_id = card_id
-        draft.missing = [m for m in draft.missing if m != "card_id"]
-    # O nome do meio está no fim da linha: entra no trecho do último, para ser achado lá.
+        # "20 no débito e 30 de pão, tudo no azul": não dá para saber.
+        if card_id and draft.card_id not in (None, card_id):
+            return None
+        if said_date and draft.date_said and draft.purchase_date != said_date:
+            return None
+        if card_id:
+            draft.card_id = card_id
+            draft.missing = [m for m in draft.missing if m != "card_id"]
+        if said_date:
+            draft.purchase_date, draft.date_said = said_date, True
+    # O que vale para todos está no fim da linha: entra no trecho do último, para ser achado lá.
     drafts[-1].segment = line[drafts[-1].offset - offset :]
     return drafts
+
+
+def _method_and_date(
+    text: str, aliases: dict[str, str], today: date
+) -> tuple[str | None, date | None] | None:
+    """O meio e a data de "no dia 14, no cartão azul", se o texto for só isso."""
+    hits, rest = _take_dates(text)
+    if hits > 1:
+        return None
+    try:
+        said_date = parse_date_pt(text, today)
+    except ValueError:
+        return None
+    words = [w for w in rest.split() if w.strip(_EDGE_CHARS)]
+    while words and normalize(words[0]) in FILLERS:
+        words.pop(0)
+    while words and normalize(words[-1]) in FILLERS:
+        words.pop()
+    card_id = _only_a_method(" ".join(words), aliases) if words else None
+    if (words and card_id is None) or (card_id is None and said_date is None):
+        return None
+    return card_id, said_date
+
+
+def _take_dates(text: str) -> tuple[int, str]:
+    """Quantas datas o texto diz e o texto sem elas."""
+    hits = 0
+    text = re.sub(r"\bdia\s+(?=\d{1,2}/\d)", " ", text, flags=re.IGNORECASE)  # "dia 14/12"
+    # O nome do mês vem antes: "dia 14 de dezembro" é uma data só.
+    for pattern in (MONTH_NAME_RE, _SLASH_RE, _WORD_DATE_RE, _DAY_RE):
+        text, found = pattern.subn(" ", text)
+        hits += found
+    return hits, text
 
 
 def _only_a_method(text: str, aliases: dict[str, str]) -> str | None:
@@ -219,7 +264,8 @@ def _parse_expenses(
     first_ok = first and (
         first.description or (first.card_id and _SAYS_CURRENCY_RE.search(pieces[0][1]))
     )
-    if len(pieces) > 1 and not (first_ok and all(d and d.description for d in drafts[1:])):
+    others_ok = all(d and (d.description or "amount_cents" in d.missing) for d in drafts[1:])
+    if len(pieces) > 1 and not (first_ok and others_ok):
         # "ontem, 70 de uber": antes da vírgula não há valor, então é um gasto só.
         if len(pieces) > 2 or _has_amount(pieces[0][1]):
             return None
@@ -235,7 +281,7 @@ def _parse_expenses(
 
 
 def _has_amount(piece: str) -> bool:
-    for pattern in (_SLASH_RE, _DAY_RE, INSTALLMENT_RE):
+    for pattern in (MONTH_NAME_RE, _SLASH_RE, _DAY_RE, INSTALLMENT_RE):
         piece = pattern.sub(" ", piece)
     return bool(re.search(r"\d", piece) or find_spelled(piece))
 
@@ -290,6 +336,11 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     if _PARCEL_RE.search(rest):
         return None
 
+    # "R$ 354 vezes" pode ser 350 em 4 vezes: o gasto entra sem o valor, para a pessoa pôr.
+    rest, glued = _GLUED_RE.subn(" ", rest)
+    if glued and (glued > 1 or _has_amount(rest)):
+        return None
+
     times = INSTALLMENT_RE.findall(rest)
     spelled_times = find_spelled_times(rest)
     if len(times) + len(spelled_times) > 1:
@@ -306,17 +357,18 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     if (times or spelled_times) and _LOOSE_TIMES_RE.search(rest):
         return None  # "em três vezes, quatro vezes": duas contagens
 
-    date_hits = (
-        len(_SLASH_RE.findall(rest)) + len(_WORD_DATE_RE.findall(rest)) + len(_DAY_RE.findall(rest))
-    )
+    # "50 de uber e 15 de novembro": pode ser outro gasto.
+    if re.search(rf"\be\s+{MONTH_NAME_RE.pattern}", rest, re.IGNORECASE):
+        if not re.search(r"\be\s+(?:n[oa]\s+)?dia\b", rest, re.IGNORECASE):
+            return None
+    date_hits, without_dates = _take_dates(rest)
     if date_hits > 1:
         return None
     try:
         parsed_date = parse_date_pt(rest, today)
     except ValueError:
         return None
-    for pattern in (_SLASH_RE, _WORD_DATE_RE, _DAY_RE):
-        rest = pattern.sub(" ", rest)
+    rest = without_dates
 
     card_id = match_card(rest, aliases)
     card_words: set[str] = set()
@@ -360,7 +412,9 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         else:
             description_tokens.append(tokens[index])
         index += 1
-    if amount_cents is None:
+    if glued:
+        amount_cents = 0
+    elif amount_cents is None:
         # Sem valor em algarismos: tenta o valor por extenso.
         if (
             (installments > 1 and _PER_PARCEL_RE.search(segment))
@@ -372,7 +426,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         if spelled is None:
             return None
         amount_cents, description_tokens = spelled
-    if not amount_cents:
+    if not amount_cents and not glued:
         return None
 
     # "" é pontuação solta, que sobra quando a pessoa se corrige.
@@ -384,7 +438,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         description_tokens.pop()
     description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
 
-    missing = []
+    missing = ["amount_cents", "installments"] if glued else []
     if not description:
         missing.append("description")
     if card_id is None:
@@ -440,17 +494,14 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     rest = (keep_last_said(text) or "").strip()
     if not rest or re.search(r"[\n;]", rest):
         return None
-    date_hits = (
-        len(_SLASH_RE.findall(rest)) + len(_WORD_DATE_RE.findall(rest)) + len(_DAY_RE.findall(rest))
-    )
+    date_hits, without_dates = _take_dates(rest)
     if date_hits > 1:
         return None
     try:
         parsed_date = parse_date_pt(rest, today)
     except ValueError:
         return None
-    for pattern in (_SLASH_RE, _WORD_DATE_RE, _DAY_RE):
-        rest = pattern.sub(" ", rest)
+    rest = without_dates
 
     tokens = rest.split()
     if not any(normalize(t.strip(_EDGE_CHARS)) in _INCOME_VERBS for t in tokens):

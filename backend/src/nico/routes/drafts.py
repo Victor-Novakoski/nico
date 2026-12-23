@@ -366,7 +366,7 @@ def _parse_text(
         if kind in CASH_KINDS and installments > 1:
             installments = 1
             missing.append("installments")
-        sources = {"amount_cents": "frase"}
+        sources = {"amount_cents": "frase"} if draft.amount_cents else {}
         if draft.description:
             sources["description"] = "frase"
         if method_id:

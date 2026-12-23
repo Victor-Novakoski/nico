@@ -205,7 +205,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
           suggestion: suggestionOf(d),
           values: {
             description: d.description,
-            amount: centsToInput(d.amount_cents),
+            amount: d.amount_cents > 0 ? centsToInput(d.amount_cents) : "",
             methodId: d.method_id ?? "",
             date: d.purchase_date,
             installments: String(d.installments),
