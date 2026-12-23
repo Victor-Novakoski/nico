@@ -28,3 +28,4 @@
 | `docs/decisoes/013-pessoas-e-grupos.md` | for mexer em quem vê o quê, grupos, convites, divisão entre pessoas, saldo e acerto, ou em qualquer consulta que precise filtrar por dono |
 | `docs/decisoes/014-como-medimos-se-o-nico-acerta.md` | for mexer nos evals, trocar modelo, prompt ou provedor, mexer em parcelas, divisão ou fatura fechada, ou juntar dados reais para medir (métricas, notas mínimas, base medida, invariantes) |
 | `docs/decisoes/015-login-por-email.md` | for mexer em login, cadastro por convite, criação de usuário ou no que identifica a conta |
+| `docs/decisoes/016-compra-parcelada-em-andamento.md` | for mexer em compra parcelada que já começou antes de entrar no app ("parcela 3/10") |
