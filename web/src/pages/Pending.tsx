@@ -17,6 +17,7 @@ import {
   type PurchasePatch,
   type PurchaseShare,
 } from "../api";
+import { parseAmountCents } from "../components/DraftCard";
 import { ScopePicker, type Scope } from "../components/ScopePicker";
 
 type Props = { personId?: string | null; onCountChange?: (n: number) => void };
@@ -55,16 +56,6 @@ function toDraft(p: Purchase): Draft {
     installments: String(p.installments),
     scope: null,
   };
-}
-
-/** "12,50" ou "12.50" → centavos inteiros; null se inválido. */
-function parseReais(value: string): number | null {
-  const text = value.trim();
-  const normalized = text.includes(",")
-    ? text.replace(/\./g, "").replace(",", ".")
-    : text;
-  if (!/^\d+(\.\d{1,2})?$/.test(normalized)) return null;
-  return Math.round(Number(normalized) * 100);
 }
 
 function formatDate(iso: string): string {
@@ -161,7 +152,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
   }
 
   function buildPatch(p: Purchase, d: Draft): PurchasePatch | string {
-    const cents = parseReais(d.value);
+    const cents = parseAmountCents(d.value);
     if (cents === null || cents <= 0) return "Informe um valor válido.";
     const installments = Number(d.installments);
     if (!Number.isInteger(installments) || installments < 1)
