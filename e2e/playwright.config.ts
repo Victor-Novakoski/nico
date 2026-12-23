@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 
 // Tudo configurável por ambiente, para rodar igual local e na CI.
 const apiPort = process.env.E2E_API_PORT ?? "8000";
@@ -30,9 +31,9 @@ export default defineConfig({
       timeout: 60_000,
       env: {
         DATABASE_URL: databaseUrl,
-        // Chave descartável, só deste processo de teste.
+        // Sem a variável, uma chave aleatória por execução (mínimo de 32).
         NICO_SECRET_KEY:
-          process.env.NICO_SECRET_KEY ?? "chave-descartavel-do-e2e",
+          process.env.NICO_SECRET_KEY || randomBytes(32).toString("hex"),
         E2E_PASSWORD: process.env.E2E_PASSWORD,
       },
     },
