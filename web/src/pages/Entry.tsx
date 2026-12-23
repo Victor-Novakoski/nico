@@ -84,6 +84,7 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [cards, setCards] = useState<Card[] | null>(null);
   const [manual, setManual] = useState(false);
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   const [round, setRound] = useState(0);
   const [aiEnabled, setAiEnabled] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
@@ -178,6 +179,7 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
       result.fallback === "form";
     setRound((r) => r + 1);
     setSavedKeys([]);
+    setLeftOut(empty ? [] : (result.left_out ?? []));
     if (empty) {
       setManual(true);
       setHighlight(null);
@@ -441,6 +443,15 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
                     Mudar a frase
                   </Button>
                 </div>
+              )}
+              {reviewing && leftOut.length > 0 && (
+                <p
+                  role="alert"
+                  className="m-0 mt-2 rounded-[22px] border border-aviso px-[18px] py-3 text-sm text-aviso"
+                >
+                  Ficou de fora: {leftOut.map((t) => `"${t}"`).join(", ")}.
+                  Lance à parte ou mude a frase.
+                </p>
               )}
               <ul className="m-0 mt-2 flex list-none flex-col gap-2.5 p-0">
                 {cards.map((c) => (

@@ -9,6 +9,7 @@ A IA só extrai trechos: valor, data, parcelas, meio e pessoa saem de `ai.schema
 import logging
 import re
 import unicodedata
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -25,12 +26,18 @@ from nico.ai.registry import provider_registry
 from nico.ai.schema import AiDraft, Category, Method, Person, validate
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
+from nico.dates import MONTH_NAME_RE
 from nico.db import Conn
 from nico.merchants import clean_merchant
 from nico.money import parse_brl
+from nico.ongoing import blank, find_ongoing
 from nico.per_parcel import PerParcel, find_per_parcel
 from nico.routes import categories as categories_route
-from nico.spelled import find_spelled, find_spelled_times
+from nico.spelled import (
+    find_spelled,
+    find_spelled_times,
+    fold,
+)
 from nico.text import check_text
 from nico.thousands import expand_thousands
 
@@ -62,6 +69,19 @@ Kind = Literal["credito", "debito", "pix", "dinheiro"]
 CASH_KINDS = {"debito", "pix", "dinheiro"}
 
 _MONEY_TOKEN_RE = re.compile(r"(?:r\$\s*)?\d+(?:\.\d+)*(?:,\d+)?", re.IGNORECASE)
+# Número que não é valor: data, parcelas ("3x", "em 3 vezes"), hora e porcentagem.
+_NOT_VALUE_RE = re.compile(
+    r"(?<![\d/])\d{1,2}/\d{1,2}(?:/(?:\d{4}|\d{2}))?(?![\d/])"
+    r"|\bdia\s+\d{1,2}\b"
+    r"|(?<![\w.,/])\d{1,2}(?:\s*x(?![^\W\d_])|\s+(?:vezes|parcelas)\b)"
+    r"|\d{1,2}:\d{2}|\d+(?:[.,]\d+)?\s*%",
+    re.IGNORECASE,
+)
+# Vírgula ou ponto dentro de número não separa trechos.
+_PIECE_END_RE = re.compile(r"(?<!\d)[,.]|[,.](?!\d)|[;\n]|\s+e\s+", re.IGNORECASE)
+_CURRENCY_AFTER_RE = re.compile(r"\s*(?:reais|real|centavos?)\b", re.IGNORECASE)
+# "2kg", "10h": número grudado numa palavra que não é a moeda.
+_GLUED_WORD_RE = re.compile(r"(?!(?:reais|real)\b)[^\W\d_]", re.IGNORECASE)
 
 
 class ParseIn(BaseModel):
@@ -115,6 +135,8 @@ class ParseOut(BaseModel):
     fallback: Literal["form"] | None = None
     # Com `fallback`, o que o formulário deve abrir: a frase fala de dinheiro que entrou.
     fallback_kind: Literal["gasto", "entrada"] = "gasto"
+    # Trechos da frase com um valor que não está em nenhum rascunho da IA.
+    left_out: list[str] = []
 
 
 class AudioOut(BaseModel):
@@ -273,6 +295,96 @@ def _find_spans(
         if p
         for a, b in [p]
     ]
+
+
+@dataclass
+class _Value:
+    """Um valor escrito na frase. `weak`: número pequeno sem moeda, pode ser quantidade."""
+
+    cents: set[int]
+    start: int
+    end: int
+    weak: bool
+    used: bool = False
+
+
+def _value(cents: int, start: int, end: int, currency: bool) -> _Value:
+    return _Value({cents}, start, end, weak=cents < 1000 and not currency)
+
+
+def _said_values(text: str) -> list[_Value]:
+    """Os valores da frase, sem datas nem parcelas. As posições valem no texto original."""
+    said = rules.keep_last_said(text) or text
+    try:
+        said = expand_thousands(said)
+    except ValueError:
+        pass
+    said = blank(said, find_ongoing(said))
+    for pattern in (MONTH_NAME_RE, _NOT_VALUE_RE):
+        said = pattern.sub(lambda m: " " * len(m.group()), said)
+    values = []
+    for found in _MONEY_TOKEN_RE.finditer(said):
+        start, end = found.span()
+        if said[:start][-1:].isalnum() or _GLUED_WORD_RE.match(said, end):
+            continue
+        try:
+            cents = parse_brl(found.group())
+        except ValueError:
+            continue
+        token = found.group().lower()
+        currency = "r$" in token or "," in token or _CURRENCY_AFTER_RE.match(said, end)
+        if cents:
+            values.append(_value(cents, start, end, bool(currency)))
+    for spelled in find_spelled(said):
+        words = fold(said[spelled.start : spelled.end]).split()
+        currency = any(w in ("real", "reais", "centavo", "centavos") for w in words)
+        values.append(_value(spelled.cents, spelled.start, spelled.end, currency))
+    for times in find_spelled_times(said, need_em=False):
+        values = [v for v in values if v.end <= times.start or v.start >= times.end]
+    return sorted(values, key=lambda v: v.start)
+
+
+def _pieces(text: str) -> list[tuple[int, int]]:
+    """Trechos da frase entre vírgulas, pontos, ";", quebras de linha e " e "."""
+    spelled = find_spelled(text)  # o "e" de "vinte e cinco" não separa
+    pieces, at = [], 0
+    for cut in _PIECE_END_RE.finditer(text):
+        if any(a.start < cut.end() and cut.start() < a.end for a in spelled):
+            continue
+        pieces.append((at, cut.start()))
+        at = cut.end()
+    return [*pieces, (at, len(text))]
+
+
+def _find_left_out(text: str, drafts: list[DraftOut]) -> list[str]:
+    """Trechos com valor que nenhum rascunho usou; cada rascunho usa um valor só."""
+    values = _said_values(text)
+    pieces = _pieces(text)
+    for start, end in pieces:
+        parcel = _per_parcel(text[start:end])
+        if parcel is None:
+            continue
+        inside = [v for v in values if start <= v.start < end]
+        for value in list(inside):
+            if value.start >= start + parcel.value[1] or value.end <= start + parcel.value[0]:
+                continue
+            if any(v is not value and any(map(parcel.matches, v.cents)) for v in inside):
+                values.remove(value)  # "120 em 3x de 40": o total já está escrito
+            else:
+                value.cents.add(parcel.total_cents)
+                value.weak = False
+    for draft in drafts:
+        matching = [v for v in values if not v.used and draft.amount_cents in v.cents]
+        if matching:
+            min(matching, key=lambda v: v.weak).used = True
+    left_out = [
+        text[start:end].strip(" .,;:!?")
+        for value in values
+        if not value.used and not value.weak
+        for start, end in pieces
+        if start <= value.start < end
+    ]
+    return list(dict.fromkeys(left_out))
 
 
 @router.post("/parse")
@@ -495,7 +607,8 @@ def _parse_with_ai(
         if out.category_id is None and ai_draft.category_id is not None:
             out.category_id = ai_draft.category_id
             out.sources["category_id"] = "ia"
-    return ParseOut(understood=True, drafts=drafts, origin=origin)
+    left_out = _find_left_out(text, drafts)
+    return ParseOut(understood=True, drafts=drafts, origin=origin, left_out=left_out)
 
 
 def _ai_draft_out(

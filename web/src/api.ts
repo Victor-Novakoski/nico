@@ -290,6 +290,8 @@ export type ParseResult = {
   // Com `fallback`: o que o formulário deve abrir.
   fallback_kind?: "gasto" | "entrada";
   origin?: string;
+  // Trechos com valor que a IA não pôs em nenhum rascunho.
+  left_out?: string[];
 };
 
 export function parseDrafts(text: string): Promise<ParseResult> {
