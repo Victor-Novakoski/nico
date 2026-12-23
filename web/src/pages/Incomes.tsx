@@ -15,6 +15,7 @@ import {
   ROW_VALUE,
   SECTION_TITLE,
 } from "@/components/MonthParts";
+import { IncomeSheet } from "@/components/IncomeSheet";
 import { RoundCheck } from "@/components/RoundCheck";
 import { Input } from "@/components/ui/input";
 import {
@@ -30,11 +31,12 @@ import {
   markIncomeReceived,
   unmarkIncomeReceived,
   type MonthIncome,
+  type MonthIncomeExtra,
   type MonthIncomeRecurring,
 } from "../api";
 import { centsToInput, parseAmountCents } from "../components/DraftCard";
 import { formatCents } from "../lib/money";
-import { shiftPeriod, type Period } from "../lib/period";
+import { defaultDateIn, shiftPeriod, type Period } from "../lib/period";
 
 export type IncomesProps = {
   period: Period;
@@ -70,6 +72,7 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
   const [sheetItem, setSheetItem] = useState<MonthIncomeRecurring | null>(null);
   const [sheetValue, setSheetValue] = useState("");
   const [sheetWarning, setSheetWarning] = useState<string | null>(null);
+  const [editing, setEditing] = useState<MonthIncomeExtra | "new" | null>(null);
   const currentKey = useRef(key);
   const busyRef = useRef<Set<string>>(new Set());
 
@@ -141,6 +144,14 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
     const item = sheetItem;
     setSheetItem(null);
     void submit(item, cents);
+  }
+
+  // Mudou a data para outro mês: a tela vai junto, para a entrada não sumir.
+  function onIncomeChanged(receivedOn?: string) {
+    const [year, month] = (receivedOn ?? "").split("-").map(Number);
+    if (year && month && (year !== period.year || month !== period.month))
+      onPeriodChange({ year, month });
+    else void fetchMonth(period);
   }
 
   const data = loaded && loaded.key === key ? loaded.data : null;
@@ -241,24 +252,38 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
                 className="m-0 -mt-4 flex list-none flex-col p-0"
               >
                 {data.extras.map((e) => (
-                  <li key={e.id} className={LIST_ROW}>
-                    <span
-                      aria-hidden="true"
-                      className="w-6 text-center text-lg text-entrada"
+                  <li key={e.id}>
+                    <button
+                      type="button"
+                      className={`${LIST_ROW} w-full text-left`}
+                      onClick={() => setEditing(e)}
                     >
-                      +
-                    </span>
-                    <span className="min-w-0 flex-1 text-[15px] break-words">
-                      {e.description}
-                    </span>
-                    <span className={ROW_VALUE}>
-                      {formatCents(e.amount_cents)}
-                    </span>
+                      <span
+                        aria-hidden="true"
+                        className="w-6 text-center text-lg text-entrada"
+                      >
+                        +
+                      </span>
+                      <span className="min-w-0 flex-1 text-[15px] break-words">
+                        {e.description}
+                      </span>
+                      <span className={ROW_VALUE}>
+                        {formatCents(e.amount_cents)}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
             </>
           )}
+
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setEditing("new")}
+          >
+            Adicionar entrada
+          </Button>
 
           {data.people.length > 0 && (
             <ul
@@ -287,6 +312,13 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
           )}
         </>
       )}
+
+      <IncomeSheet
+        target={editing}
+        defaultDate={defaultDateIn(period)}
+        onClose={() => setEditing(null)}
+        onChanged={onIncomeChanged}
+      />
 
       <Sheet
         open={sheetItem !== null}
