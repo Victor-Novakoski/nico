@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from nico.ai.schema import Category, ExtractedItem, Extraction, Method, Person, validate
 
 TODAY = date(2026, 11, 25)
@@ -35,7 +37,7 @@ def test_valid_item():
 
 
 def test_amount_that_does_not_read_is_missing():
-    for text in ("doze e cinquenta", "1,234.56", "0", "", None):
+    for text in ("doze cinquenta", "1,234.56", "0", "", None):
         d = one(description="pao", amount_text=text, method="pix", person="Ana")
         assert d.amount_cents is None
         assert "amount" in d.missing
@@ -174,7 +176,7 @@ def test_amount_with_description_reads_the_first_number():
 def test_amount_not_in_sentence_is_refused():
     d = with_text("comprei pão na padaria", description="pão", amount_text="15 de pão")
     assert d.amount_cents is None and "amount" in d.missing
-    d = with_text("doze e cinquenta de pão", description="pão", amount_text="12,50")
+    d = with_text("doze e cinco de pão", description="pão", amount_text="12,05")
     assert d.amount_cents is None
     d = with_text("R$ 1.234,56 na loja", description="loja", amount_text="1.234,56")
     assert d.amount_cents == 123456
@@ -233,3 +235,50 @@ def test_recovered_installments_on_cash_are_refused():
         "300 de cadeira no pix em 2x", {"amount_text": "300", "method": "pix", "date_text": "2x"}
     )
     assert d.installments == 1 and "installments" in d.missing
+
+
+@pytest.mark.parametrize(
+    ("text", "amount_text", "cents"),
+    [
+        ("cento e vinte no mercado", "cento e vinte", 12000),
+        ("cento e vinte no mercado", "120", 12000),
+        ("doze e cinquenta de pão", "12,50", 1250),
+        ("cinquenta reais de sorvete", "cinquenta reais de sorvete", 5000),
+        ("dois cafés 12", "12", 1200),
+        ("15 de sorvete e dois cafés", "15 de sorvete", 1500),
+    ],
+)
+def test_spelled_amount_said_by_the_sentence(text, amount_text, cents):
+    assert with_text(text, description="x", amount_text=amount_text).amount_cents == cents
+
+
+@pytest.mark.parametrize(
+    ("text", "amount_text"),
+    [
+        ("cento e vinte no mercado", "vinte"),
+        ("cento e vinte no mercado", "cento"),
+        ("dois cafés 12", "dois"),
+        ("12 e cinquenta de pão", "12"),
+        ("12 e cinquenta de pão", "12 e cinquenta"),
+        ("12 e cinquenta de pão", "cinquenta"),
+        ("doze reais e 50", "50"),
+        ("doze reais e 50", "doze reais e 50"),
+        ("cinquenta reais 2 pães", "cinquenta reais 2 pães"),
+        ("dez reais de pão e cinco reais de leite", "dez reais de pão e cinco reais"),
+        ("sofá em três vezes", "três"),
+    ],
+)
+def test_loose_piece_of_the_amount_is_refused(text, amount_text):
+    d = with_text(text, description="x", amount_text=amount_text)
+    assert d.amount_cents is None and "amount" in d.missing
+
+
+def test_single_item_takes_spelled_times():
+    [d] = parts("sofá em três vezes no roxinho", {"method": "roxinho"})
+    assert d.installments == 3
+    assert d.sources["installments"] == "frase"
+
+
+def test_spelled_and_digit_times_do_not_guess():
+    [d] = parts("sofá 2x em três vezes no roxinho", {"method": "roxinho"})
+    assert d.installments == 1

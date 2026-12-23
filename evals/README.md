@@ -39,7 +39,7 @@ JSONL: um caso por linha, linhas em branco são ignoradas, campos desconhecidos 
 - "Nx" num meio à vista (débito, Pix, dinheiro) fica com `installments: 1` (decisão 010).
 - `description` é só uma dica curta; a comparação será aproximada.
 - "Metade é do Beltrano" hoje vira um item só com `person_id` do Beltrano: o schema da IA ainda não tem divisão entre pessoas. Quando tiver, estes casos (tag `metade`) mudam.
-- Valor por extenso ("cento e vinte") fica `amount_cents: null`, porque `parse_brl` não lê extenso (ideia #51).
+- Valor por extenso ("cento e vinte") conta como valor: `parse_brl` e a conferência leem extenso (`nico/spelled.py`). Em frase ambígua ("cem e cinquenta", "doze cinquenta") nada é lido e `amount_cents` é `null`.
 - `tags` dizem o que o caso testa (`virgula-decimal`, `milhar`, `parcelas`, `ontem`, `dia-n`, `dois-gastos`, `pessoa`, `sem-meio`, `sem-valor`...).
 
 ## Como rodar

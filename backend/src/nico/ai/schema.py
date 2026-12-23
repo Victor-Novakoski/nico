@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from nico.aliases import match_card, normalize
 from nico.dates import parse_date_pt
 from nico.money import parse_brl
+from nico.spelled import find_spelled, find_spelled_times, hide_digits_joined_to_words
 
 MethodType = Literal["credito", "debito", "pix", "dinheiro"]
 Source = Literal["frase", "padrao", "ia"]
@@ -97,27 +98,33 @@ def _blank(text: str | None) -> bool:
     return text is None or text.strip().lower() in NULL_WORDS
 
 
-def _first_amount(text: str) -> int | None:
-    """Primeiro pedaço que lê como valor: o modelo às vezes copia "15 de sorvete"."""
-    for piece in text.split():
-        try:
-            cents = parse_brl(piece.strip(".,;:"))
-        except ValueError:
+def _digit_amounts(text: str) -> list[int]:
+    """Valores em algarismos, pedaço a pedaço. Extenso não entra: um pedaço solto
+    ("vinte" de "cento e vinte") nunca vale."""
+    found = []
+    for piece in hide_digits_joined_to_words(text).split():
+        if not any(c.isdigit() for c in piece):
             continue
-        if cents:
-            return cents
-    return None
-
-
-def _amounts_in(sentence: str) -> set[int]:
-    """Todos os valores que algum pedaço da frase lê como reais."""
-    found = set()
-    for piece in sentence.split():
         try:
-            found.add(parse_brl(piece.strip(".,;:!?")))
+            found.append(parse_brl(piece.strip(".,;:!?")))
         except ValueError:
             continue
     return found
+
+
+def _first_amount(text: str) -> int | None:
+    """O valor dentro do trecho: o modelo às vezes copia "15 de sorvete". Algarismo e
+    extenso juntos, ou dois por extenso, ficam sem valor."""
+    digits = [cents for cents in _digit_amounts(text) if cents]
+    spelled = [amount.cents for amount in find_spelled(text)]
+    if not spelled:
+        return digits[0] if digits else None
+    return spelled[0] if len(spelled) == 1 and not digits else None
+
+
+def _amounts_in(sentence: str) -> set[int]:
+    """Todos os valores que a frase diz, em algarismos ou por extenso."""
+    return {*_digit_amounts(sentence), *(amount.cents for amount in find_spelled(sentence))}
 
 
 def _safe_date(text: str, today: date) -> date | None:
@@ -155,15 +162,16 @@ def _installments_from_sentence(
     """Parcelas que o modelo pôs no lugar errado ("10x" em `date_text`) ou deixou de fora.
 
     `date_text` só com "Nx" vale para o próprio item; senão, com um item só, vale o
-    único "Nx" da frase. Mais de um "Nx" ou mais de um item: não adivinha.
+    único "Nx" ou "em três vezes" da frase. Mais de um ou mais de um item: não adivinha.
     """
     if date_text is not None:
         own = re.fullmatch(r"\s*(\d{1,2})\s*x\s*", date_text, re.IGNORECASE)
         if own:
             return int(own.group(1))
-    found = _INSTALLMENTS_RE.findall(sentence)
+    found = [int(n) for n in _INSTALLMENTS_RE.findall(sentence)]
+    found += [times.count for times in find_spelled_times(sentence)]
     if item_count == 1 and len(found) == 1:
-        return int(found[0])
+        return found[0]
     return None
 
 

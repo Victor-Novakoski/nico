@@ -368,11 +368,30 @@ def has_spelled_day(text: str) -> bool:
     )
 
 
+def _joined_digits(text: str, order: tuple[str, str, str]) -> list[_Token]:
+    """Algarismos ligados por "e" a um número por extenso, na ordem pedida."""
+    tokens = _tokens(text)
+    found = []
+    for first, last in _runs(text, tokens):
+        run = [t for t in tokens[first : last + 1] if t.kind != "money"]
+        for trio in zip(run, run[1:], run[2:], strict=False):
+            if tuple(t.kind for t in trio) == order:
+                found.extend(t for t in trio if t.kind == "digit")
+    return found
+
+
 def digit_goes_on_in_words(text: str) -> bool:
     """ "12 e cinquenta": o algarismo é só o começo do valor."""
-    tokens = _tokens(text)
-    for first, last in _runs(text, tokens):
-        kinds = [t.kind for t in tokens[first : last + 1] if t.kind != "money"]
-        if ("digit", "e", "num") in zip(kinds, kinds[1:], kinds[2:], strict=False):
-            return True
-    return False
+    return bool(_joined_digits(text, ("digit", "e", "num")))
+
+
+def hide_digits_joined_to_words(text: str) -> str:
+    """Troca por "#" o algarismo de "12 e cinquenta" e "doze reais e 50": sozinho, ele
+    não é o valor que a frase diz."""
+    joined = _joined_digits(text, ("digit", "e", "num")) + _joined_digits(
+        text, ("num", "e", "digit")
+    )
+    for token in joined:
+        size = token.end - token.start
+        text = text[: token.start] + "#" * size + text[token.end :]
+    return text

@@ -13,8 +13,8 @@ A 002 diz que a precisão da IA é medida por evals, mas até aqui havia só 30 
 
 | Métrica | Como se calcula | De onde vêm os dados | Nota mínima |
 |---|---|---|---|
-| Acerto por campo (valor, meio, parcelas, pessoa, data) | acertos / rascunhos esperados, por campo, depois de `schema.validate` (centavos, ids e datas já calculados pelo código) | `evals/examples` na CI; `evals/real` na máquina | CI, provedor `rules`: nenhum campo abaixo da base de hoje (22/34; pessoa 19/34). Regras são determinísticas, então a trava é por contagem, sem margem |
-| Acerto da lista | casa cada esperado com um previsto pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`), custo = número de campos diferentes; o caso acerta se o número de rascunhos bate e todo par casado tem custo 0. Previsto a mais ou a menos erra o caso | os mesmos | CI, `rules`: acerto exato ≥ 19/30. IA, no conjunto real: ≥ 80% e o limite de baixo do IC 95% acima do `rules` |
+| Acerto por campo (valor, meio, parcelas, pessoa, data) | acertos / rascunhos esperados, por campo, depois de `schema.validate` (centavos, ids e datas já calculados pelo código) | `evals/examples` na CI; `evals/real` na máquina | CI, provedor `rules`: nenhum campo abaixo da base de hoje (24/34; pessoa 21/34). Regras são determinísticas, então a trava é por contagem, sem margem |
+| Acerto da lista | casa cada esperado com um previsto pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`), custo = número de campos diferentes; o caso acerta se o número de rascunhos bate e todo par casado tem custo 0. Previsto a mais ou a menos erra o caso | os mesmos | CI, `rules`: acerto exato ≥ 21/30. IA, no conjunto real: ≥ 80% e o limite de baixo do IC 95% acima do `rules` |
 | Resposta inválida e queda na cascata, por provedor | por provedor: tentativas que falharam / tentativas, separado em limite (429), servidor (5xx), tempo esgotado e fora do schema; queda = lançamentos em que o 1º da lista não respondeu / lançamentos | eval por provedor; no app, cada tentativa da cascata gravada só com provedor, modelo e tipo do erro (hoje só fica `purchase.ai_provider` de quem respondeu) | provedor entra na cascata com inválida ≤ 5% no conjunto real; queda no app > 20% numa semana pede olhar o provedor |
 | Tempo de resposta p95 | percentil 95 do tempo por caso (`time.perf_counter` em volta de `extract`), mais média e p50 | eval por provedor, rodado sem outra carga na máquina | só para a IA: p95 ≤ 8 s no provedor principal. Na CI não trava (o runner varia demais) |
 | Aceite sem edição na conferência | rascunhos salvos sem nenhum campo alterado / rascunhos propostos, por campo e por provedor | precisa gravar o rascunho proposto ao lado do salvo (só campos estruturados e quais mudaram, nunca a frase) | métrica do app, não da CI; abaixo de 70% num mês pede rever o prompt |
@@ -55,11 +55,22 @@ IC 95% por bootstrap de casos (10.000 reamostras, semente 42; script fora do rep
 - McNemar no acerto exato: `rules` × `ollama`, só `rules` acerta 19 e só `ollama` 1 (p < 0,0001); `rules` × `ollama` ajustado, 17 contra 2 (p = 0,0007). Hoje o parser de regras acerta mais casos inteiros que o modelo local; o ajustado só ganha em 2 (c16, pessoa citada; c20, sem valor). `rules` × `ollama` depois da #280: 9 contra 7 (p = 0,80), empate; depois da #287, 1 contra 9 (p = 0,02): o modelo local passa a acertar mais casos inteiros que as regras; o modelo ganha em dois gastos (c13, c14), pessoa citada (c15, c16, c17), sem valor (c20) e valor por extenso (c28).
 - Tempo medido numa máquina de 16 núcleos com outra carga rodando (load ≈ 12): serve para comparar as colunas, não como número de produção.
 
+#### `rules` com valor por extenso (22/12/2026, #51)
+
+O parser de regras passou a ler valor e parcelas por extenso, e c28 e c29 passaram a esperar `amount_cents` 12000 (antes `null`). As colunas do `ollama` acima são das datas delas, com o gabarito antigo nesses dois casos, e não foram medidas de novo; a coluna `rules` acima e os McNemar também.
+
+| | `rules` |
+|---|---|
+| Acerto exato | 70,0% (21/30) [53,3%, 86,7%] |
+| Valor, meio, data, parcelas | 70,6% (24/34) [51,4%, 90,3%] |
+| Pessoa | 61,8% (21/34) [43,6%, 81,2%] |
+| Falha | 20,0% (6/30) |
+
 #### Catálogo dos erros
 
-`rules` (11 casos):
+`rules` (9 casos, depois da #51):
 - **Dois gastos na mesma frase** (c12, c13, c14, c30): o parser de regras não entende e devolve nada. É o comportamento esperado da 007 (frase difícil vai para a IA), mas derruba todos os campos.
-- **Sem valor** (c20, c21) e **valor por extenso** (c28, c29): não entende; extenso é a ideia #51.
+- **Sem valor** (c20, c21): não entende. Valor por extenso (c28, c29) as regras já leem (#51).
 - **Pessoa** (c15, c16, c17): as regras nunca leem a pessoa; os outros campos saem certos.
 
 `ollama`:
