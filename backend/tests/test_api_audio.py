@@ -66,9 +66,8 @@ def test_hint_has_only_the_names_of_my_methods(logged_client, use_audio):
     body = {"name": "Cartão Azul", "owner_id": me, "kind": "debito"}
     assert logged_client.post("/api/payment-methods", json=body).status_code == 201
     upload(logged_client)
-    assert "cartao azul" in provider.hint.lower().replace("ã", "a")
-    assert not any(c.isdigit() for c in provider.hint)
-    assert len(provider.hint) < 500
+    # O nome vai com acento e uma vez só, sem a forma normalizada que serve de apelido.
+    assert provider.hint == "Crédito, débito, Pix, Cartão Azul."
 
 
 def test_file_over_4mb_is_413(logged_client, use_audio):

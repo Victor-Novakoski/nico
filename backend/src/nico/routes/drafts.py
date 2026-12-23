@@ -281,9 +281,8 @@ def transcribe_audio(file: UploadFile, conn: Conn, user: User, cascade: Ai) -> A
     row = conn.execute("select ai_enabled from app_user where id = %s", (user.id,)).fetchone()
     if not (row and row[0]) or cascade is None:
         return AudioOut()
-    aliases, _ = _load_aliases(conn, user.person_id)
     try:
-        _, transcript = cascade.transcribe(audio, mime, _hint(aliases))
+        _, transcript = cascade.transcribe(audio, mime, _hint(conn, user.person_id))
     except AllProvidersFailed:
         return AudioOut()
     except ProviderConfigError:
@@ -292,14 +291,21 @@ def transcribe_audio(file: UploadFile, conn: Conn, user: User, cascade: Ai) -> A
     return AudioOut(transcript=transcript.strip()[:500])
 
 
-def _hint(aliases: dict[str, str]) -> str:
+def _hint(conn: psycopg.Connection, person_id: str) -> str:
     """Palavras prováveis: o transcritor acerta mais os nomes que já viu.
 
-    Só palavras, sem valor nem verbo: com uma frase de exemplo, ele copiava os números dela
-    para o texto e inventava um gasto quando ninguém falava.
+    Só nomes, com a grafia de quem cadastrou. Frase, verbo ou valor de exemplo vazavam para
+    o texto, e o transcritor chegava a inventar um gasto quando ninguém falava.
     """
-    names = ", ".join(sorted(aliases))[:300]
-    return f"Gastos da casa: mercado, farmácia, crédito, débito, Pix, {names}."
+    aliases, _ = _load_aliases(conn, person_id)
+    rows = conn.execute(
+        "select name from payment_method where owner_person_id = %s order by name, id",
+        (person_id,),
+    )
+    words = {normalize(w): w for w in ("Crédito", "débito", "Pix")}
+    for word in [*(name for (name,) in rows), *sorted(aliases)]:
+        words.setdefault(normalize(word), word)
+    return ", ".join(words.values())[:300] + "."
 
 
 def _parse_text(
