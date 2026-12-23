@@ -4,17 +4,23 @@ import {
   UnauthorizedError,
   addAlias,
   closeBill,
+  closeRecurringIncome,
   createBill,
   createIncome,
+  createRecurringIncome,
+  deleteIncome,
   getMonthBills,
   getMonthIncome,
   getMonthSummary,
   listBills,
+  listRecurringIncomes,
   markBillPaid,
   markIncomeReceived,
   unmarkBillPaid,
   unmarkIncomeReceived,
   updateBill,
+  updateIncome,
+  updateRecurringIncome,
   apiFetch,
   createPaymentMethod,
   getCashMonth,
@@ -299,6 +305,50 @@ describe("telas do marco 2", () => {
       "/api/incomes/recurring/r1/2026/12",
     );
     expect(fetchMock.mock.calls[4][1].method).toBe("DELETE");
+  });
+
+  it("edita e apaga entrada, e cuida da renda fixa", async () => {
+    const salary = { name: "Salário", day: 5, amount_cents: 300000 };
+    const calls: [() => Promise<unknown>, string, string, unknown][] = [
+      [
+        () => updateIncome("i1", { amount_cents: 100 }),
+        "PATCH",
+        "/api/incomes/i1",
+        { amount_cents: 100 },
+      ],
+      [() => deleteIncome("i1"), "DELETE", "/api/incomes/i1", undefined],
+      [
+        () => listRecurringIncomes(),
+        "GET",
+        "/api/incomes/recurring",
+        undefined,
+      ],
+      [
+        () => createRecurringIncome(salary),
+        "POST",
+        "/api/incomes/recurring",
+        salary,
+      ],
+      [
+        () => updateRecurringIncome("r1", { amount_cents: null }),
+        "PATCH",
+        "/api/incomes/recurring/r1",
+        { amount_cents: null },
+      ],
+      [
+        () => closeRecurringIncome("r1"),
+        "DELETE",
+        "/api/incomes/recurring/r1",
+        undefined,
+      ],
+    ];
+    for (const [call, method, path, body] of calls) {
+      const fetchMock = mockFetch(reply(200, {}));
+      await call();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect([url, init?.method ?? "GET"]).toEqual([path, method]);
+      expect(init?.body ? JSON.parse(init.body) : undefined).toEqual(body);
+    }
   });
 
   it("busca o resumo do mês", async () => {
