@@ -295,6 +295,14 @@ export function parseDrafts(text: string): Promise<ParseResult> {
   });
 }
 
+/** Leitura para pintar a frase no campo: só as regras, sem chamar a IA. */
+export function previewDrafts(text: string): Promise<ParseResult> {
+  return apiFetch<ParseResult>("/api/drafts/parse", {
+    method: "POST",
+    body: JSON.stringify({ text, rules_only: true }),
+  });
+}
+
 // Só o que foi ouvido: quem lê os gastos é parseDraft, depois que a pessoa confere.
 export type AudioResult = { transcript: string | null };
 

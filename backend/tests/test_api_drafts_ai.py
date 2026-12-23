@@ -296,3 +296,12 @@ def test_ai_never_reads_an_income_phrase_as_an_expense(logged_client, use_ai):
     assert fake.calls == 0
     assert body["drafts"] == [] and body["fallback"] == "form"
     assert body["fallback_kind"] == "entrada"
+
+
+def test_rules_only_never_calls_the_ai(logged_client, use_ai):
+    set_ai(logged_client, True)
+    fake = use_ai(GOOD)
+    for text, understood in ((HARD, False), (SIMPLE, True)):
+        body = logged_client.post(URL, json={"text": text, "rules_only": True}).json()
+        assert body["understood"] is understood
+    assert fake.calls == 0
