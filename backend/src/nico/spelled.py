@@ -72,7 +72,7 @@ _HUNDREDS = {
 # Palavras de número que não sabemos ler: entram na sequência e a invalidam, para que
 # "dois milhões e quinhentos reais" nunca vire 500.
 _UNREADABLE = {"zero", "meio", "meia", "milhao", "milhoes", "bilhao", "bilhoes"}
-_NUMBER_WORDS = {*_UNITS, *_TEENS, *_TENS, *_HUNDREDS, "cem", "mil"} | _UNREADABLE
+NUMBER_WORDS = {*_UNITS, *_TEENS, *_TENS, *_HUNDREDS, "cem", "mil"} | _UNREADABLE
 _REAIS = {"real", "reais"}
 _CENTAVOS = {"centavo", "centavos"}
 
@@ -123,7 +123,7 @@ class _Token(NamedTuple):
     end: int
 
 
-def _fold(word: str) -> str:
+def fold(word: str) -> str:
     decomposed = unicodedata.normalize("NFD", word.lower())
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
@@ -132,12 +132,12 @@ def _tokens(text: str) -> list[_Token]:
     tokens = []
     for match in _TOKEN_RE.finditer(text):
         raw = match.group()
-        word = _fold(raw)
+        word = fold(raw)
         if raw[0].isdigit():
             kind = "digit"
         elif raw.lower() == "e":  # "é" não liga números
             kind = "e"
-        elif word in _NUMBER_WORDS:
+        elif word in NUMBER_WORDS:
             kind = "num"
         elif word in _REAIS | _CENTAVOS:
             kind = "money"

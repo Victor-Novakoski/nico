@@ -32,6 +32,7 @@ from nico.per_parcel import PerParcel, find_per_parcel
 from nico.routes import categories as categories_route
 from nico.spelled import find_spelled, find_spelled_times
 from nico.text import check_text
+from nico.thousands import expand_thousands
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +197,10 @@ def _find_alias(segment: str, aliases: dict[str, str], method_id: str) -> tuple[
 
 
 def _find_amount(segment: str, amount_cents: int) -> tuple[int, int] | None:
+    try:
+        segment = expand_thousands(segment, one_value=True)  # as posições não mudam
+    except ValueError:
+        pass
     for found in _MONEY_TOKEN_RE.finditer(segment):
         try:
             if parse_brl(found.group()) == amount_cents:

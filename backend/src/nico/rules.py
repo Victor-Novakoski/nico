@@ -22,6 +22,7 @@ from nico.spelled import (
     find_spelled_times,
     has_spelled_day,
 )
+from nico.thousands import expand_thousands
 
 # "3x" ou "em 3 vezes" (como a transcrição escreve a fala). Sem o "em", "2 vezes" pode ser conta;
 # "em 3 vezes de 40" fala do valor da parcela (ver `per_parcel`).
@@ -135,7 +136,10 @@ def parse_simple(text: str, aliases: dict[str, str], today: date) -> list[Draft]
     """Um gasto por linha, por `;` ou ligados por "e" e vírgula. `None` se alguma parte não
     for entendida."""
     drafts: list[Draft] = []
-    said = keep_last_said(text)
+    try:
+        said = keep_last_said(expand_thousands(text))
+    except ValueError:
+        return None
     if said is None:
         return None
     for line in re.finditer(r"[^\n;]+", said):
@@ -506,7 +510,10 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     """Uma entrada de dinheiro ("recebi 350 do cliente no pix"). `None` se não for entrada
     ou se for ambíguo (sem valor, dois valores, duas datas). Só tira palavras de meio de
     recebimento (pix, ted...) e conectivos da descrição; o resto fica como a pessoa disse."""
-    rest = (keep_last_said(text) or "").strip()
+    try:
+        rest = (keep_last_said(expand_thousands(text, one_value=True)) or "").strip()
+    except ValueError:
+        return None
     if not rest or re.search(r"[\n;]", rest):
         return None
     date_hits, without_dates = _take_dates(rest)

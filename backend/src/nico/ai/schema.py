@@ -21,6 +21,7 @@ from nico.dates import parse_date_pt
 from nico.money import parse_brl
 from nico.per_parcel import find_per_parcel
 from nico.spelled import find_spelled, find_spelled_times, hide_digits_joined_to_words
+from nico.thousands import expand_thousands
 
 MethodType = Literal["credito", "debito", "pix", "dinheiro"]
 Source = Literal["frase", "padrao", "ia"]
@@ -113,9 +114,18 @@ def _digit_amounts(text: str) -> list[int]:
     return found
 
 
+def _in_digits(text: str) -> str:
+    """ "50 mil" em algarismos. Em dúvida ("50 milhões"), fica sem valor nenhum."""
+    try:
+        return expand_thousands(text, one_value=True)
+    except ValueError:
+        return ""
+
+
 def _first_amount(text: str) -> int | None:
     """O valor dentro do trecho: o modelo às vezes copia "15 de sorvete". Algarismo e
     extenso juntos, ou dois por extenso, ficam sem valor."""
+    text = _in_digits(text)
     digits = [cents for cents in _digit_amounts(text) if cents]
     spelled = [amount.cents for amount in find_spelled(text)]
     if not spelled:
@@ -125,6 +135,7 @@ def _first_amount(text: str) -> int | None:
 
 def _amounts_in(sentence: str) -> set[int]:
     """Todos os valores que a frase diz, em algarismos ou por extenso."""
+    sentence = _in_digits(sentence)
     return {*_digit_amounts(sentence), *(amount.cents for amount in find_spelled(sentence))}
 
 
