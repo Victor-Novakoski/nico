@@ -54,3 +54,27 @@ def test_income_draft_has_spans_for_amount_and_description(logged_client):
     assert draft["description"]
     assert spans["description"].lower() == draft["description"].lower()
     assert set(spans) <= {"amount_cents", "description"}
+
+
+def test_monthly_income_says_the_day_and_where_it_was_read(logged_client):
+    text = "Meu salário todo mês é R$ 3.000. Ele cai todo dia, R$ 10."
+    body = parse(logged_client, text)
+    assert len(body["drafts"]) == 1
+    draft = body["drafts"][0]
+    assert (draft["kind"], draft["description"]) == ("entrada", "salário")
+    assert (draft["amount_cents"], draft["recurring_day"]) == (300000, 10)
+    assert draft["purchase_date"] == "2026-11-10"
+    assert draft["sources"]["recurring_day"] == draft["sources"]["purchase_date"] == "frase"
+    spans = {s["field"]: text[s["start"] : s["end"]] for s in draft["spans"]}
+    assert spans["recurring_day"] == "todo dia, R$ 10"
+    assert spans["amount_cents"] == "R$ 3.000"
+
+
+def test_income_without_a_day_is_a_default_and_workday_is_a_doubt(logged_client):
+    draft = parse(logged_client, "recebi 3000 de salário fixo")["drafts"][0]
+    assert draft["recurring_day"] == 25
+    assert draft["sources"]["recurring_day"] == "padrao"
+    draft = parse(logged_client, "recebo 3000 de salário todo quinto dia útil")["drafts"][0]
+    assert draft["missing"] == ["recurring_day"]
+    draft = parse(logged_client, "recebi 350 do cliente")["drafts"][0]
+    assert draft["recurring_day"] is None

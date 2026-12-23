@@ -61,7 +61,7 @@ Text = Annotated[
 Kind = Literal["credito", "debito", "pix", "dinheiro"]
 CASH_KINDS = {"debito", "pix", "dinheiro"}
 
-_MONEY_TOKEN_RE = re.compile(r"(?:r\$\s*)?\d[\d.]*(?:,\d+)?", re.IGNORECASE)
+_MONEY_TOKEN_RE = re.compile(r"(?:r\$\s*)?\d+(?:\.\d+)*(?:,\d+)?", re.IGNORECASE)
 
 
 class ParseIn(BaseModel):
@@ -88,6 +88,8 @@ class DraftOut(BaseModel):
     installments: int
     # Sugerida pelo histórico da pessoa e dos grupos dela; sources["category_id"] = "historico".
     category_id: str | None = None
+    # Só de entrada: o dia em que se repete todo mês; nulo é uma vez só.
+    recurring_day: int | None = None
     missing: list[str]
     # Campo -> "frase" (veio do texto) ou "padrao" (as regras assumiram o valor).
     # Campo sem valor (descrição vazia, meio não reconhecido, sem principal) não aparece.
@@ -265,13 +267,6 @@ def _find_spans(
     ]
 
 
-def _date_in_text(segment: str, today) -> bool:
-    try:
-        return dates.parse_date_pt(segment, today) is not None
-    except ValueError:
-        return False
-
-
 @router.post("/parse")
 def parse_drafts(body: ParseIn, conn: Conn, user: User, cascade: Ai) -> ParseOut:
     return _parse_text(body.text, conn, user, cascade)
@@ -348,15 +343,27 @@ def _parse_text(
             person_id=user.person_id,
             purchase_date=income.received_date.isoformat(),
             installments=1,
-            missing=[] if income.description else ["description"],
+            recurring_day=income.recurring_day,
+            missing=[
+                *([] if income.description else ["description"]),
+                *(["recurring_day"] if income.day_source == "varia" else []),
+            ],
             sources={
                 "amount_cents": "frase",
                 "person_id": "padrao",
-                "purchase_date": "frase" if _date_in_text(text, today) else "padrao",
+                "purchase_date": "frase" if income.date_said else "padrao",
                 **({"description": "frase"} if income.description else {}),
+                **(
+                    {"recurring_day": income.day_source}
+                    if income.day_source in ("frase", "padrao")
+                    else {}
+                ),
             },
         )
         draft.spans = _find_spans(text, 0, draft, aliases)
+        if income.recurring_span:
+            start, end = income.recurring_span
+            draft.spans.append(SpanOut(field="recurring_day", start=start, end=end))
         return ParseOut(understood=True, drafts=[draft], origin="rules")
     parsed = rules.parse_simple(text, aliases, today)
     if parsed is None and rules.says_income(text):
