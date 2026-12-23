@@ -12,6 +12,7 @@ import {
   ApiError,
   createIncome,
   deleteIncome,
+  makeIncomeRecurring,
   updateIncome,
   type IncomePatch,
   type MonthIncomeExtra,
@@ -137,7 +138,8 @@ function IncomeForm({
     onClose();
   }
 
-  function submit(confirm: boolean) {
+  // "monthly": salva o que mudou e a transforma em renda fixa.
+  function submit(action?: "confirm" | "monthly") {
     const text = description.trim();
     const cents = parseAmountCents(value);
     if (!text) return setError("Informe a descrição.");
@@ -161,8 +163,15 @@ function IncomeForm({
     if (text !== income.description) patch.description = text;
     if (cents !== income.amount_cents) patch.amount_cents = cents;
     if (date !== income.received_on) patch.received_on = date;
-    if (confirm) patch.status = "conferido";
-    if (Object.keys(patch).length === 0) return onClose();
+    if (action === "confirm") patch.status = "conferido";
+    const changed = Object.keys(patch).length > 0;
+    if (action === "monthly") {
+      return void run(async () => {
+        if (changed) await updateIncome(income.id, patch);
+        await makeIncomeRecurring(income.id);
+      }, date);
+    }
+    if (!changed) return onClose();
     void run(() => updateIncome(income.id, patch), date);
   }
 
@@ -172,7 +181,7 @@ function IncomeForm({
       className="flex flex-col gap-2"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        submit(false);
+        submit();
       }}
     >
       <label htmlFor="income-description" className="font-semibold">
@@ -212,7 +221,7 @@ function IncomeForm({
           type="button"
           size="lg"
           disabled={saving}
-          onClick={() => submit(true)}
+          onClick={() => submit("confirm")}
         >
           Conferir
         </Button>
@@ -235,6 +244,23 @@ function IncomeForm({
           Cancelar
         </Button>
       </div>
+      {income && date && (
+        <div className="mt-1 flex flex-col gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saving}
+            aria-describedby="income-monthly-help"
+            onClick={() => submit("monthly")}
+          >
+            Repete todo mês
+          </Button>
+          <small id="income-monthly-help" className="text-muted-foreground">
+            Vira renda fixa, prevista para todo dia {Number(date.slice(8))}. O
+            mês dela não conta em dobro.
+          </small>
+        </div>
+      )}
       {income &&
         (asking ? (
           <div

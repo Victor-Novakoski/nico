@@ -38,6 +38,7 @@ def test_requires_login(client):
     assert client.post(URL, json={}).status_code == 401
     assert client.patch(f"{URL}/{some}", json={"status": "conferido"}).status_code == 401
     assert client.delete(f"{URL}/{some}").status_code == 401
+    assert client.post(f"{URL}/{some}/make-recurring").status_code == 401
     assert client.get(REC).status_code == 401
     assert client.post(REC, json={}).status_code == 401
     assert client.patch(f"{REC}/{some}", json={"active": False}).status_code == 401
@@ -305,3 +306,28 @@ def test_amount_ceiling(logged_client):
     assert new_income(client, amount_cents=100_000_000_001)[0].status_code == 422
     assert new_income(client, amount_cents=100_000_000_000)[0].status_code == 201
     assert client.post(REC, json={"name": "X", "day": 5, "amount_cents": 10**12}).status_code == 422
+
+
+def test_make_recurring_counts_the_month_once(logged_client):
+    body = new_income(logged_client, received_on="2026-03-31")[1]
+    url = f"{URL}/{body['id']}/make-recurring"
+    first = logged_client.post(url)
+    assert first.status_code == 201
+    made = first.json()
+    assert (made["id"], made["year"], made["month"]) == (body["id"], 2026, 3)
+    assert made["status"] == "conferido"
+    [recurring] = logged_client.get(REC).json()
+    assert recurring["id"] == made["recurring_income_id"]
+    assert (recurring["name"], recurring["day"]) == ("Freela", 31)
+    assert recurring["amount_cents"] == 35000
+
+    march = logged_client.get(f"{URL}/month/2026/3").json()
+    assert march["extras"] == []
+    assert march["received_cents"] == march["expected_cents"] == 35000
+    april = logged_client.get(f"{URL}/month/2026/4").json()
+    assert (april["received_cents"], april["expected_cents"]) == (0, 35000)
+
+    # Repetir o pedido (rede caiu na volta) não cadastra outra.
+    again = logged_client.post(url)
+    assert (again.status_code, again.json()) == (200, made)
+    assert len(logged_client.get(REC).json()) == 1

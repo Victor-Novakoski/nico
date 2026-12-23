@@ -278,6 +278,35 @@ def create_income(body: IncomeIn, response: Response, conn: Conn, user: User) ->
     return _income(existing)
 
 
+@router.post("/{income_id}/make-recurring", status_code=201)
+def make_recurring(income_id: UUID, response: Response, conn: Conn, user: User) -> dict:
+    """Cadastra a renda fixa com o valor e o dia desta entrada, que vira o recebimento do mês
+    em que caiu: assim o mês não conta em dobro. Repetir o pedido não cadastra outra."""
+    me = UUID(user.person_id)
+    row = conn.execute(
+        f"select {_INCOME} from income where id = %s and person_id = %s for update",  # noqa: S608
+        (income_id, me),
+    ).fetchone()
+    if row is None:
+        raise _not_found()
+    income = _income(row)
+    if income["recurring_income_id"] is not None:
+        response.status_code = 200
+        return income
+    received_on = income["received_on"]
+    (recurring_id,) = conn.execute(
+        "insert into recurring_income (person_id, name, day, amount_cents)"
+        " values (%s, %s, %s, %s) returning id",
+        (me, income["description"][:120].strip(), received_on.day, income["amount_cents"]),
+    ).fetchone()
+    row = conn.execute(
+        "update income set recurring_income_id = %s, year = %s, month = %s, status = 'conferido'"
+        f" where id = %s returning {_INCOME}",  # noqa: S608
+        (recurring_id, received_on.year, received_on.month, income_id),
+    ).fetchone()
+    return _income(row)
+
+
 @router.patch("/{income_id}")
 def patch_income(income_id: UUID, body: IncomePatch, conn: Conn, user: User) -> dict:
     return _income(_update(conn, "income", income_id, UUID(user.person_id), body))
