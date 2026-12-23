@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type NewPurchase } from "./api";
-import { createQueue } from "./queue";
+import { createQueue, type Sender } from "./queue";
 
 let n = 0;
 function purchase(id = `p${++n}`): NewPurchase {
@@ -17,7 +17,10 @@ function purchase(id = `p${++n}`): NewPurchase {
 }
 
 function newQueue(send: (p: NewPurchase) => Promise<unknown>, name?: string) {
-  return createQueue({ send, dbName: name ?? `db${++n}` });
+  return createQueue({
+    send: send as Sender,
+    dbName: name ?? `db${++n}`,
+  });
 }
 
 describe("fila local", () => {
@@ -97,6 +100,12 @@ describe("fila local", () => {
     }
   });
 
+  it("submit devolve a compra que o servidor gravou", async () => {
+    const saved = { id: "a", installments_list: [] };
+    const q = newQueue(vi.fn().mockResolvedValue(saved));
+    expect(await q.submit(purchase("a"))).toBe(saved);
+  });
+
   it("submit: 4xx lança o erro e não guarda", async () => {
     const q = newQueue(vi.fn().mockRejectedValue(new ApiError(422, "não")));
     await expect(q.submit(purchase("a"))).rejects.toThrow("não");
@@ -114,7 +123,7 @@ describe("fila local", () => {
     await vi.waitFor(() => expect(send).toHaveBeenCalled());
     await q.flush();
     release();
-    expect(await saving).toBe("sent");
+    expect(await saving).not.toBe("stored");
     await q.flush();
     expect(send).toHaveBeenCalledTimes(1);
   });
@@ -147,7 +156,7 @@ describe("fila local", () => {
     try {
       const send = vi.fn().mockResolvedValueOnce({});
       const q = newQueue(send);
-      expect(await q.submit(purchase("a"))).toBe("sent");
+      expect(await q.submit(purchase("a"))).not.toBe("stored");
       send.mockRejectedValue(new TypeError("Failed to fetch"));
       await expect(q.submit(purchase("b"))).rejects.toThrow("Failed to fetch");
     } finally {

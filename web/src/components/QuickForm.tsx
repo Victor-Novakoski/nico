@@ -10,6 +10,7 @@ import {
   type GroupDetail,
   type NewPurchase,
   type PaymentMethod,
+  type Purchase,
   type PurchaseStatus,
 } from "../api";
 import { MAX_INSTALLMENTS } from "../lib/limits";
@@ -27,6 +28,7 @@ import {
   hasCategory,
 } from "./CategoryPicker";
 import { RepeatMonthly } from "./RepeatMonthly";
+import { SavedInvoice, type OpenInvoice } from "./SavedInvoice";
 import {
   PERSONAL,
   ScopePicker,
@@ -53,6 +55,7 @@ type Props = {
     input: QuickSaveInput,
     status: PurchaseStatus,
   ) => Promise<SaveResult>;
+  onOpenInvoice?: OpenInvoice;
   // A entrada é salva aqui mesmo, sem passar por `onSave`.
   onIncomeSaved?: (status: PurchaseStatus) => void;
 };
@@ -100,6 +103,7 @@ export function QuickForm({
   categories = [],
   onClose,
   onSave,
+  onOpenInvoice,
   onIncomeSaved,
 }: Props) {
   const [kind, setKind] = useState<"gasto" | "entrada">("gasto");
@@ -126,6 +130,8 @@ export function QuickForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // A última compra salva, para dizer em que fatura entrou.
+  const [purchase, setPurchase] = useState<Purchase | null>(null);
   const amountRef = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
 
@@ -195,6 +201,7 @@ export function QuickForm({
     setKind(next);
     setError(null);
     setMessage(null);
+    setPurchase(null);
   }
 
   async function saveIncome(status: PurchaseStatus) {
@@ -272,6 +279,7 @@ export function QuickForm({
     }
     setError(null);
     setMessage(null);
+    setPurchase(null);
     busy.current = true;
     setSaving(true);
     try {
@@ -289,6 +297,7 @@ export function QuickForm({
         },
         status,
       );
+      setPurchase(result && result !== "stored" ? result : null);
       writeRemembered(personId, { methodId });
       rememberScope(personId, scope);
       setPickedMethod(methodId);
@@ -478,6 +487,7 @@ export function QuickForm({
           {message}
         </p>
       )}
+      <SavedInvoice purchase={purchase} onOpen={onOpenInvoice} />
       {isIncome && repeats ? (
         // A renda fixa não fica pendente: é prevista ou já recebida.
         <Button

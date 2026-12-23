@@ -19,6 +19,7 @@ import {
   type DraftSources,
   type GroupDetail,
   type PaymentMethod,
+  type Purchase,
   type PurchaseStatus,
 } from "../api";
 import {
@@ -27,6 +28,7 @@ import {
   hasCategory,
 } from "./CategoryPicker";
 import { RepeatMonthly } from "./RepeatMonthly";
+import { SavedInvoice, type OpenInvoice } from "./SavedInvoice";
 import {
   ScopePicker,
   readLastScope,
@@ -52,8 +54,8 @@ export type DraftValues = {
 export const STORED_MESSAGE =
   "Guardado no celular. Envio quando a rede voltar.";
 
-// "stored": sem rede, o gasto ficou na fila; nada: foi salvo no servidor.
-export type SaveResult = "stored" | void;
+// "stored": sem rede, o gasto ficou na fila; senão, a compra como o servidor gravou.
+export type SaveResult = "stored" | Purchase | void;
 
 export type SaveInput = {
   description: string;
@@ -85,6 +87,7 @@ type Props = {
   // Sugestão de categoria do rascunho (histórico ou IA); só vale se couber no escopo do cartão.
   suggestion?: { category_id: string; source: "historico" | "ia" } | null;
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<SaveResult>;
+  onOpenInvoice?: OpenInvoice;
   // A entrada é salva aqui mesmo, sem passar por `onSave`.
   onIncomeSaved?: (status: PurchaseStatus) => void;
   onRemove?: () => void;
@@ -181,6 +184,7 @@ export function DraftCard({
   categories = [],
   suggestion = null,
   onSave,
+  onOpenInvoice,
   onIncomeSaved,
   onRemove,
 }: Props) {
@@ -188,6 +192,7 @@ export function DraftCard({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<PurchaseStatus | null>(null);
   const [stored, setStored] = useState(false);
+  const [purchase, setPurchase] = useState<Purchase | null>(null);
   const busy = useRef(false);
   const incomeSaver = useIncomeSaver();
   const [error, setError] = useState<string | null>(null);
@@ -401,6 +406,7 @@ export function DraftCard({
       );
       rememberScope(personId, scope);
       setStored(result === "stored");
+      setPurchase(result && result !== "stored" ? result : null);
       setSaved(status);
     } catch (err) {
       setError(
@@ -431,6 +437,7 @@ export function DraftCard({
           </span>
           ){group ? ` em ${group.name}` : ""}
         </p>
+        <SavedInvoice purchase={purchase} onOpen={onOpenInvoice} />
       </li>
     );
   }

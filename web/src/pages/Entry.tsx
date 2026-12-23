@@ -28,11 +28,16 @@ import {
 import { MicButton } from "../components/MicButton";
 import { QuickForm, type QuickSaveInput } from "../components/QuickForm";
 import { PhraseHighlight } from "../components/PhraseHighlight";
+import type { OpenInvoice } from "../components/SavedInvoice";
 import { StoredPurchases } from "../components/StoredPurchases";
 import { queueFor } from "../queue";
 import type { Draft, DraftSources, DraftSpan, PurchaseStatus } from "../api";
 
-type Props = { personId: string | null; onPendingSaved?: () => void };
+type Props = {
+  personId: string | null;
+  onPendingSaved?: () => void;
+  onOpenInvoice?: OpenInvoice;
+};
 
 type Card = {
   key: string;
@@ -70,7 +75,7 @@ function todayLabel(): string {
   return `${weekday}, ${now.getDate()} ${month}`;
 }
 
-export function Entry({ personId, onPendingSaved }: Props) {
+export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [groups, setGroups] = useState<GroupDetail[]>([]);
@@ -274,11 +279,11 @@ export function Entry({ personId, onPendingSaved }: Props) {
           ? { shares: [{ person_id: owner, weight: 1 }] }
           : {}),
     };
-    if (!owner) await createPurchase(purchase);
-    else if ((await queueFor(owner).submit(purchase)) === "stored") {
-      return "stored";
-    }
-    if (status === "pendente") onPendingSaved?.();
+    const saved = owner
+      ? await queueFor(owner).submit(purchase)
+      : await createPurchase(purchase);
+    if (saved !== "stored" && status === "pendente") onPendingSaved?.();
+    return saved;
   }
 
   const openCards = (cards ?? []).filter((c) => !savedKeys.includes(c.key));
@@ -372,6 +377,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
             groups={groups}
             categories={categories}
             onSave={save}
+            onOpenInvoice={onOpenInvoice}
             onIncomeSaved={(status) => {
               if (status === "pendente") onPendingSaved?.();
             }}
@@ -480,6 +486,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
                     groups={groups}
                     categories={categories}
                     onSave={save}
+                    onOpenInvoice={onOpenInvoice}
                     onIncomeSaved={(status) => {
                       if (status === "pendente") onPendingSaved?.();
                     }}
