@@ -8,12 +8,18 @@ import {
   ApiError,
   deletePurchase,
   updatePurchase,
+  type Category,
   type GroupDetail,
   type PaymentMethod,
   type Purchase,
   type PurchasePatch,
   type PurchaseShare,
 } from "../api";
+import {
+  CategoryPicker,
+  categoriesForScope,
+  hasCategory,
+} from "./CategoryPicker";
 import { parseAmountCents } from "./DraftCard";
 import { PurchaseInvoices } from "./PurchaseInvoices";
 import { ScopePicker, type Scope } from "./ScopePicker";
@@ -23,6 +29,7 @@ type Props = {
   methods: PaymentMethod[];
   // Vazio: o seletor de grupo some e o escopo não é enviado.
   groups: GroupDetail[];
+  categories?: Category[];
   onSaved: (updated: Purchase, confirmed: boolean) => void;
   onDeleted: () => void;
   onCancel: () => void;
@@ -38,6 +45,8 @@ type Draft = {
   first: string;
   // Null: a pessoa não mexeu no escopo, e ele não vai no PATCH.
   scope: Scope | null;
+  // Undefined: a pessoa não mexeu na categoria.
+  categoryId: string | null | undefined;
 };
 
 function errorMessage(err: unknown): string {
@@ -62,6 +71,7 @@ function toDraft(p: Purchase): Draft {
     installments: String(p.installments),
     first: String(p.first_installment ?? 1),
     scope: null,
+    categoryId: undefined,
   };
 }
 
@@ -101,6 +111,12 @@ function buildPatch(p: Purchase, d: Draft): PurchasePatch | string {
       patch.shares = scope.shares;
     }
   }
+  const saved = p.category_id ?? null;
+  // A categoria antiga não vale no outro grupo: o servidor recusa se ficar.
+  if (patch.group_id !== undefined && saved !== null)
+    patch.category_id = d.categoryId ?? null;
+  else if (d.categoryId !== undefined && d.categoryId !== saved)
+    patch.category_id = d.categoryId;
   return patch;
 }
 
@@ -109,6 +125,7 @@ export function PurchaseForm({
   purchase: p,
   methods,
   groups,
+  categories = [],
   onSaved,
   onDeleted,
   onCancel,
@@ -118,6 +135,15 @@ export function PurchaseForm({
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = p.status === "pendente";
+  const savedGroupId = p.group_id ?? null;
+  const groupId = draft.scope ? draft.scope.groupId : savedGroupId;
+  // Em outro grupo, a categoria salva não aparece.
+  const categoryId =
+    draft.categoryId !== undefined
+      ? draft.categoryId
+      : groupId === savedGroupId
+        ? (p.category_id ?? null)
+        : null;
 
   async function submit(confirm: boolean) {
     const patch = buildPatch(p, draft);
@@ -154,6 +180,18 @@ export function PurchaseForm({
 
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((d) => ({ ...d, [key]: value }));
+  }
+
+  function changeScope(scope: Scope) {
+    const fits = categoriesForScope(categories, scope.groupId);
+    setDraft((d) => ({
+      ...d,
+      scope,
+      categoryId:
+        d.categoryId && !hasCategory(fits, d.categoryId)
+          ? undefined
+          : d.categoryId,
+    }));
   }
 
   return (
@@ -237,9 +275,14 @@ export function PurchaseForm({
         <ScopePicker
           groups={groups}
           value={draft.scope ?? { groupId: p.group_id, shares: p.shares }}
-          onChange={(scope) => set("scope", scope)}
+          onChange={changeScope}
         />
       )}
+      <CategoryPicker
+        categories={categoriesForScope(categories, groupId)}
+        value={categoryId}
+        onChange={(id) => set("categoryId", id)}
+      />
       {error && (
         <p role="alert" className="m-0 text-destructive">
           {error}

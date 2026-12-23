@@ -16,7 +16,7 @@ export type MonthOverviewProps = {
   period: Period;
   onPeriodChange: (period: Period) => void;
   // Abrem a fatura do cartão e as contas no mesmo mês do resumo.
-  onOpenInvoice: (cardId: string) => void;
+  onOpenInvoice: (cardId: string, at?: Period) => void;
   onOpenBills: () => void;
   tabs?: ReactNode;
 };
@@ -40,6 +40,8 @@ const SOURCES = [
   { key: "bills", label: "Contas", bar: "bg-parcelas" },
   { key: "cash", label: "À vista", bar: "bg-oque" },
 ] as const;
+
+const BOUGHT_LATER = "Comprado neste mês, vence depois";
 
 const ROW_BUTTON = `${LIST_ROW} w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring`;
 
@@ -105,10 +107,11 @@ function Summary({
   onOpenBills,
 }: {
   summary: MonthSummary;
-  onOpenInvoice: (cardId: string) => void;
+  onOpenInvoice: (cardId: string, at?: Period) => void;
   onOpenBills: () => void;
 }) {
   const { income, by_source: bySource, bills, cards } = summary;
+  const boughtLater = summary.bought_later ?? [];
   const tilde = (estimated: boolean) => (estimated ? "~" : "");
   const sourceTotal = bySource.cards + bySource.bills + bySource.cash;
   const noIncome = income.expected_cents === 0;
@@ -196,6 +199,42 @@ function Summary({
               </li>
             ))}
           </ul>
+        )}
+        {boughtLater.length > 0 && (
+          <>
+            <p className="m-0 mt-3 text-xs text-muted-foreground">
+              {BOUGHT_LATER}
+            </p>
+            <ul aria-label={BOUGHT_LATER} className="m-0 list-none p-0">
+              {boughtLater.map((item) => (
+                <li
+                  key={`${item.payment_method_id}-${item.year}-${item.month}`}
+                >
+                  <button
+                    type="button"
+                    className={ROW_BUTTON}
+                    onClick={() =>
+                      onOpenInvoice(item.payment_method_id, {
+                        year: item.year,
+                        month: item.month,
+                      })
+                    }
+                  >
+                    <span className="min-w-0 flex-1 text-[15px]">
+                      {item.name}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {item.count} {item.count === 1 ? "gasto" : "gastos"} ·
+                      vence {shortDate(item.due_date)}
+                    </span>
+                    <span className={ROW_VALUE}>
+                      {formatCents(item.total_cents)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </section>
 

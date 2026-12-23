@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PurchaseSheet } from "./PurchaseSheet";
-import type { PaymentMethod } from "../api";
+import type { Category, PaymentMethod } from "../api";
 
 function jsonResponse(status: number, body: unknown) {
   return new Response(status === 204 ? null : JSON.stringify(body), { status });
@@ -45,13 +45,35 @@ const BOOK = {
   installments_list: [parcel(1), parcel(2)],
 };
 
-function mockApi(purchase: object = BOOK, deleteStatus = 204) {
+const category = (
+  id: string,
+  name: string,
+  children: Category[] = [],
+  parent_id: string | null = null,
+): Category => ({ id, name, parent_id, group_id: null, children });
+
+const CATEGORIES = [
+  category("k1", "Lazer", [category("k11", "Leitura", [], "k1")]),
+  category("k2", "Estudo"),
+];
+
+function mockApi(
+  purchase: object = BOOK,
+  deleteStatus = 204,
+  categoriesStatus = 200,
+) {
   const fn = vi.fn((path: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${path}`;
     if (key === "GET /api/purchases/c1")
       return Promise.resolve(jsonResponse(200, purchase));
     if (key === "GET /api/groups")
       return Promise.resolve(jsonResponse(200, []));
+    if (key === "GET /api/categories")
+      return Promise.resolve(
+        categoriesStatus === 200
+          ? jsonResponse(200, CATEGORIES)
+          : jsonResponse(categoriesStatus, { detail: "Deu ruim" }),
+      );
     if (key === "PATCH /api/purchases/c1")
       return Promise.resolve(jsonResponse(200, purchase));
     if (key === "DELETE /api/purchases/c1")
@@ -135,6 +157,59 @@ describe("PurchaseSheet", () => {
       target: { value: "2026-12-14" },
     });
     expect(screen.queryByRole("button", { name: "Conferir" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(JSON.parse(sent(fn, "PATCH")[0][1]!.body as string)).toEqual({
+      purchase_date: "2026-12-14",
+    });
+  });
+
+  async function save(purchase: object, act: () => void): Promise<unknown> {
+    const fn = mockApi(purchase);
+    const { onClose } = open();
+    await screen.findByLabelText("Categoria");
+    act();
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const [call] = sent(fn, "PATCH");
+    return call ? JSON.parse(call[1]!.body as string) : null;
+  }
+
+  const select = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  const SAVED = { ...BOOK, category_id: "k2" };
+
+  it("trocar a categoria manda só category_id", async () => {
+    const body = await save(SAVED, () => select("Categoria", "k1"));
+    expect(body).toEqual({ category_id: "k1" });
+  });
+
+  it("tirar a categoria manda null", async () => {
+    const body = await save(SAVED, () => select("Categoria", ""));
+    expect(body).toEqual({ category_id: null });
+  });
+
+  it("escolhe a subcategoria", async () => {
+    const body = await save(SAVED, () => {
+      select("Categoria", "k1");
+      select("Subcategoria", "k11");
+    });
+    expect(body).toEqual({ category_id: "k11" });
+  });
+
+  it("sem mexer na categoria, ela não vai no PATCH", async () => {
+    const body = await save(SAVED, () => select("Data", "2026-12-14"));
+    expect(body).toEqual({ purchase_date: "2026-12-14" });
+  });
+
+  it("falha ao carregar as categorias não impede editar", async () => {
+    const fn = mockApi(SAVED, 204, 500);
+    const { onChanged } = open();
+    fireEvent.change(await screen.findByLabelText("Data"), {
+      target: { value: "2026-12-14" },
+    });
+    expect(screen.queryByLabelText("Categoria")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(JSON.parse(sent(fn, "PATCH")[0][1]!.body as string)).toEqual({
