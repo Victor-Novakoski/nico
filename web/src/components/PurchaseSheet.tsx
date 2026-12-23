@@ -11,7 +11,9 @@ import {
   ApiError,
   getGroup,
   getPurchase,
+  listCategories,
   listGroups,
+  type Category,
   type GroupDetail,
   type PaymentMethod,
   type Purchase,
@@ -69,7 +71,23 @@ function Loaded({
 }: Props & { purchaseId: string }) {
   const [purchase, setPurchase] = useState<Purchase | null>(null);
   const [groups, setGroups] = useState<GroupDetail[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [error, setError] = useState<string | null>(null);
+
+  // À parte: sem as categorias ainda dá para editar o resto.
+  useEffect(() => {
+    let active = true;
+    listCategories()
+      .then((list) => {
+        if (active) setCategories(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (active) setCategories([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -134,6 +152,7 @@ function Loaded({
       purchase={purchase}
       methods={methods}
       groups={mine && knowsGroup ? groups : []}
+      categories={categories}
       onSaved={done}
       onDeleted={done}
       onCancel={onClose}

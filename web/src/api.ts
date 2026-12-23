@@ -362,6 +362,7 @@ export type Purchase = {
   id: string;
   payment_method_id: string;
   group_id: string | null;
+  category_id?: string | null;
   description: string;
   total_cents: number;
   purchase_date: string;
@@ -383,6 +384,8 @@ export type PurchasePatch = {
   status?: PurchaseStatus;
   shares?: PurchaseShare[];
   group_id?: string | null;
+  // Null tira a categoria.
+  category_id?: string | null;
 };
 
 export function listPurchases(status?: PurchaseStatus): Promise<Purchase[]> {
