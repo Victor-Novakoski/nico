@@ -175,11 +175,6 @@ def _suggest_categories(drafts: list[DraftOut], conn: psycopg.Connection, person
             draft.sources["category_id"] = "historico"
 
 
-def _segments(text: str) -> list[str]:
-    # Mesma divisão de rules.parse_simple, para casar segmento e rascunho.
-    return [s.strip() for s in re.split(r"[\n;]", text) if s.strip()]
-
-
 def _fold(text: str) -> str:
     """Minúsculas e sem acento, mantendo o tamanho (posições valem no texto original)."""
     out = []
@@ -334,12 +329,9 @@ def _parse_text(
                 text, cascade, conn, aliases, kinds, default_method_id, user, today
             )
         return ParseOut(understood=False, drafts=[], fallback="form")
-    segments = _segments(text)
     drafts = []
-    cursor = 0
-    for draft, segment in zip(parsed, segments, strict=True):
-        offset = text.find(segment, cursor)
-        cursor = offset + len(segment)
+    for draft in parsed:
+        segment = draft.segment
         method_id = draft.card_id
         from_default = False
         if method_id is None and default_method_id in kinds:
@@ -363,7 +355,7 @@ def _parse_text(
         if method_id:
             sources["method_id"] = "padrao" if from_default else "frase"
         sources["person_id"] = "padrao"
-        sources["purchase_date"] = "frase" if _date_in_text(segment, today) else "padrao"
+        sources["purchase_date"] = "frase" if draft.date_said else "padrao"
         has_times = _find_times(segment) is not None
         sources["installments"] = "frase" if has_times and installments > 1 else "padrao"
         out = DraftOut(
@@ -377,7 +369,7 @@ def _parse_text(
             missing=missing,
             sources=sources,
         )
-        out.spans = _find_spans(segment, offset, out, aliases)
+        out.spans = _find_spans(segment, draft.offset, out, aliases)
         drafts.append(out)
     _suggest_categories(drafts, conn, user.person_id)
     return ParseOut(understood=True, drafts=drafts, origin="rules")

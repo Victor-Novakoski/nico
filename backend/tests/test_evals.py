@@ -217,24 +217,24 @@ def test_real_set_hides_text_even_when_failing(monkeypatch, tmp_path: Path, caps
 
 
 def test_min_exact_passes_at_the_base(capsys):
-    assert evals.main(["--set", "examples", "--provider", "rules", "--min-exact", "21"]) == 0
+    assert evals.main(["--set", "examples", "--provider", "rules", "--min-exact", "24"]) == 0
     assert "Abaixo da nota mínima" not in capsys.readouterr().out
 
 
 def test_min_exact_above_the_base_fails_and_says_which(capsys):
-    assert evals.main(["--set", "examples", "--provider", "rules", "--min-exact", "22"]) == 1
-    assert "Abaixo da nota mínima: exact 21 < 22" in capsys.readouterr().out
+    assert evals.main(["--set", "examples", "--provider", "rules", "--min-exact", "25"]) == 1
+    assert "Abaixo da nota mínima: exact 24 < 25" in capsys.readouterr().out
 
 
 def test_min_field_above_the_base_fails(capsys):
-    args = ["--set", "examples", "--provider", "rules", "--min-field", "amount_cents=25"]
+    args = ["--set", "examples", "--provider", "rules", "--min-field", "amount_cents=31"]
     assert evals.main(args) == 1
-    assert "Abaixo da nota mínima: amount_cents 24 < 25" in capsys.readouterr().out
+    assert "Abaixo da nota mínima: amount_cents 30 < 31" in capsys.readouterr().out
 
 
 def test_min_field_at_the_base_passes():
     args = ["--set", "examples", "--provider", "rules"]
-    args += ["--min-field", "amount_cents=24", "--min-field", "person_id=21"]
+    args += ["--min-field", "amount_cents=30", "--min-field", "person_id=27"]
     assert evals.main(args) == 0
 
 

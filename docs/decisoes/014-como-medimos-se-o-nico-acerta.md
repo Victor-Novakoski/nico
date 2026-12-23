@@ -13,8 +13,8 @@ A 002 diz que a precisão da IA é medida por evals, mas até aqui havia só 30 
 
 | Métrica | Como se calcula | De onde vêm os dados | Nota mínima |
 |---|---|---|---|
-| Acerto por campo (valor, meio, parcelas, pessoa, data) | acertos / rascunhos esperados, por campo, depois de `schema.validate` (centavos, ids e datas já calculados pelo código) | `evals/examples` na CI; `evals/real` na máquina | CI, provedor `rules`: nenhum campo abaixo da base de hoje (24/34; pessoa 21/34). Regras são determinísticas, então a trava é por contagem, sem margem |
-| Acerto da lista | casa cada esperado com um previsto pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`), custo = número de campos diferentes; o caso acerta se o número de rascunhos bate e todo par casado tem custo 0. Previsto a mais ou a menos erra o caso | os mesmos | CI, `rules`: acerto exato ≥ 21/30. IA, no conjunto real: ≥ 80% e o limite de baixo do IC 95% acima do `rules` |
+| Acerto por campo (valor, meio, parcelas, pessoa, data) | acertos / rascunhos esperados, por campo, depois de `schema.validate` (centavos, ids e datas já calculados pelo código) | `evals/examples` na CI; `evals/real` na máquina | CI, provedor `rules`: nenhum campo abaixo da base de hoje (30/34; pessoa 27/34). Regras são determinísticas, então a trava é por contagem, sem margem |
+| Acerto da lista | casa cada esperado com um previsto pelo algoritmo húngaro (`scipy.optimize.linear_sum_assignment`), custo = número de campos diferentes; o caso acerta se o número de rascunhos bate e todo par casado tem custo 0. Previsto a mais ou a menos erra o caso | os mesmos | CI, `rules`: acerto exato ≥ 24/30. IA, no conjunto real: ≥ 80% e o limite de baixo do IC 95% acima do `rules` |
 | Resposta inválida e queda na cascata, por provedor | por provedor: tentativas que falharam / tentativas, separado em limite (429), servidor (5xx), tempo esgotado e fora do schema; queda = lançamentos em que o 1º da lista não respondeu / lançamentos | eval por provedor; no app, cada tentativa da cascata gravada só com provedor, modelo e tipo do erro (hoje só fica `purchase.ai_provider` de quem respondeu) | provedor entra na cascata com inválida ≤ 5% no conjunto real; queda no app > 20% numa semana pede olhar o provedor |
 | Tempo de resposta p95 | percentil 95 do tempo por caso (`time.perf_counter` em volta de `extract`), mais média e p50 | eval por provedor, rodado sem outra carga na máquina | só para a IA: p95 ≤ 8 s no provedor principal. Na CI não trava (o runner varia demais) |
 | Aceite sem edição na conferência | rascunhos salvos sem nenhum campo alterado / rascunhos propostos, por campo e por provedor | precisa gravar o rascunho proposto ao lado do salvo (só campos estruturados e quais mudaram, nunca a frase) | métrica do app, não da CI; abaixo de 70% num mês pede rever o prompt |
@@ -66,10 +66,21 @@ O parser de regras passou a ler valor e parcelas por extenso, e c28 e c29 passar
 | Pessoa | 61,8% (21/34) [43,6%, 81,2%] |
 | Falha | 20,0% (6/30) |
 
+#### `rules` com vários gastos na frase (22/12/2026, #190)
+
+O parser passou a separar gastos ligados por "e" ou vírgula, então c12, c13 e c14 saem certos. A base nova é a nota mínima da CI. Os McNemar acima não foram recalculados.
+
+| | `rules` |
+|---|---|
+| Acerto exato | 80,0% (24/30) [66,7%, 93,3%] |
+| Valor, meio, data, parcelas | 88,2% (30/34) [73,5%, 100%] |
+| Pessoa | 79,4% (27/34) [62,9%, 93,8%] |
+| Falha | 10,0% (3/30) |
+
 #### Catálogo dos erros
 
-`rules` (9 casos, depois da #51):
-- **Dois gastos na mesma frase** (c12, c13, c14, c30): o parser de regras não entende e devolve nada. É o comportamento esperado da 007 (frase difícil vai para a IA), mas derruba todos os campos.
+`rules` (6 casos, depois da #190):
+- **Dois gastos na mesma frase** (c30): meio e data ditos só no segundo gasto ficam em dúvida e o parser devolve nada. É o comportamento esperado da 007 (frase difícil vai para a IA), mas derruba todos os campos.
 - **Sem valor** (c20, c21): não entende. Valor por extenso (c28, c29) as regras já leem (#51).
 - **Pessoa** (c15, c16, c17): as regras nunca leem a pessoa; os outros campos saem certos.
 

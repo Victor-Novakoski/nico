@@ -148,7 +148,29 @@ def test_spelled_amount_and_installments_are_underlined(logged_client, use_ai):
         ExtractedItem(description="padaria", amount_text="quinze reais"),
     ]
     use_ai(Extraction(items=items))
-    text = "cento e vinte no mercado no azul e quinze reais na padaria"
+    text = "cento e vinte no mercado e quinze reais na padaria no azul"
     market, bakery = parse(logged_client, text)["drafts"]
     assert texts(text, market)["amount_cents"] == "cento e vinte"
     assert texts(text, bakery)["amount_cents"] == "quinze reais"
+
+
+def test_spans_of_expenses_joined_in_one_sentence(logged_client):
+    create_card(logged_client, "Cartão Azul", "azul")
+    text = "ontem vinte no azul de pão e 10 de café, 10 de café; 30 gás e 40 água"
+    drafts = parse(logged_client, text)["drafts"]
+    amounts = [s for d in drafts for s in d["spans"] if s["field"] == "amount_cents"]
+    assert [text[s["start"] : s["end"]] for s in amounts] == ["vinte", "10", "10", "30", "40"]
+    assert [s["start"] for s in amounts] == sorted({s["start"] for s in amounts})
+    assert [d["sources"]["purchase_date"] for d in drafts] == ["frase"] * 3 + ["padrao"] * 2
+    assert [d["purchase_date"] for d in drafts[:3]] == ["2026-11-24"] * 3
+    assert texts(text, drafts[2]) == {"amount_cents": "10", "description": "café"}
+
+
+def test_method_said_in_the_first_expense_leaves_others_on_default(logged_client):
+    create_card(logged_client, "Cartão Azul", "azul")
+    other = create_card(logged_client, "Cartão Roxo", "roxo")
+    logged_client.patch("/api/me/settings", json={"default_method_id": other["id"]})
+    first, second = parse(logged_client, "120 mercado no azul e 15 de pão")["drafts"]
+    assert first["sources"]["method_id"] == "frase"
+    assert second["method_id"] == other["id"]
+    assert second["sources"]["method_id"] == "padrao"
