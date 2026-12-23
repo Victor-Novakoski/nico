@@ -119,3 +119,39 @@ test("o mesmo lançamento enviado duas vezes aparece uma vez só", async ({
   await expect(page.getByText("parcela 1/3")).toHaveCount(1);
   await expect(page.getByTestId("invoice-total")).toHaveText(/40,00/);
 });
+
+test("lançar uma compra que já está na parcela 3 de 10", async ({ page }) => {
+  await login(page);
+  const { group, card } = await prepare(page, "verdinho");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await page.getByRole("button", { name: "Lançar na mão" }).click();
+  const form = page.getByRole("region", { name: "Lançar na mão" });
+  await form.getByLabel("Valor").first().fill("50,00");
+  await form.getByLabel("Descrição").fill("geladeira");
+  await form.getByLabel("Meio de pagamento").selectOption({ label: card });
+  await form.getByLabel("Parcelas", { exact: true }).fill("10");
+  await form.getByLabel("Já está em andamento").click();
+  await form.getByLabel("Parcela atual").fill("3");
+  await expect(form.getByText(/parcelas 3 a 10, em 8 faturas/)).toBeVisible();
+  await form.getByLabel("De quem é").selectOption({ label: group });
+  await form.getByRole("button", { name: "Salvar como pendente" }).click();
+  await expect(page.getByText(/50,00 por parcela/)).toBeVisible();
+
+  const nav = page.getByRole("navigation", { name: "Navegação" });
+  await nav.getByRole("button", { name: /Conferir/ }).click();
+  await expect(page.getByText(/parcelas 3 a 10/)).toBeVisible();
+  await page.getByRole("button", { name: /geladeira/ }).click();
+  await expect(page.getByLabel("Valor que falta (R$)")).toHaveValue("400,00");
+  await expect(
+    page.getByText(/Parcela 3 na fatura de .*parcela 10/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Conferir", exact: true }).click();
+  await expect(page.getByRole("button", { name: /geladeira/ })).toHaveCount(0);
+
+  await nav.getByRole("button", { name: "Mês" }).click();
+  await openInvoice(page, card);
+  await expect(page.getByText("parcela 3/10")).toBeVisible();
+  await expect(page.getByTestId("invoice-total")).toHaveText(/50,00/);
+});

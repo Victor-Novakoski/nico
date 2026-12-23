@@ -72,7 +72,8 @@ export function StoredPurchases({ personId }: { personId: string }) {
         >
           <p className="m-0">
             Não foi salvo: {purchase.description} (
-            {formatCents(purchase.total_cents)}). Motivo:{" "}
+            {formatCents(purchase.total_cents)}
+            {purchase.amount_is === "parcela" && " por parcela"}). Motivo:{" "}
             {message.replace(/\.$/, "")}. Lance de novo.
           </p>
           <Button
