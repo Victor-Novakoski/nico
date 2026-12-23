@@ -132,3 +132,69 @@ def test_expense_with_income_words_is_still_an_expense(text, description):
     drafts = parse_simple(text, {}, TODAY)
     assert drafts is not None and len(drafts) == 1
     assert drafts[0].description == description
+
+
+def _repeats(text, today=TODAY):
+    found = parse_income(text, today)
+    assert found is not None, text
+    return found
+
+
+@pytest.mark.parametrize(
+    ("text", "day", "received", "source"),
+    [
+        # A transcrição escreve "todo dia 10" como "todo dia, R$ 10".
+        ("Meu salário todo mês é R$ 3.000. Ele cai todo dia, R$ 10.", 10, 10, "frase"),
+        ("meu salário é 3 mil e cai todo dia 10", 10, 10, "frase"),
+        ("Recebo 3000 de salário todo dia 5", 5, 5, "frase"),
+        ("salário 3000 todo mês no dia, R$ 10,00", 10, 10, "frase"),
+        ("salário de 3000, dia 10 de todo mês", 10, 10, "frase"),
+        ("salário fixo de três mil reais todo dia dez", 10, 10, "frase"),
+        ("salário mensal de 3000, cai dia primeiro", 1, 1, "frase"),
+        ("meu salário é 3000, cai todo dia 30", 30, 30, "frase"),  # ainda não caiu
+        ("Recebi R$ 3.000 de salário fixo", 18, 18, "padrao"),
+        ("recebi ontem 3000 de salário fixo", 17, 17, "padrao"),
+        ("recebi hoje 3000 de salário, todo dia 20", 20, 18, "frase"),
+        ("recebi 3000 de salário, cai todo dia 30", 30, 18, "frase"),
+        ("Ganho 3000 por mês de salário", 18, 18, "padrao"),
+        ("recebo 3000 de salário todo quinto dia útil", 18, 18, "varia"),
+        ("recebo 3000 de salário no 5º dia útil de cada mês", 18, 18, "varia"),
+    ],
+)
+def test_monthly_income(text, day, received, source):
+    found = _repeats(text)
+    assert found.description == "salário"
+    assert found.amount_cents == 300000
+    assert (found.recurring_day, found.day_source) == (day, source)
+    assert found.received_date == date(2026, 3, received)
+
+
+def test_received_on_a_day_still_to_come_was_last_month():
+    found = _repeats("recebi 3000 de salário fixo dia 28")
+    assert (found.recurring_day, found.received_date) == (28, date(2026, 2, 28))
+
+
+def test_day_31_in_a_short_month():
+    found = _repeats("meu salário é 3000 todo dia 31", date(2026, 4, 30))
+    assert (found.recurring_day, found.received_date) == (31, date(2026, 4, 30))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "recebo todo dia, R$ 10",
+        "recebo 10 reais todo dia",
+        "recebo 3000 de salário todo dia 10 e todo dia 25",
+        "recebo 3000 de salário todo dia 5 e 20",
+        "recebo 3000 de salário todo dia 45",
+        "recebo salário todo dia 10 mil reais",
+        "ganho 500 por semana",
+        "recebo 200 toda semana",
+    ],
+)
+def test_repetition_in_doubt_returns_none(text):
+    assert parse_income(text, TODAY) is None
+
+
+def test_once_only_has_no_recurring_day():
+    assert _repeats("recebi 350 do cliente dia 5").recurring_day is None

@@ -13,10 +13,12 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from nico.aliases import match_card, normalize
+from nico.bills import due_date
 from nico.dates import MONTH_NAME_RE, parse_date_pt
 from nico.income_words import INCOME_VERBS, PAID_ME_RE, income_kind
 from nico.money import parse_brl
 from nico.per_parcel import find_per_parcel
+from nico.recurring import Recurring, find_recurring
 from nico.spelled import (
     digit_goes_on_in_words,
     find_spelled,
@@ -502,7 +504,10 @@ def says_income(text: str) -> bool:
 
 # Entrada de dinheiro (renda): o que diz que entrou + valor + descrição, sem cartão nem
 # parcelas. Somem das pontas da descrição, junto com os conectivos.
-_INCOME_EDGES = {"meu", "minha", "eu", "vou", "vamos", "irei", "receber", "foi"}
+_INCOME_EDGES = {
+    *("meu", "minha", "eu", "ele", "ela", "que", "sempre", "vem", "foi", "sera"),
+    *("vou", "vamos", "irei", "receber"),
+}
 _LATER_RE = re.compile(r"\bamanh[ãa]\b|\bque\s+vem\b|\bpr[óo]xim[oa]\b", re.IGNORECASE)
 _WILL_RECEIVE_RE = re.compile(r"\breceber(?:ei)?\b", re.IGNORECASE)
 # Meios de recebimento: saem da descrição ("recebi 350 do cliente no pix" -> "cliente").
@@ -514,6 +519,31 @@ class ParsedIncome:
     description: str
     amount_cents: int
     received_date: date
+    # Dia em que se repete todo mês; `None` é uma vez só.
+    recurring_day: int | None = None
+    # "frase"; "padrao" (a frase não diz o dia, vale o de quando caiu) ou "varia" (dia útil).
+    day_source: str | None = None
+    recurring_span: tuple[int, int] | None = field(default=None, compare=False)
+    date_said: bool = field(default=False, compare=False)
+
+
+_ALREADY_RE = re.compile(
+    r"\b(?:recebi|recebemos|recebid[oa]|ganhei|ganhamos|caiu|entrou)\b", re.IGNORECASE
+)
+
+
+def _received_date(repeats: Recurring, already: bool, today: date) -> date:
+    """Quando caiu (ou cai) neste mês a entrada que repete, se a frase não diz outra data."""
+    if repeats.day is None:
+        return today
+    this_month = due_date(repeats.day, today.year, today.month)
+    if this_month <= today or not already:
+        return this_month
+    # "recebi, cai todo dia 30": já entrou. "recebi dia 30": foi o do mês passado.
+    if repeats.is_rule:
+        return today
+    before = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+    return due_date(repeats.day, *before)
 
 
 def parse_income(text: str, today: date) -> ParsedIncome | None:
@@ -526,6 +556,13 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
         return None
     if not rest or re.search(r"[\n;]", rest) or income_kind(rest) != "entrada":
         return None
+    already = bool(_ALREADY_RE.search(rest)) or bool(re.search(r"\bme\s+\w+(?:ou|iu|ram)\b", rest))
+    try:
+        repeats = find_recurring(rest)
+    except ValueError:
+        return None
+    if repeats:
+        rest = repeats.rest
     # "vou receber 500 dia 30": a data está por vir, e o leitor de datas só olha para trás.
     if _WILL_RECEIVE_RE.search(rest) and (_take_dates(rest)[0] or _LATER_RE.search(rest)):
         return None
@@ -592,8 +629,17 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     while description_tokens and normalize(description_tokens[-1]) in edges:
         description_tokens.pop()
     description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
-    return ParsedIncome(
+    income = ParsedIncome(
         description=description,
         amount_cents=amount_cents,
         received_date=parsed_date or today,
+        date_said=parsed_date is not None,
     )
+    if repeats:
+        if parsed_date is None:
+            income.received_date = _received_date(repeats, already, today)
+            income.date_said = repeats.day is not None
+        income.recurring_day = repeats.day or income.received_date.day
+        income.day_source = "varia" if repeats.varies else "frase" if repeats.day else "padrao"
+        income.recurring_span = repeats.span
+    return income
