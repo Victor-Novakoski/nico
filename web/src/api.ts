@@ -273,6 +273,8 @@ export type Draft = {
   // Compra em andamento: a parcela atual; o valor é o de cada parcela.
   first_installment?: number | null;
   missing: string[];
+  // A frase diz que se repete ("por mês", "fixo").
+  looks_recurring?: boolean;
   sources: DraftSources;
   spans?: DraftSpan[];
   category_id?: string | null;

@@ -52,6 +52,37 @@ FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", 
 # Verbos com que a pessoa costuma começar a frase ("gastei 120 no mercado").
 _LEADING_VERBS = {"gastei", "paguei", "comprei", "mais"}
 
+# Diz como foi pago, não o que foi comprado. "a vista", sem crase, só no fim ou antes do meio:
+# "ingresso para a vista chinesa" fica.
+_PAYMENT_RE = re.compile(
+    r"\bsem\s+juros\b|(?<!\w)à\s+vista\b|(?<!\bpara )(?<!\bpra )\ba\s+vista\b"
+    r"(?=(?:[\s,.!]+(?:no|na|de|em|com))*[\s,.!]*$|\s*,|\s+n[oa]\s+(?:pix|d[ée]bito|dinheiro)\b)",
+    re.IGNORECASE,
+)
+# Jeitos de dizer que o gasto se repete. "mensalidade" sozinha é o que foi pago: fica.
+_MONTHLY_RE = re.compile(
+    r"\bmensalidade\s+fix[oa]\b|\b(?:(?:por|todo|ao)\s+m[êe]s|todos\s+os\s+meses"
+    r"|mensal(?:mente)?)\b",
+    re.IGNORECASE,
+)
+_FEE_RE = re.compile(r"\bmensalidade\b", re.IGNORECASE)
+_EVERY_DAY_RE = re.compile(r"\btodo\s+(?=dia\s+\d{1,2}\b)", re.IGNORECASE)
+_OF_MONTH_RE = re.compile(r"\bd[eo]\s+m[êe]s\b", re.IGNORECASE)
+_FIXED = {"fixo", "fixa"}
+_FIXED_AFTER_VALUE_RE = re.compile(r"(?:\d|\breais)\s+fix[oa]\b", re.IGNORECASE)
+_NOT_A_BILL = {"telefone", "fone"}  # "telefone fixo" é o nome do que foi pago
+_PERSON = (
+    r"(?:(?:o|a|os|as)\s+)?(?:(?:meu|minha|meus|minhas)\s+)?"
+    r"(?!(?:no|na|em|de|do|da|e|cart[ãa]o)\b)[^\W\d_]+"
+)
+# Divisão entre pessoas. "dividido em 3x" é parcela e não entra aqui.
+_SHARE_RE = re.compile(
+    r"\b(?:(?:dividid[oa]s?|dividir|dividi|rachad[oa]s?|rachar|rachei)\s+com"
+    r"|metade\s+(?:(?:é|e)\s+d[oa]|com))"
+    rf"\s+{_PERSON}(?:\s+e\s+(?:[oa]\s+)?(?-i:[A-ZÀ-Ý])[^\W\d_]*)*",
+    re.IGNORECASE,
+)
+
 # Onde uma linha pode ter outro gasto: ",", "." ou " e ", desde que venha um valor depois.
 _JOIN_RE = re.compile(r"[,.]\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
 # "…, tudo no dia 14, no cartão azul" no fim da linha: vale para todos os gastos dela.
@@ -153,6 +184,8 @@ class Draft:
     # Compra em andamento: a parcela atual (`None` com `ongoing_span`: disse e não deu para ler).
     first_installment: int | None = None
     ongoing_span: tuple[int, int] | None = field(default=None, compare=False)
+    # A frase diz que se repete ("por mês", "fixo"): é só um aviso, nada é criado.
+    looks_recurring: bool = False
 
 
 def _join_spoken_cents(text: str) -> str:
@@ -161,7 +194,7 @@ def _join_spoken_cents(text: str) -> str:
 
     def join(match: re.Match[str]) -> str:
         before = re.split(r"[\n;,.]", text[: match.start()])[-1]
-        words = {normalize(w) for w in before.split()} - {""}
+        words = {normalize(w) for w in _take_dates(before)[1].split()} - {""}  # "sexta 11 e 25"
         after = text[match.end() :]
         if words - _LEADING_VERBS - FILLERS and not re.match(r"\s*(?:$|[\n;,.])", after):
             return match.group()
@@ -391,6 +424,7 @@ def _parse_ongoing(
         draft.segment, draft.offset = piece, offset + start
         draft.installments, draft.first_installment = mark.count, mark.current
         draft.ongoing_span = (offset + mark.start, offset + mark.end)
+        draft.looks_recurring = False
         draft.missing = [m for m in draft.missing if m != "installments"]
         if mark.current is None:
             draft.missing.append("first_installment")
@@ -619,6 +653,8 @@ def _parse_segment(
     if re.search(rf"\be\s+{MONTH_NAME_RE.pattern}", rest, re.IGNORECASE):
         if not re.search(r"\be\s+(?:n[oa]\s+)?dia\b", rest, re.IGNORECASE):
             return None
+    # "todo dia 10": o "dia 10" continua sendo lido como data.
+    rest, every_day = _EVERY_DAY_RE.subn(" ", rest)
     try:
         date_hits, parsed_date, doubt, without_dates = _read_date(rest, today)
     except ValueError:
@@ -689,13 +725,24 @@ def _parse_segment(
     if not amount_cents and not glued and not no_amount:
         return None
 
-    # "" é pontuação solta, que sobra quando a pessoa se corrige.
-    while description_tokens and normalize(description_tokens[0]) in _LEADING_VERBS | FILLERS | {
-        ""
-    }:
-        description_tokens.pop(0)
-    while description_tokens and normalize(description_tokens[-1]) in FILLERS | {""}:
-        description_tokens.pop()
+    said = " ".join(description_tokens)
+    said = _PAYMENT_RE.sub(" ", said)
+    said, monthly = _MONTHLY_RE.subn(" ", said)
+    if every_day:
+        said = _OF_MONTH_RE.sub(" ", said)
+    said, shared = _SHARE_RE.subn(" ", said)
+    looks_recurring = bool(every_day or monthly or _FEE_RE.search(said))
+    description_tokens = _trim(said.split())
+    after_value = _FIXED_AFTER_VALUE_RE.search(segment) is not None
+    for n in reversed(range(len(description_tokens))):
+        if normalize(description_tokens[n].strip(_EDGE_CHARS)) not in _FIXED:
+            continue
+        before = normalize(description_tokens[n - 1]) if n else ""
+        if before not in _NOT_A_BILL and (after_value or n == len(description_tokens) - 1):
+            del description_tokens[n]
+            description_tokens = _trim(description_tokens)
+            looks_recurring = True
+        break
     # A vírgula solta é a que ficou no lugar de "3x de 40".
     description = " ".join(t for t in description_tokens if t != ",").strip(_EDGE_CHARS + " ")
 
@@ -708,6 +755,8 @@ def _parse_segment(
         missing.append("card_id")
     if doubt:
         missing.append("purchase_date")
+    if shared:
+        missing.append("shares")
     return Draft(
         description=description,
         amount_cents=amount_cents,
@@ -716,7 +765,19 @@ def _parse_segment(
         installments=installments,
         missing=missing,
         date_said=parsed_date is not None,
+        # Compra parcelada acaba: não é conta fixa.
+        looks_recurring=looks_recurring and installments == 1,
     )
+
+
+def _trim(words: list[str]) -> list[str]:
+    """Tira das pontas os conectivos e, do começo, o verbo."""
+    # "" é pontuação solta, que sobra quando a pessoa se corrige.
+    while words and normalize(words[0]) in _LEADING_VERBS | FILLERS | {""}:
+        words.pop(0)
+    while words and normalize(words[-1]) in FILLERS | {""}:
+        words.pop()
+    return words
 
 
 def _spelled_text(tokens: list[str], card_words: set[str]) -> str:

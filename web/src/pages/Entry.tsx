@@ -41,6 +41,7 @@ type Card = {
   values: DraftValues;
   sources?: DraftSources;
   missing?: string[];
+  looksRecurring?: boolean;
   origin?: string;
   suggestion?: { category_id: string; source: "historico" | "ia" } | null;
 };
@@ -206,6 +207,7 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
           key: `draft-${i}`,
           sources: d.sources,
           missing: d.missing,
+          looksRecurring: d.looks_recurring,
           origin: result.origin,
           suggestion: suggestionOf(d),
           values: {
@@ -462,6 +464,7 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
                     initial={c.values}
                     sources={c.sources}
                     missing={c.missing}
+                    looksRecurring={c.looksRecurring}
                     origin={c.origin}
                     suggestion={c.suggestion}
                     methods={methods}

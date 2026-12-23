@@ -57,6 +57,7 @@ def test_simple_sentence_with_alias(logged_client):
             "recurring_day": None,
             "first_installment": None,
             "missing": [],
+            "looks_recurring": False,
             "sources": {
                 "amount_cents": "frase",
                 "description": "frase",
@@ -254,3 +255,11 @@ def test_what_was_read_is_kept_when_a_piece_is_not(logged_client):
     assert (first["description"], first["amount_cents"]) == ("mercado", 5000)
     assert (second["description"], second["amount_cents"]) == ("15 pães 20", 0)
     assert "amount_cents" in second["missing"]
+
+
+def test_recurring_and_shares_reach_the_screen(logged_client):
+    create_method(logged_client, "Azul", "credito")
+    draft = parse(logged_client, "40 Netflix por mês no azul")["drafts"][0]
+    assert (draft["description"], draft["looks_recurring"]) == ("Netflix", True)
+    draft = parse(logged_client, "120 mercado no azul, metade com a Fulana")["drafts"][0]
+    assert (draft["description"], draft["missing"]) == ("mercado", ["shares"])

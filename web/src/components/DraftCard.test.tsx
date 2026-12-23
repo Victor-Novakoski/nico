@@ -74,7 +74,11 @@ function renderCard(
   sources: api.DraftSources,
   groups: GroupDetail[] = [GROUP],
   onSave = vi.fn(() => Promise.resolve()),
-  extra: { missing?: string[]; origin?: string } = {},
+  extra: {
+    missing?: string[];
+    origin?: string;
+    looksRecurring?: boolean;
+  } = {},
 ) {
   const view = render(
     <DraftCard
@@ -111,6 +115,40 @@ function openForm() {
 
 describe("DraftCard", () => {
   beforeEach(() => localStorage.clear());
+
+  it("avisa que parece conta fixa, no cartão aberto e no curto", () => {
+    renderCard({}, [GROUP], undefined, { looksRecurring: true });
+    expect(screen.getByText(/Parece conta fixa/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pronto" }));
+    expect(screen.getByText(/Parece conta fixa/)).toBeInTheDocument();
+  });
+
+  it("divisão dita na frase abre o cartão e pede com quem", () => {
+    render(
+      <Card
+        initial={INITIAL}
+        missing={["shares"]}
+        methods={METHODS}
+        personId="p1"
+        groups={[GROUP]}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByText("Você falou em dividir: escolha com quem."),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("De quem é"), {
+      target: { value: "g1" },
+    });
+    expect(screen.queryByText(/Você falou em dividir/)).toBeNull();
+  });
+
+  it("divisão sem grupo diz onde criar um", () => {
+    renderCard({}, [], undefined, { missing: ["shares"] });
+    expect(
+      screen.getByText(/crie um grupo em Mais › Grupos/),
+    ).toBeInTheDocument();
+  });
 
   it("campo em missing fica inválido, com aviso e foco no primeiro", () => {
     renderCard({}, [GROUP], undefined, {

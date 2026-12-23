@@ -172,6 +172,18 @@ describe("Entry", () => {
     expect(document.querySelector("[data-field]")).toBeNull();
   });
 
+  it("leva ao cartão o aviso de conta fixa e o pedido de divisão", async () => {
+    mockApi({
+      understood: true,
+      drafts: [{ ...DRAFT, looks_recurring: true, missing: ["shares"] }],
+    });
+    await typeAndParse("120 mercado por mês, metade com Beto");
+    expect(await screen.findByText(/Parece conta fixa/)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Você falou em dividir: escolha com quem."),
+    ).toBeInTheDocument();
+  });
+
   it("frase entendida vira um cartão editável", async () => {
     mockApi({ understood: true, drafts: [DRAFT] });
     await typeAndParse("120 mercado nubank 3x");
