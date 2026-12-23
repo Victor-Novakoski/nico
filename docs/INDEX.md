@@ -29,3 +29,4 @@
 | `docs/decisoes/014-como-medimos-se-o-nico-acerta.md` | for mexer nos evals, trocar modelo, prompt ou provedor, mexer em parcelas, divisão ou fatura fechada, ou juntar dados reais para medir (métricas, notas mínimas, base medida, invariantes) |
 | `docs/decisoes/015-login-por-email.md` | for mexer em login, cadastro por convite, criação de usuário ou no que identifica a conta |
 | `docs/decisoes/016-compra-parcelada-em-andamento.md` | for mexer em compra parcelada que já começou antes de entrar no app ("parcela 3/10") |
+| `docs/decisoes/017-conferir-com-a-fatura-do-banco.md` | for mexer na conferência com o arquivo da fatura (CSV, OFX), em como as linhas casam ou no que fazer com o que falta |
