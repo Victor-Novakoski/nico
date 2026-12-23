@@ -14,6 +14,7 @@ from datetime import date
 
 from nico.aliases import match_card, normalize
 from nico.dates import MONTH_NAME_RE, parse_date_pt
+from nico.income_words import INCOME_VERBS, PAID_ME_RE, income_kind
 from nico.money import parse_brl
 from nico.per_parcel import find_per_parcel
 from nico.spelled import (
@@ -278,6 +279,8 @@ def _parse_expenses(
         return None
     for draft, (start, piece) in zip(drafts, pieces, strict=True):
         draft.segment, draft.offset = piece, offset + start
+        if income_kind(piece):  # dinheiro que entrou nunca vira gasto
+            return None
     if len(drafts) > 1 and not _safe_together(drafts, aliases):
         return None
     return drafts
@@ -302,9 +305,7 @@ def _safe_together(drafts: list[Draft], aliases: dict[str, str]) -> bool:
         return False
     for draft in drafts:
         words = [normalize(w) for w in draft.description.split()]
-        if set(words[:1]) & _UNIT_WORDS or (_NOT_AN_EXPENSE | _INCOME_VERBS) & set(words):
-            return False
-        if any(normalize(w) in _INCOME_VERBS for w in draft.segment.split()):
+        if set(words[:1]) & _UNIT_WORDS or _NOT_AN_EXPENSE & set(words):
             return False
         # "2 pães e 3 de leite": número pequeno e solto pode ser quantidade.
         if draft.amount_cents < 1000 and not _SAYS_CURRENCY_RE.search(draft.segment):
@@ -493,8 +494,17 @@ def _spelled_amount(text: str) -> tuple[int, list[str]] | None:
     return amount.cents, kept
 
 
-# Entrada de dinheiro (renda): verbo + valor + descrição, sem cartão nem parcelas.
-_INCOME_VERBS = {"recebi", "entrou", "ganhei", "caiu"}
+def says_income(text: str) -> bool:
+    """Algum pedaço da frase fala de dinheiro que entrou, mesmo que não dê para ler."""
+    lines = re.split(r"[\n;]", text)
+    return any(income_kind(p) for line in lines for _, p in split_segments(line))
+
+
+# Entrada de dinheiro (renda): o que diz que entrou + valor + descrição, sem cartão nem
+# parcelas. Somem das pontas da descrição, junto com os conectivos.
+_INCOME_EDGES = {"meu", "minha", "eu", "vou", "vamos", "irei", "receber", "foi"}
+_LATER_RE = re.compile(r"\bamanh[ãa]\b|\bque\s+vem\b|\bpr[óo]xim[oa]\b", re.IGNORECASE)
+_WILL_RECEIVE_RE = re.compile(r"\breceber(?:ei)?\b", re.IGNORECASE)
 # Meios de recebimento: saem da descrição ("recebi 350 do cliente no pix" -> "cliente").
 _INCOME_METHODS = {"pix", "ted", "doc", "transferencia", "dinheiro", "especie", "boleto"}
 
@@ -514,8 +524,12 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
         rest = (keep_last_said(expand_thousands(text, one_value=True)) or "").strip()
     except ValueError:
         return None
-    if not rest or re.search(r"[\n;]", rest):
+    if not rest or re.search(r"[\n;]", rest) or income_kind(rest) != "entrada":
         return None
+    # "vou receber 500 dia 30": a data está por vir, e o leitor de datas só olha para trás.
+    if _WILL_RECEIVE_RE.search(rest) and (_take_dates(rest)[0] or _LATER_RE.search(rest)):
+        return None
+    rest = PAID_ME_RE.sub(" ", rest)
     date_hits, without_dates = _take_dates(rest)
     if date_hits > 1:
         return None
@@ -526,8 +540,6 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     rest = without_dates
 
     tokens = rest.split()
-    if not any(normalize(t.strip(_EDGE_CHARS)) in _INCOME_VERBS for t in tokens):
-        return None
     spelled_text = " ".join(tokens)
     if digit_goes_on_in_words(spelled_text):
         return None
@@ -566,7 +578,7 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     kept: list[str] = []
     for token in description_tokens:
         word = normalize(token.strip(_EDGE_CHARS))
-        if word in _INCOME_VERBS:
+        if word in INCOME_VERBS or not word or token.lower() == "é":
             continue
         if word in _INCOME_METHODS:
             if kept and normalize(kept[-1]) in FILLERS:
@@ -574,9 +586,10 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
             continue
         kept.append(token)
     description_tokens = kept
-    while description_tokens and normalize(description_tokens[0]) in FILLERS:
+    edges = FILLERS | _INCOME_EDGES
+    while description_tokens and normalize(description_tokens[0]) in edges:
         description_tokens.pop(0)
-    while description_tokens and normalize(description_tokens[-1]) in FILLERS:
+    while description_tokens and normalize(description_tokens[-1]) in edges:
         description_tokens.pop()
     description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
     return ParsedIncome(

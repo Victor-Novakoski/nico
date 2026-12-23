@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from nico.rules import ParsedIncome, parse_income
+from nico.rules import ParsedIncome, parse_income, parse_simple, says_income
 
 TODAY = date(2026, 3, 18)
 
@@ -74,3 +74,61 @@ def test_spelled_amount():
 )
 def test_spelled_in_doubt_returns_none(text):
     assert parse_income(text, TODAY) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "description", "cents"),
+    [
+        ("Salário R$ 3.000", "Salário", 300000),
+        ("meu salário é 3 mil", "salário", 300000),
+        ("salário da empresa 3000", "salário da empresa", 300000),
+        ("salário 3 mil reais do mês", "salário do mês", 300000),
+        ("recebo 3000 de aluguel", "aluguel", 300000),
+        ("Me pagaram 200", "", 20000),
+        ("a loja me pagou 200", "loja", 20000),
+        ("Vou receber 500", "", 50000),
+        ("vou receber 500 do cliente", "cliente", 50000),
+        ("ganho 80 da bolsa", "bolsa", 8000),
+    ],
+)
+def test_other_ways_to_say_income(text, description, cents):
+    assert parse_income(text, TODAY) == ParsedIncome(description, cents, TODAY)
+    assert parse_simple(text, {}, TODAY) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "salário da Fulana 900",
+        "900 do salário pra diarista",
+        "o Fulano vai receber 500",
+        "recebi 100 e gastei 30",
+        "paguei 50 de pão e 900 de salário da Fulana",
+        "vou receber 500 dia 30",
+        "vou receber 500 amanhã",
+        "recebi 350 do cliente; 15 de pão",
+        "15 de pão\nsalário 3000",
+    ],
+)
+def test_doubt_is_neither_income_nor_expense(text):
+    assert parse_income(text, TODAY) is None
+    assert parse_simple(text, {}, TODAY) is None
+    assert says_income(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "description"),
+    [
+        ("Paguei 900 do salário da Fulana", "salário da Fulana"),
+        ("gastei 50 do salário no mercado", "salário no mercado"),
+        ("30 de taxa para receber a encomenda", "taxa para receber a encomenda"),
+        ("comprei 1200 em celular porque o meu caiu", "celular porque o meu caiu"),
+        ("a Fulana pagou 40 no mercado", "Fulana pagou no mercado"),
+    ],
+)
+def test_expense_with_income_words_is_still_an_expense(text, description):
+    assert parse_income(text, TODAY) is None
+    assert not says_income(text)
+    drafts = parse_simple(text, {}, TODAY)
+    assert drafts is not None and len(drafts) == 1
+    assert drafts[0].description == description
