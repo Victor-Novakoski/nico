@@ -55,8 +55,10 @@ def test_day_and_numeric_date():
     assert one("40 cinema 3/10").purchase_date == date(2026, 10, 3)
 
 
-def test_parcel_in_progress_returns_none():
-    assert parse_simple("100 geladeira parcela 3/10 roxinho", ALIASES, TODAY) is None
+def test_parcel_in_progress():
+    draft = one("100 geladeira parcela 3/10 roxinho")
+    assert (draft.description, draft.amount_cents) == ("geladeira", 10000)
+    assert (draft.first_installment, draft.installments) == (3, 10)
     assert parse_simple("100 sofá parcela 1/1", ALIASES, TODAY) is None
 
 
@@ -128,7 +130,6 @@ def test_spelled_amount_with_relative_date():
         "cinquenta reais de pizza dia dez",
         "sofá cem reais 2x em três vezes",
         "sofá cem reais em três vezes em três vezes",
-        "cem reais parcela 2/3",
         "cinquenta reais vezes dois",
         "três vezes dez reais",
         "dois ou três reais de bala",
@@ -199,7 +200,6 @@ def test_date_does_not_cross_lines():
         "mercado 100 e 2 pães",
         "30 de uber e cinco de bala",
         "10 café; 5 bala e 30 pão",
-        "pão 12 e 50",
         "pão 12 e 50 no mercado",
         "pão 12, 50 no mercado",
         "pão 12 reais e 50 no mercado",
@@ -218,7 +218,6 @@ def test_date_does_not_cross_lines():
         "100 de mercado e recebi 20",
         "120 mercado e 15 pão e leite vinte",
         "120 mercado e vinte reais de pão ou trinta reais",
-        "120 mercado e 20 pão parcela 2/3",
     ],
 )
 def test_several_expenses_in_doubt_returns_none(text):

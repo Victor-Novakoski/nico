@@ -27,6 +27,7 @@ import {
   categoriesForScope,
   hasCategory,
 } from "./CategoryPicker";
+import { OngoingFields, validCurrent, type AmountIs } from "./OngoingFields";
 import { RepeatMonthly } from "./RepeatMonthly";
 import { SavedInvoice, type OpenInvoice } from "./SavedInvoice";
 import {
@@ -45,6 +46,9 @@ export type DraftValues = {
   methodId: string;
   date: string; // AAAA-MM-DD
   installments: string;
+  // Compra em andamento: a parcela atual ("" se falta dizer) e o que é o valor.
+  current?: string;
+  amountIs?: AmountIs;
   kind?: "gasto" | "entrada";
   // Entrada que se repete todo mês, e em que dia (1 a 31).
   repeats?: boolean;
@@ -63,6 +67,8 @@ export type SaveInput = {
   methodId: string;
   date: string;
   installments: number;
+  firstInstallment?: number;
+  amountIs?: AmountIs;
   scope: Scope;
   categoryId?: string | null;
 };
@@ -135,7 +141,8 @@ function dayLabel(iso: string): string {
   return year === now.getFullYear() ? short : `${short}/${year}`;
 }
 
-type Field = "amount" | "description" | "method" | "date" | "installments";
+type Field =
+  "amount" | "description" | "method" | "date" | "installments" | "current";
 
 // Nomes de campo do backend (regras e IA) para os campos deste cartão.
 const MISSING_FIELD: Record<string, Field> = {
@@ -146,6 +153,7 @@ const MISSING_FIELD: Record<string, Field> = {
   card_id: "method",
   purchase_date: "date",
   installments: "installments",
+  first_installment: "current",
 };
 const SOURCE_FIELD: Record<Field, string> = {
   amount: "amount_cents",
@@ -153,6 +161,7 @@ const SOURCE_FIELD: Record<Field, string> = {
   method: "method_id",
   date: "purchase_date",
   installments: "installments",
+  current: "first_installment",
 };
 
 export function parseAmountCents(text: string): number | null {
@@ -206,6 +215,7 @@ export function DraftCard({
   const descriptionRef = useRef<HTMLInputElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const installmentsRef = useRef<HTMLInputElement>(null);
+  const currentRef = useRef<HTMLInputElement>(null);
 
   const missingFields = missing
     .map((m) => MISSING_FIELD[m])
@@ -224,6 +234,7 @@ export function DraftCard({
     method: methodRef,
     date: dateRef,
     installments: installmentsRef,
+    current: currentRef,
   };
   const firstMissing = missingFields[0];
   // O meio dá para escolher no cartão curto; o resto pede o formulário.
@@ -239,6 +250,12 @@ export function DraftCard({
   const isIncome = values.kind === "entrada";
   const method = methods.find((m) => m.id === values.methodId);
   const isCash = method !== undefined && method.kind !== "credito";
+  const isOngoing =
+    !isIncome &&
+    !isCash &&
+    values.current !== undefined &&
+    Number(values.installments) >= 2;
+  const amountIs = values.amountIs ?? "parcela";
 
   // Lido uma vez por lista de grupos: salvar outro cartão não muda este.
   const lastScope = useMemo(
@@ -386,6 +403,9 @@ export function DraftCard({
     if (!isCash && installments > MAX_INSTALLMENTS) {
       return fail(`Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`);
     }
+    if (isOngoing && !validCurrent(values.current ?? "", installments)) {
+      return fail(`A parcela atual vai de 1 a ${installments}.`);
+    }
     if (scope.groupId && scope.shares.length === 0) {
       return fail(null); // O seletor já mostra "Marque quem participa."
     }
@@ -399,6 +419,9 @@ export function DraftCard({
           methodId: values.methodId,
           date: values.date,
           installments: isCash ? 1 : installments,
+          ...(isOngoing
+            ? { firstInstallment: Number(values.current), amountIs }
+            : {}),
           scope,
           categoryId,
         },
@@ -435,7 +458,8 @@ export function DraftCard({
           >
             {values.amount}
           </span>
-          ){group ? ` em ${group.name}` : ""}
+          {isOngoing && amountIs === "parcela" ? " por parcela" : ""})
+          {group ? ` em ${group.name}` : ""}
         </p>
         <SavedInvoice purchase={purchase} onOpen={onOpenInvoice} />
       </li>
@@ -518,7 +542,9 @@ export function DraftCard({
           )}
           {!isIncome && !isCash && cents !== null && count > 1 && (
             <span className={`${CHIP} border-parcelas text-parcelas`}>
-              {installmentLabel(cents, count)}
+              {!isOngoing
+                ? installmentLabel(cents, count)
+                : `parcela ${values.current || "?"} de ${count}${amountIs === "parcela" ? `, ${formatCents(cents)} cada` : ""}`}
             </span>
           )}
           {!isIncome && groups.length > 0 && (
@@ -659,6 +685,18 @@ export function DraftCard({
         </label>
       )}
       {!isIncome && !isCash && doubtHint("installments")}
+      {isOngoing && (
+        <OngoingFields
+          min={1}
+          count={count}
+          current={values.current ?? ""}
+          amountIs={amountIs}
+          onCurrent={(value) => set("current", value)}
+          onAmountIs={(value) => set("amountIs", value)}
+          currentRef={currentRef}
+          doubt={isMissing("current")}
+        />
+      )}
       {!isIncome && (
         <ScopePicker groups={groups} value={scope} onChange={changeScope} />
       )}

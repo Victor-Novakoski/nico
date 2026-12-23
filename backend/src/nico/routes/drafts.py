@@ -88,6 +88,10 @@ class DraftOut(BaseModel):
     person_id: str
     purchase_date: str
     installments: int
+    # Compra em andamento (decisão 016): a parcela atual; nulo é compra nova. Com
+    # "first_installment" em `missing`, a frase disse que está em andamento e falta qual é.
+    # O valor é o de cada parcela.
+    first_installment: int | None = None
     # Sugerida pelo histórico da pessoa e dos grupos dela; sources["category_id"] = "historico".
     category_id: str | None = None
     # Só de entrada: o dia em que se repete todo mês; nulo é uma vez só.
@@ -373,16 +377,24 @@ def _parse_text(
         return ParseOut(understood=False, drafts=[], fallback="form", fallback_kind="entrada")
     if parsed is None:
         if ai_enabled and cascade is not None:
-            return _parse_with_ai(
+            by_ai = _parse_with_ai(
                 text, cascade, conn, aliases, kinds, default_method_id, user, today
             )
+            if by_ai.understood:
+                return by_ai
+        # Ninguém leu a frase toda: aproveita o que as regras leram.
+        parsed = rules.parse_simple(text, aliases, today, partly=True)
+    if parsed is None:
         return ParseOut(understood=False, drafts=[], fallback="form")
     drafts = []
     for draft in parsed:
         segment = draft.segment
         method_id = draft.card_id
         from_default = False
-        if method_id is None and default_method_id in kinds:
+        ongoing = draft.ongoing_span is not None
+        # Parcela é do crédito: principal à vista não serve, a pessoa escolhe o cartão.
+        fits = not ongoing or kinds.get(default_method_id) == "credito"
+        if method_id is None and default_method_id in kinds and fits:
             method_id = default_method_id
             from_default = True
         kind = kinds.get(method_id) if method_id else None
@@ -396,7 +408,8 @@ def _parse_text(
         # Decisão 010: meio à vista não parcela; "Nx" na frase fica como dúvida.
         if kind in CASH_KINDS and installments > 1:
             installments = 1
-            missing.append("installments")
+            ongoing = False
+            missing = [m for m in missing if m != "first_installment"] + ["installments"]
         sources = {"amount_cents": "frase"} if draft.amount_cents else {}
         if draft.description:
             sources["description"] = "frase"
@@ -404,7 +417,7 @@ def _parse_text(
             sources["method_id"] = "padrao" if from_default else "frase"
         sources["person_id"] = "padrao"
         sources["purchase_date"] = "frase" if draft.date_said else "padrao"
-        has_times = _find_times(segment) is not None
+        has_times = ongoing or _find_times(segment) is not None
         sources["installments"] = "frase" if has_times and installments > 1 else "padrao"
         out = DraftOut(
             description=clean_merchant(draft.description),
@@ -414,10 +427,14 @@ def _parse_text(
             person_id=user.person_id,
             purchase_date=draft.purchase_date.isoformat(),
             installments=installments,
+            first_installment=draft.first_installment if ongoing else None,
             missing=missing,
             sources=sources,
         )
         out.spans = _find_spans(segment, draft.offset, out, aliases)
+        if ongoing:
+            start, end = draft.ongoing_span
+            out.spans.append(SpanOut(field="installments", start=start, end=end))
         drafts.append(out)
     _suggest_categories(drafts, conn, user.person_id)
     return ParseOut(understood=True, drafts=drafts, origin="rules")

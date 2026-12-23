@@ -8,7 +8,6 @@ import {
   getSettings,
   type Category,
   type GroupDetail,
-  type NewPurchase,
   type PaymentMethod,
   type Purchase,
   type PurchaseStatus,
@@ -27,6 +26,7 @@ import {
   categoriesForScope,
   hasCategory,
 } from "./CategoryPicker";
+import { OngoingFields, validCurrent, type AmountIs } from "./OngoingFields";
 import { RepeatMonthly } from "./RepeatMonthly";
 import { SavedInvoice, type OpenInvoice } from "./SavedInvoice";
 import {
@@ -38,12 +38,7 @@ import {
   type Scope,
 } from "./ScopePicker";
 
-export type QuickSaveInput = SaveInput & {
-  firstInstallment?: number;
-  amountIs?: NewPurchase["amount_is"];
-};
-
-type AmountIs = NonNullable<NewPurchase["amount_is"]>;
+export type QuickSaveInput = SaveInput;
 
 type Props = {
   personId: string | null;
@@ -200,7 +195,7 @@ export function QuickForm({
   const canBeOngoing = isCredit && Number.isInteger(count) && count >= 2;
   const isOngoing = canBeOngoing && ongoing;
   const first = Number(current);
-  const validFirst = Number.isInteger(first) && first >= 2 && first <= count;
+  const validFirst = validCurrent(current, count, 2);
 
   function resetOngoing() {
     setOngoing(false);
@@ -435,36 +430,14 @@ export function QuickForm({
             </label>
           )}
           {isOngoing && (
-            <>
-              <label className="flex flex-col gap-2 font-semibold">
-                Parcela atual
-                <Input
-                  type="number"
-                  min={2}
-                  max={count}
-                  value={current}
-                  onChange={(e) => setCurrent(e.target.value)}
-                />
-              </label>
-              <label className="flex flex-col gap-2 font-semibold">
-                O valor é
-                <Select
-                  value={amountIs}
-                  onChange={(e) => setAmountIs(e.target.value as AmountIs)}
-                >
-                  <option value="parcela">da parcela</option>
-                  <option value="total">total da compra</option>
-                </Select>
-              </label>
-              {validFirst && count <= MAX_INSTALLMENTS && (
-                <p className="m-0 text-sm text-muted-foreground">
-                  {first === count
-                    ? `Lança a parcela ${first}, em 1 fatura.`
-                    : `Lança as parcelas ${first} a ${count}, em ${count - first + 1} faturas.`}{" "}
-                  A parcela {first} entra na fatura aberta na data.
-                </p>
-              )}
-            </>
+            <OngoingFields
+              min={2}
+              count={count}
+              current={current}
+              amountIs={amountIs}
+              onCurrent={setCurrent}
+              onAmountIs={setAmountIs}
+            />
           )}
           <ScopePicker groups={groups} value={scope} onChange={changeScope} />
           <CategoryPicker

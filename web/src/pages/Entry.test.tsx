@@ -196,6 +196,27 @@ describe("Entry", () => {
     );
   });
 
+  it("parcela já iniciada na frase vai no POST como valor da parcela", async () => {
+    const fn = mockApi({
+      understood: true,
+      drafts: [{ ...DRAFT, installments: 10, first_installment: 9 }],
+      origin: "rules",
+    });
+    await typeAndParse("mercado 120, 9 de 10");
+    await screen.findByText(/parcela 9 de 10/);
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await screen.findByText(/por parcela/);
+    const post = fn.mock.calls.find(
+      ([path, init]) => path === "/api/purchases" && init?.method === "POST",
+    );
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      total_cents: 12000,
+      installments: 10,
+      first_installment: 9,
+      amount_is: "parcela",
+    });
+  });
+
   it("sem rascunhos abre o formulário com o texto na descrição", async () => {
     mockApi({ understood: false, drafts: [] });
     await typeAndParse("comprei uma coisa ontem");

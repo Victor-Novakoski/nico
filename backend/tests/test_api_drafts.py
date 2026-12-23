@@ -55,6 +55,7 @@ def test_simple_sentence_with_alias(logged_client):
             "installments": 3,
             "category_id": None,
             "recurring_day": None,
+            "first_installment": None,
             "missing": [],
             "sources": {
                 "amount_cents": "frase",
@@ -221,3 +222,34 @@ def test_card_machine_prefix_removed_and_history_suggests_category(logged_client
     assert draft["description"] == "Padaria Sol"
     assert draft["category_id"] == bakery
     assert draft["sources"]["category_id"] == "historico"
+
+
+def test_ongoing_parcels_do_not_fall_on_a_cash_default(logged_client):
+    pix = create_method(logged_client, "Pix", "pix")
+    changed = logged_client.patch("/api/me/settings", json={"default_method_id": pix["id"]})
+    assert changed.status_code == 200
+    card = create_method(logged_client, "Cartão Azul", "credito", alias="azul")
+    text = "Tênis 450, 9 de 10"
+    [draft] = parse(logged_client, text)["drafts"]
+    assert (draft["first_installment"], draft["installments"]) == (9, 10)
+    assert (draft["amount_cents"], draft["method_id"]) == (45000, None)
+    assert draft["missing"] == ["method_id"]
+    span = next(s for s in draft["spans"] if s["field"] == "installments")
+    assert text[span["start"] : span["end"]] == "9 de 10"
+
+    [draft] = parse(logged_client, "Tênis 450, 9 de 10 no azul")["drafts"]
+    assert (draft["method_id"], draft["missing"]) == (card["id"], [])
+
+    # À vista não parcela (decisão 010): fica a dúvida.
+    [draft] = parse(logged_client, "Tênis 450, 9 de 10 no pix")["drafts"]
+    assert (draft["first_installment"], draft["installments"]) == (None, 1)
+    assert draft["missing"] == ["installments"]
+
+
+def test_what_was_read_is_kept_when_a_piece_is_not(logged_client):
+    body = parse(logged_client, "50 no mercado, 15 pães 20")
+    assert (body["understood"], body["fallback"]) == (True, None)
+    first, second = body["drafts"]
+    assert (first["description"], first["amount_cents"]) == ("mercado", 5000)
+    assert (second["description"], second["amount_cents"]) == ("15 pães 20", 0)
+    assert "amount_cents" in second["missing"]

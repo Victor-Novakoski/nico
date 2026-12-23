@@ -270,6 +270,8 @@ export type Draft = {
   person_id: string;
   purchase_date: string;
   installments: number;
+  // Compra em andamento: a parcela atual; o valor é o de cada parcela.
+  first_installment?: number | null;
   missing: string[];
   sources: DraftSources;
   spans?: DraftSpan[];
