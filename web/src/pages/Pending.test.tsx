@@ -177,6 +177,26 @@ describe("Pending", () => {
     );
   });
 
+  it("Apagar gasto confirma, apaga e atualiza a contagem", async () => {
+    const fn = mockApi(undefined, {
+      "DELETE /api/purchases/b": () => new Response(null, { status: 204 }),
+    });
+    const onCountChange = vi.fn();
+    render(<Pending onCountChange={onCountChange} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Pão/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Apagar gasto" }));
+    const deletes = () =>
+      fn.mock.calls.filter(([, init]) => init?.method === "DELETE");
+    expect(deletes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sim, apagar" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Pão")).not.toBeInTheDocument(),
+    );
+    expect(deletes()).toHaveLength(1);
+    expect(screen.getByText("Mercado")).toBeInTheDocument();
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1));
+  });
+
   it("Está certo confere direto da lista, mandando só o status", async () => {
     const fn = mockApi(undefined, {
       "PATCH /api/purchases/b": () =>

@@ -289,13 +289,21 @@ export function App() {
           )}
           {monthView === "invoice" && (
             <Invoice
+              personId={state.personId}
+              onPurchaseChanged={() => setCountVersion((v) => v + 1)}
               tabs={monthTabs}
               key={invoiceTarget ? "target" : "current"}
               target={invoiceTarget}
               onPendingSaved={() => setPendingCount((n) => n + 1)}
             />
           )}
-          {monthView === "cash" && <CashMonth tabs={monthTabs} />}
+          {monthView === "cash" && (
+            <CashMonth
+              personId={state.personId}
+              onPurchaseChanged={() => setCountVersion((v) => v + 1)}
+              tabs={monthTabs}
+            />
+          )}
           {monthView === "categories" && <MonthSummary tabs={monthTabs} />}
           {monthView === "bills" && (
             <Bills

@@ -386,6 +386,17 @@ export function listPurchases(status?: PurchaseStatus): Promise<Purchase[]> {
   return apiFetch<Purchase[]>(`/api/purchases${query}`);
 }
 
+export function getPurchase(id: string): Promise<Purchase> {
+  return apiFetch<Purchase>(`/api/purchases/${encodeURIComponent(id)}`);
+}
+
+/** Apaga a compra inteira, com todas as parcelas. */
+export function deletePurchase(id: string): Promise<void> {
+  return apiFetch<void>(`/api/purchases/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
 export function updatePurchase(
   id: string,
   data: PurchasePatch,

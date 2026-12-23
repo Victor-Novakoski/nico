@@ -1,10 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { MAX_INSTALLMENTS } from "@/lib/limits";
 import { formatCents } from "@/lib/money";
-import { MONTHS } from "@/lib/period";
+import { isOngoing, remaining } from "@/lib/purchase";
 import {
   ApiError,
   getGroup,
@@ -15,85 +12,18 @@ import {
   type GroupDetail,
   type PaymentMethod,
   type Purchase,
-  type PurchaseInstallment,
-  type PurchasePatch,
-  type PurchaseShare,
 } from "../api";
-import { parseAmountCents } from "../components/DraftCard";
-import { ScopePicker, type Scope } from "../components/ScopePicker";
+import { PurchaseForm } from "../components/PurchaseForm";
+import { PurchaseInvoices } from "../components/PurchaseInvoices";
 
 type Props = { personId?: string | null; onCountChange?: (n: number) => void };
 
 const LEFT_GROUP = "alguém que saiu do grupo";
 
-type Draft = {
-  description: string;
-  value: string;
-  date: string;
-  methodId: string;
-  installments: string;
-  // Só usado em compra que já estava em andamento.
-  first: string;
-  // Null: a pessoa não mexeu no escopo, e ele não vai no PATCH.
-  scope: Scope | null;
-};
-
 function errorMessage(err: unknown): string {
   return err instanceof ApiError
     ? err.message
     : "Sem conexão com o servidor. Tente de novo.";
-}
-
-function sameShares(a: PurchaseShare[], b: PurchaseShare[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((x) =>
-    b.some((y) => y.person_id === x.person_id && y.weight === x.weight),
-  );
-}
-
-function toDraft(p: Purchase): Draft {
-  return {
-    description: p.description,
-    value: (p.total_cents / 100).toFixed(2).replace(".", ","),
-    date: p.purchase_date,
-    methodId: p.payment_method_id,
-    installments: String(p.installments),
-    first: String(p.first_installment ?? 1),
-    scope: null,
-  };
-}
-
-// Compra lançada a partir de uma parcela do meio (decisão 016).
-function isOngoing(p: Purchase): boolean {
-  return (p.first_installment ?? 1) > 1;
-}
-
-function remaining(p: Purchase): string {
-  const first = p.first_installment!;
-  return first === p.installments
-    ? `parcela ${first} de ${p.installments}`
-    : `parcelas ${first} a ${p.installments}`;
-}
-
-function invoicesText(list: PurchaseInstallment[]): string {
-  const sorted = [...list].sort((a, b) => a.number - b.number);
-  const first = sorted[0];
-  const last = sorted[sorted.length - 1];
-  const month = ({ invoice }: PurchaseInstallment) =>
-    `${MONTHS[invoice.month - 1]} de ${invoice.year}`;
-  return first === last
-    ? `Parcela ${first.number} na fatura de ${month(first)}.`
-    : `Parcela ${first.number} na fatura de ${month(first)}; parcela ${last.number} na de ${month(last)}.`;
-}
-
-function Invoices({ purchase }: { purchase: Purchase }) {
-  if (!isOngoing(purchase) || purchase.installments_list.length === 0)
-    return null;
-  return (
-    <p className="m-0 text-sm text-muted-foreground">
-      {invoicesText(purchase.installments_list)}
-    </p>
-  );
 }
 
 function formatDate(iso: string): string {
@@ -120,7 +50,6 @@ export function Pending({ personId = null, onCountChange }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   // Erro do "Está certo" direto na lista, no cartão em que aconteceu.
@@ -197,81 +126,21 @@ export function Pending({ personId = null, onCountChange }: Props) {
 
   function open(p: Purchase) {
     setEditingId(p.id);
-    setDraft(toDraft(p));
     setEditError(null);
   }
 
   function close() {
     setEditingId(null);
-    setDraft(null);
     setEditError(null);
   }
 
-  function buildPatch(p: Purchase, d: Draft): PurchasePatch | string {
-    const cents = parseAmountCents(d.value);
-    if (cents === null || cents <= 0) return "Informe um valor válido.";
-    const installments = Number(d.installments);
-    if (!Number.isInteger(installments) || installments < 1)
-      return "Informe um número de parcelas válido.";
-    if (installments > MAX_INSTALLMENTS)
-      return `Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`;
-    const first = Number(d.first);
-    if (
-      isOngoing(p) &&
-      (!Number.isInteger(first) || first < 1 || first > installments)
-    )
-      return `A parcela atual vai de 1 a ${installments}.`;
-    if (!d.description.trim()) return "Informe a descrição.";
-    if (!d.date) return "Informe a data.";
-    const patch: PurchasePatch = {};
-    if (d.description.trim() !== p.description)
-      patch.description = d.description.trim();
-    if (cents !== p.total_cents) patch.total_cents = cents;
-    if (d.date !== p.purchase_date) patch.purchase_date = d.date;
-    if (d.methodId !== p.payment_method_id)
-      patch.payment_method_id = d.methodId;
-    if (installments !== p.installments) patch.installments = installments;
-    if (isOngoing(p) && first !== p.first_installment)
-      patch.first_installment = first;
-    const scope = d.scope;
-    if (scope) {
-      if (scope.groupId !== null && scope.shares.length === 0)
-        return "Marque quem participa.";
-      if (scope.groupId !== (p.group_id ?? null)) {
-        patch.group_id = scope.groupId;
-        if (scope.groupId !== null) patch.shares = scope.shares;
-      } else if (
-        scope.groupId !== null &&
-        !sameShares(scope.shares, p.shares)
-      ) {
-        patch.shares = scope.shares;
-      }
-    }
-    return patch;
-  }
-
-  async function submit(p: Purchase, confirm: boolean) {
-    if (!draft) return;
-    // Quem só confere manda só o status, nada do que está na tela.
-    const patch = canEdit(p) ? buildPatch(p, draft) : {};
-    if (typeof patch === "string") {
-      setEditError(patch);
-      return;
-    }
-    if (confirm) patch.status = "conferido";
-    if (Object.keys(patch).length === 0) {
-      close();
-      return;
-    }
+  /** Quem só confere manda só o status. */
+  async function confirmOnly(p: Purchase) {
     setSaving(true);
     setEditError(null);
     try {
-      const updated = await updatePurchase(p.id, patch);
-      setItems((list) =>
-        confirm
-          ? list.filter((i) => i.id !== p.id)
-          : list.map((i) => (i.id === p.id ? updated : i)),
-      );
+      await updatePurchase(p.id, { status: "conferido" });
+      setItems((list) => list.filter((i) => i.id !== p.id));
       close();
     } catch (err) {
       setEditError(errorMessage(err));
@@ -290,10 +159,6 @@ export function Pending({ personId = null, onCountChange }: Props) {
       setRowError({ id: p.id, message: errorMessage(err) });
     }
     setSaving(false);
-  }
-
-  function set<K extends keyof Draft>(key: K, value: Draft[K]) {
-    setDraft((d) => (d ? { ...d, [key]: value } : d));
   }
 
   return (
@@ -343,7 +208,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
               key={p.id}
               className="rounded-[22px] border border-border bg-card p-[18px] text-card-foreground"
             >
-              {editingId === p.id && draft && !canEdit(p) ? (
+              {editingId === p.id && !canEdit(p) ? (
                 <div className="flex flex-col gap-2">
                   <h2 className="m-0 font-display text-lg">{p.description}</h2>
                   <dl className="m-0 flex flex-col gap-1">
@@ -380,7 +245,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                       </>
                     )}
                   </dl>
-                  <Invoices purchase={p} />
+                  <PurchaseInvoices purchase={p} />
                   {editError && (
                     <p role="alert" className="m-0 text-destructive">
                       {editError}
@@ -390,7 +255,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                     type="button"
                     size="lg"
                     disabled={saving}
-                    onClick={() => submit(p, true)}
+                    onClick={() => void confirmOnly(p)}
                   >
                     Conferir
                   </Button>
@@ -403,127 +268,25 @@ export function Pending({ personId = null, onCountChange }: Props) {
                     Cancelar
                   </Button>
                 </div>
-              ) : editingId === p.id && draft ? (
-                <form
-                  className="flex flex-col gap-2"
-                  onSubmit={(e: FormEvent) => {
-                    e.preventDefault();
-                    submit(p, false);
+              ) : editingId === p.id ? (
+                <PurchaseForm
+                  purchase={p}
+                  methods={methods}
+                  groups={canEditScope(p) ? groups : []}
+                  onSaved={(updated, confirmed) => {
+                    setItems((list) =>
+                      confirmed
+                        ? list.filter((i) => i.id !== p.id)
+                        : list.map((i) => (i.id === p.id ? updated : i)),
+                    );
+                    close();
                   }}
-                >
-                  <label htmlFor={`desc-${p.id}`} className="font-semibold">
-                    Descrição
-                  </label>
-                  <Input
-                    id={`desc-${p.id}`}
-                    value={draft.description}
-                    onChange={(e) => set("description", e.target.value)}
-                  />
-                  <label htmlFor={`value-${p.id}`} className="font-semibold">
-                    {isOngoing(p) ? "Valor que falta (R$)" : "Valor (R$)"}
-                  </label>
-                  <Input
-                    id={`value-${p.id}`}
-                    inputMode="decimal"
-                    value={draft.value}
-                    onChange={(e) => set("value", e.target.value)}
-                  />
-                  <label htmlFor={`date-${p.id}`} className="font-semibold">
-                    Data
-                  </label>
-                  <Input
-                    id={`date-${p.id}`}
-                    type="date"
-                    value={draft.date}
-                    onChange={(e) => set("date", e.target.value)}
-                  />
-                  <label htmlFor={`method-${p.id}`} className="font-semibold">
-                    Meio de pagamento
-                  </label>
-                  <Select
-                    id={`method-${p.id}`}
-                    value={draft.methodId}
-                    onChange={(e) => set("methodId", e.target.value)}
-                  >
-                    {methods.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <label htmlFor={`inst-${p.id}`} className="font-semibold">
-                    Parcelas
-                  </label>
-                  <Input
-                    id={`inst-${p.id}`}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={MAX_INSTALLMENTS}
-                    value={draft.installments}
-                    onChange={(e) => set("installments", e.target.value)}
-                  />
-                  {isOngoing(p) && (
-                    <>
-                      <label
-                        htmlFor={`first-${p.id}`}
-                        className="font-semibold"
-                      >
-                        Parcela atual
-                      </label>
-                      <Input
-                        id={`first-${p.id}`}
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        max={draft.installments}
-                        value={draft.first}
-                        onChange={(e) => set("first", e.target.value)}
-                      />
-                      <Invoices purchase={p} />
-                    </>
-                  )}
-                  {canEditScope(p) && (
-                    <ScopePicker
-                      groups={groups}
-                      value={
-                        draft.scope ?? { groupId: p.group_id, shares: p.shares }
-                      }
-                      onChange={(scope) => set("scope", scope)}
-                    />
-                  )}
-                  {editError && (
-                    <p role="alert" className="m-0 text-destructive">
-                      {editError}
-                    </p>
-                  )}
-                  <Button
-                    type="button"
-                    size="lg"
-                    disabled={saving}
-                    onClick={() => submit(p, true)}
-                  >
-                    Conferir
-                  </Button>
-                  <div className="flex gap-2">
-                    <Button
-                      type="submit"
-                      variant="outline"
-                      className="flex-1"
-                      disabled={saving}
-                    >
-                      Salvar
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="flex-1"
-                      onClick={close}
-                    >
-                      Cancelar
-                    </Button>
-                  </div>
-                </form>
+                  onDeleted={() => {
+                    setItems((list) => list.filter((i) => i.id !== p.id));
+                    close();
+                  }}
+                  onCancel={close}
+                />
               ) : (
                 <div className="flex flex-col gap-3.5">
                   <div className="flex items-start justify-between gap-3">
