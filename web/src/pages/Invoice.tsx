@@ -176,7 +176,7 @@ export function Invoice({
           </label>
           <Select
             id="invoice-card"
-            className="h-11 w-auto max-w-full rounded-full border-meio bg-transparent px-3.5 text-[15px] text-meio"
+            className="inline-flex h-11 w-auto max-w-full rounded-full border-meio bg-transparent px-3.5 text-[15px] text-meio"
             value={cardId}
             onChange={(e) => changeCard(e.target.value)}
           >

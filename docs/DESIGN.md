@@ -19,6 +19,7 @@ Seguir a prancheta é seguir a estrutura, não só cor e fonte: compare a imagem
 - **Lançar:** a frase é a tela. Campo grande sem rótulo à vista, cartões curtos para o que foi entendido e um botão só para salvar; o formulário abre em "Ajustar" ou "Lançar na mão", sempre com jeito de fechar.
 - **Mês:** mês grande com o ano ao lado, abas em texto que rolam de lado, um número grande com os centavos menores e listas sem caixa, separadas por um traço. As peças comuns estão em [`MonthParts.tsx`](../web/src/components/MonthParts.tsx).
 - **Conferir:** um cartão por gasto, com "Ajustar" e "Está certo".
+- **Menus de escolha:** o `select` nativo, vestido em `index.css` (`appearance: base-select`) com as cores do tema. Não use `appearance-none` nele: a lista volta a ser a do navegador. Sem suporte, a caixa fica no visual do app e a lista é a do aparelho.
 - Cartão com fundo e borda só para o que pede ação ou atenção.
 
 ## Temas

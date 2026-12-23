@@ -249,3 +249,94 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* Menus de escolha: o select nativo com o visual do tema, fechado e aberto. */
+@supports (appearance: base-select) {
+  @layer base {
+    select,
+    ::picker(select) {
+      appearance: base-select;
+    }
+
+    select {
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    select::picker-icon {
+      content: "";
+      flex: none;
+      width: 0.45rem;
+      height: 0.45rem;
+      margin: 0 0.15rem 0.2rem 0;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      rotate: 45deg;
+      opacity: 0.7;
+    }
+
+    select:open::picker-icon {
+      margin-bottom: -0.2rem;
+      rotate: 225deg;
+    }
+
+    ::picker(select) {
+      min-width: max(anchor-size(width), 11rem);
+      max-width: calc(100vw - 2rem);
+      max-height: min(22rem, 60dvh);
+      margin-block: 0.375rem;
+      padding: 0.375rem;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: 0.9375rem;
+      font-weight: 400;
+      box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+    }
+
+    option {
+      min-height: 2.75rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.625rem;
+      color: var(--text);
+      white-space: normal;
+      cursor: pointer;
+    }
+
+    option:is(:hover, :focus-visible) {
+      outline: none;
+      background: var(--line);
+    }
+
+    option:checked {
+      font-weight: 600;
+    }
+
+    option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--valor);
+    }
+  }
+}
+
+/* Navegador sem isso: a caixa fica no visual do app e a lista é a do aparelho. */
+@supports not (appearance: base-select) {
+  select {
+    appearance: none;
+    padding-inline-end: 2.25rem;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      right 1.15rem center,
+      right 0.85rem center;
+    background-size: 0.3rem 0.3rem;
+    background-repeat: no-repeat;
+  }
+}
