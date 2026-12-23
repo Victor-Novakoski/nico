@@ -902,6 +902,69 @@ export function createIncome(data: NewIncome): Promise<Income> {
   });
 }
 
+export type IncomePatch = Partial<
+  Pick<Income, "description" | "amount_cents" | "received_on" | "status">
+>;
+
+export function updateIncome(id: string, patch: IncomePatch): Promise<Income> {
+  return apiFetch<Income>(`/api/incomes/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteIncome(id: string): Promise<void> {
+  return apiFetch<void>(`/api/incomes/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export type RecurringIncome = {
+  id: string;
+  name: string;
+  day: number;
+  // null: varia todo mês.
+  amount_cents: number | null;
+  active: boolean;
+  // O valor fixo ou, se varia, a estimativa pelos últimos meses.
+  suggested_cents: number | null;
+};
+
+export type NewRecurringIncome = Pick<
+  RecurringIncome,
+  "name" | "day" | "amount_cents"
+>;
+
+export function listRecurringIncomes(): Promise<RecurringIncome[]> {
+  return apiFetch<RecurringIncome[]>("/api/incomes/recurring");
+}
+
+export function createRecurringIncome(
+  data: NewRecurringIncome,
+): Promise<RecurringIncome> {
+  return apiFetch<RecurringIncome>("/api/incomes/recurring", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateRecurringIncome(
+  id: string,
+  patch: Partial<NewRecurringIncome>,
+): Promise<RecurringIncome> {
+  return apiFetch<RecurringIncome>(
+    `/api/incomes/recurring/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(patch) },
+  );
+}
+
+/** Para de aparecer nos meses seguintes; o que já entrou continua. */
+export function closeRecurringIncome(id: string): Promise<void> {
+  return apiFetch<void>(`/api/incomes/recurring/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
 export type MonthCard = {
   payment_method_id: string;
   name: string;
