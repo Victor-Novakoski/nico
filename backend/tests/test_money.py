@@ -20,6 +20,13 @@ from nico.money import format_brl, parse_brl
         ("0", 0),
         ("  42  ", 4200),
         ("1.234.567,89", 123456789),
+        ("50 mil", 5000000),
+        ("2,5 mil", 250000),
+        ("2.5 mil", 250000),
+        ("R$ 3 mil", 300000),
+        ("3mil reais", 300000),
+        ("3 mil e 500", 350000),
+        ("3 mil e quinhentos reais", 350000),
     ],
 )
 def test_parse_accepted(text, cents):
@@ -38,6 +45,9 @@ def test_parse_accepted(text, cents):
         "R$",
         "reais",
         "1,234",
+        "50 milhões",
+        "3 mil 500",
+        "1.500 mil",
         "1,234.56",
         "1.234.56",
         "12.50",
