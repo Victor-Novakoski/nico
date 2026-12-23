@@ -1,6 +1,7 @@
 """Entende frases curtas de gasto sem IA (decisão 007).
 
-Lógica pura, só stdlib. Reutiliza `parse_brl`, `parse_date_pt` e `match_card`.
+Lógica pura, só stdlib. Reutiliza `parse_brl`, `parse_date_pt`, `match_card` e a leitura de
+valor por extenso (`spelled`).
 Na dúvida (valor ausente ou ambíguo, data inválida), devolve `None`: a frase vai
 para o formulário ou para a IA.
 """
@@ -14,12 +15,22 @@ from datetime import date
 from nico.aliases import match_card, normalize
 from nico.dates import parse_date_pt
 from nico.money import parse_brl
+from nico.spelled import (
+    digit_goes_on_in_words,
+    find_spelled,
+    find_spelled_times,
+    has_spelled_day,
+)
 
 _INSTALLMENT_RE = re.compile(r"\b(\d{1,2})\s*x\b", re.IGNORECASE)
 _PARCEL_RE = re.compile(r"\bparcela\s+(\d{1,2})\s*/\s*(\d{1,2})(?![\d/])", re.IGNORECASE)
 _SLASH_RE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
 _WORD_DATE_RE = re.compile(r"\b(?:hoje|ontem|anteontem)\b", re.IGNORECASE)
 _DAY_RE = re.compile(r"\bdia\s+\d{1,2}\b", re.IGNORECASE)
+# "3x de vinte": o valor pode ser o da parcela, não o total.
+_PER_PARCEL_RE = re.compile(r"(?:\d\s*x|\bvezes)\s+de\b", re.IGNORECASE)
+_LOOSE_TIMES_RE = re.compile(r"\bvezes\b", re.IGNORECASE)
+_TRAILING_EM_RE = re.compile(r"\bem\s+$", re.IGNORECASE)
 _MONEY_RE = re.compile(r"^(?:r\$)?\d[\d.]*(?:,\d+)?$", re.IGNORECASE)
 _EDGE_CHARS = ".,;:!?-_\"'()[]{}"
 FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", "e"}
@@ -61,13 +72,18 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         return None
 
     times = _INSTALLMENT_RE.findall(rest)
-    if len(times) > 1:
+    spelled_times = find_spelled_times(rest)
+    if len(times) + len(spelled_times) > 1:
         return None
     if times:
         installments = int(times[0])
         if installments < 1:
             return None
         rest = _INSTALLMENT_RE.sub(" ", rest)
+    if spelled_times:
+        [spoken] = spelled_times
+        installments = spoken.count
+        rest = _TRAILING_EM_RE.sub("", rest[: spoken.start]) + " " + rest[spoken.end :]
 
     date_hits = (
         len(_SLASH_RE.findall(rest)) + len(_WORD_DATE_RE.findall(rest)) + len(_DAY_RE.findall(rest))
@@ -91,7 +107,11 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
                 if re.search(rf"(?<!\w){re.escape(alias_norm)}(?!\w)", normalized_rest):
                     card_words.update(alias_norm.split())
 
-    tokens = [t for t in rest.split() if normalize(t) not in card_words]
+    tokens = rest.split()
+    spelled_text = _spelled_text(tokens, card_words)
+    if digit_goes_on_in_words(spelled_text):
+        return None
+    tokens = [t for t in tokens if normalize(t) not in card_words]
     amount_cents = None
     description_tokens: list[str] = []
     index = 0
@@ -113,6 +133,18 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         else:
             description_tokens.append(tokens[index])
         index += 1
+    if amount_cents is None:
+        # Sem valor em algarismos: tenta o valor por extenso.
+        if (
+            (installments > 1 and _PER_PARCEL_RE.search(segment))
+            or _LOOSE_TIMES_RE.search(spelled_text)  # "cinquenta reais vezes dois"
+            or (not date_hits and has_spelled_day(spelled_text))
+        ):
+            return None
+        spelled = _spelled_amount(spelled_text)
+        if spelled is None:
+            return None
+        amount_cents, description_tokens = spelled
     if not amount_cents:
         return None
 
@@ -135,6 +167,26 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         installments=installments,
         missing=missing,
     )
+
+
+def _spelled_text(tokens: list[str], card_words: set[str]) -> str:
+    """A frase para ler valor por extenso. Nome de cartão vira vírgula: separa o que veio
+    antes e depois, sem juntar os dois num número só."""
+    return " ".join("," if normalize(t) in card_words else t for t in tokens)
+
+
+def _spelled_amount(text: str) -> tuple[int, list[str]] | None:
+    """O único valor por extenso e as palavras que sobram para a descrição."""
+    found = find_spelled(text)
+    if len(found) != 1:
+        return None
+    [amount] = found
+    kept = [
+        word.group()
+        for word in re.finditer(r"\S+", text)
+        if word.group() != "," and (word.end() <= amount.start or word.start() >= amount.end)
+    ]
+    return amount.cents, kept
 
 
 # Entrada de dinheiro (renda): verbo + valor + descrição, sem cartão nem parcelas.
@@ -172,6 +224,9 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
     tokens = rest.split()
     if not any(normalize(t.strip(_EDGE_CHARS)) in _INCOME_VERBS for t in tokens):
         return None
+    spelled_text = " ".join(tokens)
+    if digit_goes_on_in_words(spelled_text):
+        return None
     amount_cents = None
     description_tokens: list[str] = []
     index = 0
@@ -192,6 +247,13 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
         else:
             description_tokens.append(tokens[index])
         index += 1
+    if amount_cents is None:
+        if not date_hits and has_spelled_day(spelled_text):
+            return None
+        spelled = _spelled_amount(spelled_text)
+        if spelled is None:
+            return None
+        amount_cents, description_tokens = spelled
     if not amount_cents:
         return None
 

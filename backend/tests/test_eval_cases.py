@@ -7,6 +7,7 @@ import pytest
 from nico.ai.prompt import ExtractionContext
 from nico.eval_cases import EvalCase, load_cases, to_context
 from nico.money import parse_brl
+from nico.spelled import find_spelled
 
 EXAMPLES = Path(__file__).parents[2] / "evals/examples/frases.jsonl"
 
@@ -71,7 +72,7 @@ def test_to_context(cases):
 
 def test_expected_amounts_appear_in_text(cases):
     for case in cases:
-        found = set()
+        found = {amount.cents for amount in find_spelled(case.text)}
         for match in _AMOUNT_RE.finditer(case.text):
             try:
                 found.add(parse_brl(match.group()))

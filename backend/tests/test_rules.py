@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from nico.rules import Draft, parse_simple
 
 TODAY = date(2026, 11, 25)
@@ -85,3 +87,55 @@ def test_ambiguous_card_marks_missing():
     aliases = {"azul": "card-a", "roxo": "card-b"}
     drafts = parse_simple("10 pão azul roxo", aliases, TODAY)
     assert drafts[0].card_id is None
+
+
+@pytest.mark.parametrize(
+    ("text", "description", "cents", "card", "installments"),
+    [
+        ("cento e vinte no mercado no cartão azul", "mercado", 12000, "card-b", 1),
+        ("mercado doze e cinquenta no cartão azul", "mercado", 1250, "card-b", 1),
+        ("mercado doze e cinquenta roxinho", "mercado", 1250, "card-a", 1),
+        ("gastei cinquenta reais de gasolina", "gasolina", 5000, None, 1),
+        ("doze reais e cinquenta centavos de pão no débito", "pão", 1250, "card-c", 1),
+        ("sofá mil e duzentos reais em três vezes no roxinho", "sofá", 120000, "card-a", 3),
+        ("120 sofá em três vezes", "sofá", 12000, None, 3),
+        ("cem reais de tênis 2x", "tênis", 10000, None, 2),
+        ("12 dois cafés", "dois cafés", 1200, None, 1),
+    ],
+)
+def test_spelled_amount_and_times(text, description, cents, card, installments):
+    draft = one(text)
+    assert (draft.description, draft.amount_cents, draft.card_id, draft.installments) == (
+        description,
+        cents,
+        card,
+        installments,
+    )
+
+
+def test_spelled_amount_with_relative_date():
+    assert one("vinte reais de pizza ontem").purchase_date == date(2026, 11, 24)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "dez pães no cartão azul",
+        "dois e cinquenta de pão e três de leite",
+        "12 e cinquenta de pão",
+        "15 reais e cinquenta centavos",
+        "cem e cinquenta de pão",
+        "cinquenta reais de pizza dia dez",
+        "sofá cem reais 2x em três vezes",
+        "sofá cem reais em três vezes em três vezes",
+        "sofá em três vezes de cem reais",
+        "sofá 3x de cem reais",
+        "cem reais parcela 2/3",
+        "cinquenta reais vezes dois",
+        "três vezes dez reais",
+        "dois ou três reais de bala",
+        "doze reais cartão azul cinquenta centavos",
+    ],
+)
+def test_spelled_in_doubt_returns_none(text):
+    assert parse_simple(text, ALIASES, TODAY) is None
