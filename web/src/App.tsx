@@ -281,8 +281,8 @@ export function App() {
               tabs={monthTabs}
               period={period}
               onPeriodChange={setPeriod}
-              onOpenInvoice={(cardId) => {
-                setInvoiceTarget({ cardId, period });
+              onOpenInvoice={(cardId, at) => {
+                setInvoiceTarget({ cardId, period: at ?? period });
                 setMonthView("invoice");
               }}
               onOpenBills={() => setMonthView("bills")}

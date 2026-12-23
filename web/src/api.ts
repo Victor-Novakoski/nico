@@ -999,6 +999,17 @@ export type MonthCard = {
   status: "aberta" | "fechada";
 };
 
+// Compras do mês cuja 1ª parcela cai numa fatura de mês posterior.
+export type BoughtLater = {
+  payment_method_id: string;
+  name: string;
+  year: number;
+  month: number;
+  due_date: string;
+  count: number;
+  total_cents: number;
+};
+
 export type MonthSummary = {
   year: number;
   month: number;
@@ -1008,6 +1019,7 @@ export type MonthSummary = {
   by_source: { cards: number; bills: number; cash: number };
   // Cartões e contas trazem o valor cheio, o que é cobrado.
   cards: MonthCard[];
+  bought_later: BoughtLater[];
   bills: { paid_count: number; count: number; total_cents: number };
   income: {
     received_cents: number;

@@ -25,6 +25,7 @@ const SUMMARY: MonthSummary = {
   estimated: false,
   by_source: { cards: 60000, bills: 30000, cash: 10000 },
   cards: CARDS,
+  bought_later: [],
   bills: { paid_count: 2, count: 4, total_cents: 45000 },
   income: {
     received_cents: 300000,
@@ -162,6 +163,45 @@ describe("MonthOverview", () => {
     expect(screen.getByText("2 de 4 pagas")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /2 de 4 pagas/ }));
     expect(onOpenBills).toHaveBeenCalledTimes(1);
+  });
+
+  it("mostra o que vence depois e abre a fatura certa", async () => {
+    const item = { year: 2026, month: 12, due_date: "2026-12-01" };
+    const { onOpenInvoice } = setup({
+      ...SUMMARY,
+      bought_later: [
+        {
+          ...item,
+          payment_method_id: "m1",
+          name: "Cartão Azul",
+          count: 1,
+          total_cents: 5000,
+        },
+        {
+          ...item,
+          payment_method_id: "m2",
+          name: "Cartão Verde",
+          count: 3,
+          total_cents: 12000,
+        },
+      ],
+    });
+    const list = await screen.findByRole("list", {
+      name: "Comprado neste mês, vence depois",
+    });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("1 gasto · vence 01/12");
+    expect(items[0]).toHaveTextContent(/R\$\s50,00/);
+    expect(items[1]).toHaveTextContent("3 gastos · vence 01/12");
+    expect(items[1]).toHaveTextContent(/R\$\s120,00/);
+    fireEvent.click(screen.getByRole("button", { name: /Cartão Verde/ }));
+    expect(onOpenInvoice).toHaveBeenCalledWith("m2", { year: 2026, month: 12 });
+  });
+
+  it("esconde o que vence depois quando não há nada", async () => {
+    setup();
+    await screen.findByRole("list", { name: "Cartões" });
+    expect(screen.queryByText("Comprado neste mês, vence depois")).toBeNull();
   });
 
   it("troca de mês e não mostra dados do mês anterior", async () => {
