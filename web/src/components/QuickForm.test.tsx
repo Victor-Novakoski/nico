@@ -138,6 +138,54 @@ describe("QuickForm", () => {
     expect(screen.queryByLabelText("Parcelas")).toBeNull();
   });
 
+  it("48 parcelas passam", async () => {
+    mockSettings(null);
+    const { onSave } = setup();
+    fill("10", "tv");
+    fireEvent.change(method$(), { target: { value: "m1" } });
+    fireEvent.change(screen.getByLabelText("Parcelas"), {
+      target: { value: "48" },
+    });
+    pendente();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ installments: 48 }),
+      "pendente",
+    );
+  });
+
+  it("49 parcelas mostram a mensagem e não saem", () => {
+    mockSettings(null);
+    const { onSave } = setup();
+    fill("10", "tv");
+    fireEvent.change(method$(), { target: { value: "m1" } });
+    fireEvent.change(screen.getByLabelText("Parcelas"), {
+      target: { value: "49" },
+    });
+    pendente();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Parcelas vão de 1 a 48.",
+    );
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("meio à vista não é barrado pelo teto", async () => {
+    mockSettings(null);
+    const { onSave } = setup();
+    fill("10", "pão");
+    fireEvent.change(method$(), { target: { value: "m1" } });
+    fireEvent.change(screen.getByLabelText("Parcelas"), {
+      target: { value: "49" },
+    });
+    fireEvent.change(method$(), { target: { value: "m3" } });
+    pendente();
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ installments: 1 }),
+      "pendente",
+    );
+  });
+
   it("começa em só meu e sem grupos não mostra o seletor", () => {
     mockSettings(null);
     const { unmount } = setup();
