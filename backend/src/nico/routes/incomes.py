@@ -257,6 +257,20 @@ def unmark_received(
     return Response(status_code=204)
 
 
+@router.get("")
+def list_incomes(
+    conn: Conn, user: User, status: Annotated[Status | None, Query()] = None
+) -> list[dict]:
+    """As entradas da própria pessoa; `status=pendente` é a parte de entradas de Conferir."""
+    rows = conn.execute(
+        f"select {_INCOME} from income"  # noqa: S608
+        " where person_id = %(me)s and (%(status)s::text is null or status = %(status)s)"
+        " order by received_on desc, created_at desc, id",
+        {"me": UUID(user.person_id), "status": status},
+    ).fetchall()
+    return [_income(r) for r in rows]
+
+
 @router.post("", status_code=201)
 def create_income(body: IncomeIn, response: Response, conn: Conn, user: User) -> dict:
     me = UUID(user.person_id)

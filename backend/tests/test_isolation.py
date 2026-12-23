@@ -580,6 +580,7 @@ def test_cannot_edit_or_delete_someone_elses_income(world, who):
     income = _income(world.c["Ana"])
     recurring = _recurring_income(world.c["Ana"])
     c = world.c[who]
+    assert c.get("/api/incomes").json() == []
     denied = [
         c.patch(f"/api/incomes/{income}", json={"amount_cents": 1}),
         c.delete(f"/api/incomes/{income}"),

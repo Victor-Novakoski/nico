@@ -40,6 +40,8 @@ import { formatCents } from "../lib/money";
 import { defaultDateIn, shiftPeriod, type Period } from "../lib/period";
 
 export type IncomesProps = {
+  // Mudou uma avulsa: a contagem de Conferir pode ter mudado.
+  onIncomeChanged?: () => void;
   period: Period;
   onPeriodChange: (period: Period) => void;
   tabs?: ReactNode;
@@ -55,7 +57,12 @@ function periodKey(p: Period): string {
   return `${p.year}-${p.month}`;
 }
 
-export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
+export function Incomes({
+  period,
+  onPeriodChange,
+  onIncomeChanged,
+  tabs,
+}: IncomesProps) {
   const key = periodKey(period);
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -149,7 +156,8 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
   }
 
   // Mudou a data para outro mês: a tela vai junto, para a entrada não sumir.
-  function onIncomeChanged(receivedOn?: string) {
+  function onSheetChanged(receivedOn?: string) {
+    onIncomeChanged?.();
     const [year, month] = (receivedOn ?? "").split("-").map(Number);
     if (year && month && (year !== period.year || month !== period.month))
       onPeriodChange({ year, month });
@@ -325,7 +333,7 @@ export function Incomes({ period, onPeriodChange, tabs }: IncomesProps) {
         target={editing}
         defaultDate={defaultDateIn(period)}
         onClose={() => setEditing(null)}
-        onChanged={onIncomeChanged}
+        onChanged={onSheetChanged}
       />
       <RecurringIncomeSheet
         recurringId={recurringId}

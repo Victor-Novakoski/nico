@@ -89,6 +89,8 @@ type Props = {
   // Sugestão de categoria do rascunho (histórico ou IA); só vale se couber no escopo do cartão.
   suggestion?: { category_id: string; source: "historico" | "ia" } | null;
   onSave: (input: SaveInput, status: PurchaseStatus) => Promise<SaveResult>;
+  // A entrada é salva aqui mesmo, sem passar por `onSave`.
+  onIncomeSaved?: (status: PurchaseStatus) => void;
   onRemove?: () => void;
 };
 
@@ -187,6 +189,7 @@ export function DraftCard({
   categories = [],
   suggestion = null,
   onSave,
+  onIncomeSaved,
   onRemove,
 }: Props) {
   const [values, setValues] = useState<DraftValues>(initial);
@@ -386,6 +389,8 @@ export function DraftCard({
             received_on: values.date,
             status,
           });
+        // A renda fixa já entra como recebida: não fica nada pendente.
+        onIncomeSaved?.(values.repeats ? "conferido" : status);
         setSaved(status);
       } catch (err) {
         setError(

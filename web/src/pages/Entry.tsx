@@ -477,6 +477,9 @@ export function Entry({ personId, onPendingSaved }: Props) {
                     groups={groups}
                     categories={categories}
                     onSave={save}
+                    onIncomeSaved={(status) => {
+                      if (status === "pendente") onPendingSaved?.();
+                    }}
                     onRemove={
                       cards.length > 1 ? () => removeCard(c.key) : undefined
                     }

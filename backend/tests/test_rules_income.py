@@ -152,6 +152,8 @@ def _repeats(text, today=TODAY):
         ("salário fixo de três mil reais todo dia dez", 10, 10, "frase"),
         ("salário mensal de 3000, cai dia primeiro", 1, 1, "frase"),
         ("meu salário é 3000, cai todo dia 30", 30, 30, "frase"),  # ainda não caiu
+        ("Eu recebo um salário de R$ 3.000 todo dia 10.", 10, 10, "frase"),
+        ("Meu salário caiu hoje, R$ 3.000, repete todo mês.", 18, 18, "padrao"),
         ("Recebi R$ 3.000 de salário fixo", 18, 18, "padrao"),
         ("recebi ontem 3000 de salário fixo", 17, 17, "padrao"),
         ("recebi hoje 3000 de salário, todo dia 20", 20, 18, "frase"),

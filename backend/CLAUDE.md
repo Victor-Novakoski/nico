@@ -71,6 +71,8 @@ Login: `POST /api/login` grava o cookie `nico_session` (HttpOnly, Secure, SameSi
 - Comparar as datas já ajustadas para decidir o mês do vencimento repete competência (fecha 28 e vence 31: fevereiro e março viravam março). O teste `test_consecutive_invoices_never_repeat_the_competence` pega isso; não o afrouxe.
 - Com `due_day > closing_day`, num mês curto fechamento e vencimento podem cair no mesmo dia (fecha 30 e vence 31 em fevereiro: os dois em 28/02).
 
+- Frase de dinheiro que entrou: `income_words.income_kind` decide se é entrada, dúvida ou gasto, antes de tudo. Ela nunca vai para a IA, que só conhece gasto; sem leitura certa, abre o formulário de entrada (`fallback_kind`).
+- A transcrição escreve "todo dia 10" como "todo dia, R$ 10": em `recurring.py`, o número logo depois de "dia" é o dia, não um valor.
 - Migração já aplicada não se edita: crie a próxima, com o número seguinte. O arquivo é registrado pelo nome.
 - Apelido de meio é único por dono (migração 004), não no banco todo: o insert em `payment_method_alias` precisa de `owner_person_id`, e a chave composta `(payment_method_id, owner_person_id)` garante que é o dono do meio.
 - `invoice` só aceita meio de crédito por chave estrangeira composta `(payment_method_id, kind)`; `purchase`/`installment` não impõem isso no banco (quem grava parcelas só chama o cálculo para crédito).

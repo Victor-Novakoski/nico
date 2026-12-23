@@ -506,7 +506,7 @@ def says_income(text: str) -> bool:
 # parcelas. Somem das pontas da descrição, junto com os conectivos.
 _INCOME_EDGES = {
     *("meu", "minha", "eu", "ele", "ela", "que", "sempre", "vem", "foi", "sera"),
-    *("vou", "vamos", "irei", "receber"),
+    *("vou", "vamos", "irei", "receber", "um", "uma", "se", "repete"),
 }
 _LATER_RE = re.compile(r"\bamanh[ãa]\b|\bque\s+vem\b|\bpr[óo]xim[oa]\b", re.IGNORECASE)
 _WILL_RECEIVE_RE = re.compile(r"\breceber(?:ei)?\b", re.IGNORECASE)
