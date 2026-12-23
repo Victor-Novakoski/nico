@@ -30,7 +30,11 @@ Lançar com a data original funciona em parte, mas exige lembrar a data e o tota
   - `amount_is`: `"total"` (padrão, como hoje) ou `"parcela"`, dizendo o que é o `total_cents` enviado.
 
   A resposta traz em `total_cents` o que falta. No `PATCH`, `total_cents` é sempre o que falta, e `first_installment` pode mudar.
-- **Frase "parcela 3/10":** continua abrindo o formulário. Preencher o formulário a partir dela fica para depois, se fizer falta.
+- **Frase (#420, 23/12/2026):** "tênis 450, 3 de 10", "parcela 3 de 10" e "parcela 3/10" viram um rascunho em andamento, e o valor dito entra como o da parcela; a pessoa troca para o total antes de salvar.
+  - "3/10" sozinho é data. "3 de 10" sem valor e sem a palavra "parcela" não é lido.
+  - "389 de 10" (a transcrição grudou "380, 9 de 10") entra sem o valor e sem a parcela atual, para preencher.
+  - Sem cartão na frase, o meio principal só entra se for de crédito.
+  - Quem lê é só o código (`ongoing.py`); a IA não conhece parcela em andamento.
 
 ## Consequência
 

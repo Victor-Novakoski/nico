@@ -212,6 +212,13 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
             methodId: d.method_id ?? "",
             date: d.purchase_date,
             installments: String(d.installments),
+            ...(d.first_installment != null ||
+            d.missing.includes("first_installment")
+              ? {
+                  current: String(d.first_installment ?? ""),
+                  amountIs: "parcela" as const,
+                }
+              : {}),
             kind: d.kind,
             repeats: d.recurring_day != null,
             // O dia que muda ("quinto dia útil") quem escolhe é a pessoa.

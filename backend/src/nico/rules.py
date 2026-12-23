@@ -17,6 +17,7 @@ from nico.bills import due_date
 from nico.dates import MONTH_NAME_RE, parse_date_pt
 from nico.income_words import INCOME_VERBS, PAID_ME_RE, income_kind
 from nico.money import parse_brl
+from nico.ongoing import Ongoing, blank, find_ongoing
 from nico.per_parcel import find_per_parcel
 from nico.recurring import Recurring, find_recurring
 from nico.spelled import (
@@ -70,6 +71,16 @@ _UNIT_WORDS = {
     *("l", "litro", "litros", "g", "gramas", "kg", "kilo", "kilos", "quilo", "quilos", "km"),
     *("h", "horas", "dias", "meses", "pessoas", "un", "unidades"),
 }
+
+# "11 e 25" é como se fala 11,25.
+_SPOKEN_CENTS_RE = re.compile(
+    r"(?<![\w.,/$])(?<!\bdia )(?<!\bx de )(?<!\dx de )(?<!\bvezes de )(?<!\bparcelas de )"
+    r"(?P<reais>[1-9]\d?)\s+e\s+(?P<cents>\d{2})(?![\w/]|[.,]\d|\s*(?:x|vezes|mil|centavos?)\b"
+    r"|\s+de\s+\d)",
+    re.IGNORECASE,
+)
+# "Cartão Azul, 50 de pão, 30 de uber": o que vem antes do primeiro sinal.
+_HEADER_RE = re.compile(r"\s*(?P<said>[^,.:]*[^\s,.:])\s*[,.:]\s+")
 
 # A pessoa se corrige falando: "em três vezes, quatro vezes, perdão", "R$ 30, não, R$ 40".
 _SORRY = r"\b(?:perd[ãa]o|desculp[ae]|ali[áa]s|digo|minto|corrigindo|quer\s+dizer|ou\s+melhor)\b"
@@ -133,11 +144,34 @@ class Draft:
     offset: int = field(default=0, compare=False)
     # A data foi dita (neste trecho ou num anterior da mesma linha), não é o padrão.
     date_said: bool = field(default=False, compare=False)
+    # Compra em andamento: a parcela atual (`None` com `ongoing_span`: disse e não deu para ler).
+    first_installment: int | None = None
+    ongoing_span: tuple[int, int] | None = field(default=None, compare=False)
 
 
-def parse_simple(text: str, aliases: dict[str, str], today: date) -> list[Draft] | None:
+def _join_spoken_cents(text: str) -> str:
+    """ "11 e 25" vira "0011,25", do mesmo tamanho. "uber 30 e 25 de pão" fica como está:
+    pode ser outro gasto."""
+
+    def join(match: re.Match[str]) -> str:
+        before = re.split(r"[\n;,.]", text[: match.start()])[-1]
+        words = {normalize(w) for w in before.split()} - {""}
+        after = text[match.end() :]
+        if words - _LEADING_VERBS - FILLERS and not re.match(r"\s*(?:$|[\n;,.])", after):
+            return match.group()
+        return f"{match['reais']},{match['cents']}".zfill(len(match.group()))
+
+    return _SPOKEN_CENTS_RE.sub(join, text)
+
+
+def parse_simple(
+    text: str, aliases: dict[str, str], today: date, partly: bool = False
+) -> list[Draft] | None:
     """Um gasto por linha, por `;` ou ligados por "e" e vírgula. `None` se alguma parte não
-    for entendida."""
+    for entendida.
+
+    Com `partly`, basta entender um gasto: o pedaço que não deu para ler vira um rascunho sem
+    valor, com o texto dele na descrição, para a pessoa completar."""
     drafts: list[Draft] = []
     try:
         said = keep_last_said(expand_thousands(text))
@@ -145,14 +179,34 @@ def parse_simple(text: str, aliases: dict[str, str], today: date) -> list[Draft]
         return None
     if said is None:
         return None
+    said = _join_spoken_cents(said)
     for line in re.finditer(r"[^\n;]+", said):
         if not line.group().strip():
             continue
-        found = _parse_line(line.group(), line.start(), aliases, today)
+        found = _parse_line(line.group(), line.start(), aliases, today, partly)
         if found is None:
-            return None
+            if not partly or income_kind(line.group()):
+                return None
+            found = [_unread(line.group(), line.start(), aliases, today)]
         drafts.extend(found)
+    if partly and not any(d.amount_cents and d.description for d in drafts):
+        return None
     return drafts or None
+
+
+def _unread(piece: str, offset: int, aliases: dict[str, str], today: date) -> Draft:
+    """O pedaço que não deu para ler, sem valor, para a pessoa completar."""
+    draft = _parse_segment(piece, aliases, today, no_amount=True)
+    if draft is None:
+        try:
+            card_id = match_card(piece, aliases)
+        except ValueError:
+            card_id = None
+        said = " ".join(piece.split()).strip(_EDGE_CHARS + " ")
+        missing = ["amount_cents", *([] if card_id else ["card_id"])]
+        draft = Draft(said, 0, card_id, today, missing=missing)
+    draft.segment, draft.offset = piece, offset
+    return draft
 
 
 def split_segments(line: str) -> list[tuple[int, str]]:
@@ -195,13 +249,33 @@ def _ends_in_number(text: str) -> bool:
     return any(a.end == len(text) for a in find_spelled(text))
 
 
-def _parse_line(line: str, offset: int, aliases: dict[str, str], today: date) -> list[Draft] | None:
+def _parse_line(
+    line: str, offset: int, aliases: dict[str, str], today: date, partly: bool
+) -> list[Draft] | None:
+    header = _HEADER_RE.match(line)
+    said = _method_and_date(header["said"], aliases, today) if header else None
+    if header and said and said[0]:
+        rest = line[header.end() :]
+        drafts = _parse_line(rest, offset + header.end(), aliases, today, partly)
+        if drafts is None:
+            return None
+        for draft in drafts:
+            if draft.card_id is None:  # quem diz o seu próprio meio fica com ele
+                draft.card_id = said[0]
+                draft.missing = [m for m in draft.missing if m != "card_id"]
+            if said[1] and not draft.date_said:
+                draft.purchase_date, draft.date_said = said[1], True
+        # O trecho do primeiro começa no meio, para ele ser achado lá.
+        first = drafts[0]
+        first.segment = line[: first.offset - offset] + first.segment
+        first.offset = offset
+        return drafts
     shared = _ALL_WITH_RE.search(line)
     said = _method_and_date(shared["said"], aliases, today) if shared else None
     if shared is None or said is None:
-        return _parse_expenses(line, offset, aliases, today)
+        return _parse_ongoing(line, offset, aliases, today, partly)
     card_id, said_date = said
-    drafts = _parse_expenses(line[: shared.start()], offset, aliases, today)
+    drafts = _parse_ongoing(line[: shared.start()], offset, aliases, today, partly)
     if not drafts:
         return None
     for draft in drafts:
@@ -260,8 +334,97 @@ def _only_a_method(text: str, aliases: dict[str, str]) -> str | None:
     return found.pop() if len(found) == 1 else None
 
 
+def _parse_ongoing(
+    line: str, offset: int, aliases: dict[str, str], today: date, partly: bool
+) -> list[Draft] | None:
+    """Os gastos da linha, com as parcelas já iniciadas ("jogo 11,25, 9 de 10")."""
+    found = find_ongoing(line)
+    clean = blank(line, found)
+    pieces = _split_ongoing(clean, found, aliases)
+    # "2 de 10" sozinho, sem valor nem a palavra "parcela", pode ser quantidade.
+    if not any(m and (m.says_parcel or _amounts(clean[a:b])) for a, b, m in pieces):
+        return _parse_expenses(line, offset, aliases, today, partly)
+    drafts = []
+    for start, end, mark in pieces:
+        piece = clean[start:end]
+        if income_kind(piece):
+            return None
+        if mark is None:
+            read = _parse_expenses(piece, offset + start, aliases, today, True)
+            drafts.extend(read or [_unread(piece, offset + start, aliases, today)])
+            continue
+        draft = _parse_segment(piece, aliases, today)
+        if draft is None or draft.installments > 1:  # "em 3x" e "9 de 10": não combinam
+            draft = _unread(piece, offset + start, aliases, today)
+        draft.segment, draft.offset = piece, offset + start
+        draft.installments, draft.first_installment = mark.count, mark.current
+        draft.ongoing_span = (offset + mark.start, offset + mark.end)
+        draft.missing = [m for m in draft.missing if m != "installments"]
+        if mark.current is None:
+            draft.missing.append("first_installment")
+        drafts.append(draft)
+    return drafts
+
+
+def _split_ongoing(
+    clean: str, found: list[Ongoing], aliases: dict[str, str]
+) -> list[tuple[int, int, Ongoing | None]]:
+    """Os pedaços `(começo, fim, parcela)` da linha, um por parcela dita. O que sobra antes e
+    depois (`None`) é lido como gasto comum. `clean` é a linha sem as parcelas."""
+    pieces: list[tuple[int, int, Ongoing | None]] = []
+    spelled = find_spelled(clean)  # o "e" de "quatrocentos e cinquenta" não separa gastos
+    joins = [
+        j for j in _JOIN_RE.finditer(clean) if not any(a.start < j.start() < a.end for a in spelled)
+    ]
+    start = 0
+    for n, mark in enumerate(found):
+        left = found[n + 1 :]
+        stop = left[0].start if left else len(clean)
+        cut = None
+        for join in (j for j in joins if mark.end <= j.start() and j.end() <= stop):
+            rest = clean[join.end() :]
+            clause = re.split(r"[,.]\s", clean[join.end() : stop])[0]
+            if join.group()[0] != "." and _just_the_method(clause, aliases):
+                continue  # "9 de 10, no azul, ...": o meio ainda é deste gasto
+            if _amounts(clean[start : join.start()]) or mark.current is None:
+                more = bool(left) or _amounts(rest) > 0
+            else:  # "parcela 9 de 10, tênis 450": o valor pode vir depois
+                more = bool(left) and _amounts(rest) <= sum(m.current is not None for m in left)
+            if more:
+                cut = join
+                break
+        end = cut.start() if cut else (stop if left else len(clean))
+        # "30 de pão, tênis 450, 9 de 10": só o último gasto tem parcela.
+        for join in [j for j in reversed(joins) if start <= j.start() and j.end() <= mark.start]:
+            if _amounts(clean[start : join.start()]) and (
+                _amounts(clean[join.end() : end]) or mark.current is None
+            ):
+                pieces.append((start, join.start(), None))
+                start = join.end()
+                break
+        pieces.append((start, end, mark))
+        start = cut.end() if cut else end
+    if clean[start:].strip(_EDGE_CHARS + " "):
+        pieces.append((start, len(clean), None))
+    return pieces
+
+
+def _just_the_method(clause: str, aliases: dict[str, str]) -> bool:
+    words = clause.strip(_EDGE_CHARS + " ").split()
+    while words and normalize(words[0]) in FILLERS:
+        words.pop(0)
+    return bool(words) and _only_a_method(" ".join(words), aliases) is not None
+
+
+def _amounts(piece: str) -> int:
+    """Quantos valores o pedaço diz."""
+    for pattern in (MONTH_NAME_RE, _SLASH_RE, _DAY_RE, INSTALLMENT_RE):
+        piece = pattern.sub(" ", piece)
+    return len(re.findall(r"(?<![\w.,])\d+(?:[.,]\d+)*", piece)) + len(find_spelled(piece))
+
+
 def _parse_expenses(
-    line: str, offset: int, aliases: dict[str, str], today: date
+    line: str, offset: int, aliases: dict[str, str], today: date, partly: bool = False
 ) -> list[Draft] | None:
     pieces = [p for piece in split_segments(line) for p in _split_methods(*piece, aliases)]
     drafts = [_parse_segment(piece, aliases, today) for _, piece in pieces]
@@ -279,7 +442,7 @@ def _parse_expenses(
     if len(pieces) > 1 and not all_ok:
         # "ontem, 70 de uber": antes da vírgula não há valor, então é um gasto só.
         if len(pieces) > 2 or _has_amount(pieces[0][1]):
-            return None
+            return _read_partly(pieces, drafts, offset, aliases, today) if partly else None
         pieces = [(len(line) - len(line.lstrip()), line.strip())]
         drafts = [_parse_segment(pieces[0][1], aliases, today)]
     if any(d is None for d in drafts):
@@ -291,6 +454,28 @@ def _parse_expenses(
     if len(drafts) > 1 and not _safe_together(drafts, aliases):
         return None
     return drafts
+
+
+def _read_partly(
+    pieces: list[tuple[int, str]],
+    drafts: list[Draft | None],
+    offset: int,
+    aliases: dict[str, str],
+    today: date,
+) -> list[Draft] | None:
+    """O que deu para ler da linha e, no lugar do que não deu, um rascunho para completar."""
+    if any(income_kind(piece) for _, piece in pieces):
+        return None
+    read = []
+    for (start, piece), draft in zip(pieces, drafts, strict=True):
+        if draft is None:
+            draft = _unread(piece, offset + start, aliases, today)
+        draft.segment, draft.offset = piece, offset + start
+        read.append(draft)
+    good = [d for d in read if d.amount_cents]
+    if not good or not _safe_together(good, aliases):
+        return None
+    return read
 
 
 def _split_methods(start: int, piece: str, aliases: dict[str, str]) -> list[tuple[int, str]]:
@@ -353,18 +538,19 @@ def _names_method(piece: str, aliases: dict[str, str]) -> bool:
     return bool(_methods_in(piece, aliases))
 
 
-def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft | None:
+def _parse_segment(
+    segment: str, aliases: dict[str, str], today: date, no_amount: bool = False
+) -> Draft | None:
     rest = segment
     installments = 1
 
-    # "parcela N/M" é compra em andamento: não se sabe se o valor é o total ou o da
-    # parcela, então não chuta (decisão 002) e a linha vai para formulário ou IA.
+    # "parcela N/M" que `find_ongoing` recusou ("parcela 1/1"): não chuta (decisão 002).
     if _PARCEL_RE.search(rest):
         return None
 
     # "R$ 354 vezes" pode ser 350 em 4 vezes: o gasto entra sem o valor, para a pessoa pôr.
     rest, glued = _GLUED_RE.subn(" ", rest)
-    if glued and (glued > 1 or _has_amount(rest)):
+    if (glued or no_amount) and (glued > 1 or _has_amount(rest)):
         return None
 
     # "3x de 40": o valor é o da parcela, e o código acha o total.
@@ -450,7 +636,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         else:
             description_tokens.append(tokens[index])
         index += 1
-    if glued:
+    if glued or no_amount:
         amount_cents = 0
     elif amount_cents is None:
         # Sem valor em algarismos: tenta o valor por extenso.
@@ -467,7 +653,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
             amount_cents = parcel.total_cents
     if parcel and not parcel.matches(amount_cents):
         return None  # "100 em 3x de 40": qual dos dois está certo?
-    if not amount_cents and not glued:
+    if not amount_cents and not glued and not no_amount:
         return None
 
     # "" é pontuação solta, que sobra quando a pessoa se corrige.
@@ -480,7 +666,9 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     # A vírgula solta é a que ficou no lugar de "3x de 40".
     description = " ".join(t for t in description_tokens if t != ",").strip(_EDGE_CHARS + " ")
 
-    missing = ["amount_cents", "installments"] if glued else []
+    missing = ["amount_cents"] if glued or no_amount else []
+    if glued:
+        missing.append("installments")
     if not description:
         missing.append("description")
     if card_id is None:

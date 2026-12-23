@@ -649,3 +649,82 @@ describe("DraftCard entrada que repete", () => {
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });
+
+describe("compra em andamento", () => {
+  beforeEach(() => localStorage.clear());
+
+  function renderOngoing(values: Partial<DraftValues>, missing: string[] = []) {
+    const onSave = vi.fn(() => Promise.resolve());
+    render(
+      <DraftCard
+        initial={{
+          ...INITIAL,
+          methodId: "m1",
+          installments: "10",
+          current: "9",
+          amountIs: "parcela",
+          ...values,
+        }}
+        missing={missing}
+        methods={METHODS}
+        personId="p1"
+        groups={[]}
+        onSave={onSave}
+      />,
+    );
+    return onSave;
+  }
+  const save = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+
+  it("mostra a parcela atual e manda com o valor da parcela", async () => {
+    const onSave = renderOngoing({});
+    expect(
+      screen.getByText(/parcela 9 de 10, R\$\s120,00 cada/),
+    ).toBeInTheDocument();
+    save();
+    expect(await screen.findByText(/por parcela/)).toBeInTheDocument();
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        totalCents: 12000,
+        installments: 10,
+        firstInstallment: 9,
+        amountIs: "parcela",
+      }),
+      "conferido",
+    );
+  });
+
+  it("dá para dizer que o valor é o total da compra", async () => {
+    const onSave = renderOngoing({});
+    openForm();
+    fireEvent.change(screen.getByLabelText("O valor é"), {
+      target: { value: "total" },
+    });
+    save();
+    await screen.findByText(/Salvo como/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ amountIs: "total" }),
+      "conferido",
+    );
+  });
+
+  it("sem a parcela atual, pede para preencher e não salva", async () => {
+    const onSave = renderOngoing({ current: "" }, ["first_installment"]);
+    expect(screen.getByLabelText("Parcela atual")).toHaveFocus();
+    expect(screen.getByText("Não entendi, preencha.")).toBeInTheDocument();
+    save();
+    expect(await screen.findByRole("alert")).toHaveTextContent("de 1 a 10");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("à vista não tem parcela atual", async () => {
+    const onSave = renderOngoing({ methodId: "m2" });
+    save();
+    await screen.findByText(/Salvo como/);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.not.objectContaining({ firstInstallment: 9 }),
+      "conferido",
+    );
+  });
+});
