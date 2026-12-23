@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { DraftCard, type DraftValues } from "./DraftCard";
+import { createRef } from "react";
+import {
+  DraftCard as Card,
+  type DraftHandle,
+  type DraftValues,
+} from "./DraftCard";
 import * as api from "../api";
 import type { Category, GroupDetail } from "../api";
 
@@ -71,7 +76,7 @@ function renderCard(
   onSave = vi.fn(() => Promise.resolve()),
   extra: { missing?: string[]; origin?: string } = {},
 ) {
-  return render(
+  const view = render(
     <DraftCard
       initial={INITIAL}
       sources={sources}
@@ -82,6 +87,26 @@ function renderCard(
       onSave={onSave}
     />,
   );
+  openForm();
+  return view;
+}
+
+/** O cartão com o formulário aberto e o botão de salvar, que fica na tela. */
+function DraftCard(props: React.ComponentProps<typeof Card>) {
+  const ref = createRef<DraftHandle>();
+  return (
+    <>
+      <Card {...props} ref={ref} />
+      <button onClick={() => void ref.current?.save("conferido")}>
+        Conferido
+      </button>
+    </>
+  );
+}
+
+function openForm() {
+  for (const b of screen.queryAllByRole("button", { name: /^Ajustar / }))
+    fireEvent.click(b);
 }
 
 describe("DraftCard", () => {
@@ -109,6 +134,65 @@ describe("DraftCard", () => {
     expect(desc.className).toContain("border-aviso");
     expect(desc.getAttribute("aria-invalid")).toBeNull();
     expect(screen.getByText("Palpite da IA, confira.")).toBeTruthy();
+  });
+
+  it("cartão curto resume o gasto e só abre o formulário em Ajustar", () => {
+    render(
+      <Card
+        initial={{ ...INITIAL, methodId: "m1", installments: "3" }}
+        methods={METHODS}
+        personId="p1"
+        groups={[]}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/120,00/)).toBeInTheDocument();
+    expect(screen.getByText(/●○○ 3× R\$\s40,00/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Meio de pagamento")).toHaveValue("m1");
+    expect(screen.queryByLabelText("Descrição")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ajustar mercado" }));
+    expect(screen.getByLabelText("Descrição")).toHaveValue("mercado");
+    fireEvent.click(screen.getByRole("button", { name: "Pronto" }));
+    expect(screen.queryByLabelText("Descrição")).toBeNull();
+  });
+
+  it("parcela que não divide certo aparece como aproximada", () => {
+    render(
+      <Card
+        initial={{
+          ...INITIAL,
+          amount: "100,00",
+          methodId: "m1",
+          installments: "3",
+        }}
+        methods={METHODS}
+        personId="p1"
+        groups={[]}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/3× ~R\$\s33,33/)).toBeInTheDocument();
+  });
+
+  it("palpite da IA e meio faltando aparecem no cartão curto", () => {
+    const onSave = vi.fn();
+    const ref = createRef<DraftHandle>();
+    render(
+      <Card
+        ref={ref}
+        initial={{ ...INITIAL, methodId: "" }}
+        sources={{ description: "ia" }}
+        missing={["method_id"]}
+        methods={METHODS}
+        personId="p1"
+        groups={[]}
+        onSave={onSave}
+      />,
+    );
+    expect(screen.getByText("Palpite da IA, confira.")).toBeInTheDocument();
+    const method = screen.getByLabelText("Meio de pagamento");
+    expect(method).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByLabelText("Descrição")).toBeNull();
   });
 
   it("mostra a origem: regras ou IA", () => {
@@ -200,6 +284,7 @@ describe("DraftCard", () => {
       />
     );
     const { rerender } = render(<>{[card("a"), card("b")]}</>);
+    openForm();
     fireEvent.change(screen.getAllByLabelText("De quem é")[0], {
       target: { value: "g1" },
     });
@@ -238,6 +323,7 @@ describe("DraftCard", () => {
         onSave={onSave}
       />,
     );
+    openForm();
     fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Parcelas vão de 1 a 48.",
@@ -256,6 +342,7 @@ describe("DraftCard", () => {
         onSave={onSave}
       />,
     );
+    openForm();
     const frase =
       "Nenhum meio cadastrado. Cadastre em Mais › Meios de pagamento.";
     expect(screen.getByText(frase)).toBeInTheDocument();
@@ -292,6 +379,7 @@ describe("DraftCard", () => {
         onSave={onSave}
       />,
     );
+    openForm();
     expect(screen.getByText("Entrada")).toBeTruthy();
     expect(screen.queryByLabelText("Meio de pagamento")).toBeNull();
     expect(screen.queryByLabelText("Parcelas")).toBeNull();
@@ -326,6 +414,7 @@ describe("DraftCard categoria", () => {
         {...props}
       />,
     );
+    openForm();
     return onSave;
   }
 

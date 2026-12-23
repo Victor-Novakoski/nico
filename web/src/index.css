@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/fraunces/wght-italic.css";
 @import "@fontsource-variable/inter";
 
 /* Todos os temas sao escuros, menos o Papel. */

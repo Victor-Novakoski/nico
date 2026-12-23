@@ -56,7 +56,7 @@ describe("App", () => {
     );
     render(<App />);
     expect(
-      await screen.findByRole("heading", { name: "Lançar" }),
+      await screen.findByRole("heading", { name: /Como foi/ }),
     ).toBeInTheDocument();
   });
 
@@ -85,7 +85,7 @@ describe("App", () => {
   it("marca a aba ativa na barra de baixo", async () => {
     stubSession();
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar" });
+    await screen.findByRole("heading", { name: /Como foi/ });
     expect(tab("Lançar")).toHaveAttribute("aria-current", "page");
     expect(tab("Conferir")).not.toHaveAttribute("aria-current");
     fireEvent.click(tab("Conferir"));
@@ -135,9 +135,7 @@ describe("App", () => {
       },
     );
     fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Salvar como pendente" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
     expect(await screen.findByLabelText("2 pra conferir")).toBeInTheDocument();
   });
 
@@ -176,7 +174,7 @@ describe("App", () => {
   it("vai a Conferir", async () => {
     stubSession();
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar" });
+    await screen.findByRole("heading", { name: /Como foi/ });
     fireEvent.click(tab("Conferir"));
     expect(
       screen.getByRole("heading", { name: "Pra conferir" }),
@@ -186,7 +184,7 @@ describe("App", () => {
   it("Mês abre em Tudo e alterna entre Fatura, À vista, Contas e Entradas", async () => {
     stubSession();
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar" });
+    await screen.findByRole("heading", { name: /Como foi/ });
     fireEvent.click(tab("Mês"));
     expect(
       screen.getByRole("heading", { name: "O mês inteiro" }),
@@ -210,7 +208,7 @@ describe("App", () => {
   it("abre Contas fixas por Mais", async () => {
     stubSession();
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar" });
+    await screen.findByRole("heading", { name: /Como foi/ });
     fireEvent.click(tab("Mais"));
     fireEvent.click(screen.getByRole("button", { name: "Contas fixas" }));
     expect(
@@ -221,7 +219,7 @@ describe("App", () => {
   it("abre Aparência por Mais", async () => {
     stubSession();
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar" });
+    await screen.findByRole("heading", { name: /Como foi/ });
     fireEvent.click(tab("Mais"));
     fireEvent.click(screen.getByRole("button", { name: "Aparência" }));
     expect(
@@ -232,7 +230,7 @@ describe("App", () => {
   it("abre Configurações por Mais", async () => {
     stubSession();
     render(<App />);
-    await screen.findByRole("heading", { name: "Lançar" });
+    await screen.findByRole("heading", { name: /Como foi/ });
     fireEvent.click(tab("Mais"));
     fireEvent.click(screen.getByRole("button", { name: "Configurações" }));
     expect(

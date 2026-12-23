@@ -46,6 +46,7 @@ type Props = {
   methods: PaymentMethod[];
   groups: GroupDetail[];
   categories?: Category[];
+  onClose?: () => void;
   onSave: (
     input: QuickSaveInput,
     status: PurchaseStatus,
@@ -93,6 +94,7 @@ export function QuickForm({
   methods,
   groups,
   categories = [],
+  onClose,
   onSave,
 }: Props) {
   const [remembered] = useState(() => readRemembered(personId));
@@ -266,8 +268,16 @@ export function QuickForm({
   return (
     <section
       aria-label="Lançar na mão"
-      className="mt-3 flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground"
+      className="flex flex-col gap-2 rounded-[22px] border border-border bg-card p-4 text-card-foreground"
     >
+      <div className="flex items-center justify-between">
+        <h2 className="m-0 font-display text-xl font-medium">Lançar na mão</h2>
+        {onClose && (
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            Fechar
+          </Button>
+        )}
+      </div>
       <label className="flex flex-col gap-2 font-semibold">
         Valor (R$)
         <Input

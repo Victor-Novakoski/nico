@@ -16,5 +16,5 @@ test("o login leva à tela inicial", async ({ page }) => {
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha").fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("heading", { name: "Lançar" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Como foi/ })).toBeVisible();
 });

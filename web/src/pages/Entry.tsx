@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -6,6 +6,7 @@ import {
   createPurchase,
   listCategories,
   listPaymentMethods,
+  listPeople,
   getGroup,
   listGroups,
   getSettings,
@@ -21,6 +22,7 @@ import {
 import {
   DraftCard,
   centsToInput,
+  type DraftHandle,
   type DraftValues,
   type SaveResult,
 } from "../components/DraftCard";
@@ -57,6 +59,18 @@ function today(): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
+/** "quinta, 26 nov" */
+function todayLabel(): string {
+  const now = new Date();
+  const weekday = now
+    .toLocaleDateString("pt-BR", { weekday: "long" })
+    .replace("-feira", "");
+  const month = now
+    .toLocaleDateString("pt-BR", { month: "short" })
+    .replace(".", "");
+  return `${weekday}, ${now.getDate()} ${month}`;
+}
+
 export function Entry({ personId, onPendingSaved }: Props) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -72,6 +86,11 @@ export function Entry({ personId, onPendingSaved }: Props) {
   const [aiEnabled, setAiEnabled] = useState(false);
   const [transcript, setTranscript] = useState<string | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
+  const [name, setName] = useState<string | null>(null);
+  const [savedKeys, setSavedKeys] = useState<string[]>([]);
+  const [savingAll, setSavingAll] = useState(false);
+  const handles = useRef(new Map<string, DraftHandle>());
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [highlight, setHighlight] = useState<{
     phrase: string;
     spans: DraftSpan[];
@@ -88,6 +107,23 @@ export function Entry({ personId, onPendingSaved }: Props) {
       active = false;
     };
   }, []);
+
+  // Só para a inicial no topo; sem ela a tela funciona igual.
+  useEffect(() => {
+    if (!personId) return;
+    let active = true;
+    listPeople()
+      .then((list) => {
+        const mine = Array.isArray(list)
+          ? list.find((p) => p.id === personId)
+          : undefined;
+        if (active) setName(mine?.name ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [personId]);
 
   // Sem categorias (ou falha ao carregar), o seletor simplesmente não aparece.
   useEffect(() => {
@@ -140,6 +176,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
       result.drafts.length === 0 ||
       result.fallback === "form";
     setRound((r) => r + 1);
+    setSavedKeys([]);
     if (empty) {
       setManual(true);
       setHighlight(null);
@@ -240,55 +277,78 @@ export function Entry({ personId, onPendingSaved }: Props) {
     if (status === "pendente") onPendingSaved?.();
   }
 
+  const openCards = (cards ?? []).filter((c) => !savedKeys.includes(c.key));
+  const reviewing = openCards.length > 0;
+  const nothingLeft = cards !== null && !reviewing;
+
+  function startOver() {
+    setCards(null);
+    setHighlight(null);
+    setManual(false);
+    setText("");
+    setTranscript(null);
+    setError(null);
+  }
+
+  /** Volta para a frase, sem perder o que foi escrito. */
+  function editPhrase() {
+    setCards(null);
+    setHighlight(null);
+    setManual(false);
+    setTimeout(() => textRef.current?.focus());
+  }
+
+  function removeCard(key: string) {
+    const rest = (cards ?? []).filter((c) => c.key !== key);
+    if (rest.length === 0) startOver();
+    else setCards(rest);
+  }
+
+  async function saveAll(status: PurchaseStatus) {
+    if (savingAll) return;
+    setSavingAll(true);
+    const done = [...savedKeys];
+    // Um por vez: o que falhar fica na tela, com o motivo; o resto entra.
+    for (const card of openCards) {
+      if (await handles.current.get(card.key)?.save(status))
+        done.push(card.key);
+    }
+    setSavedKeys(done);
+    setSavingAll(false);
+    if ((cards ?? []).every((c) => done.includes(c.key))) {
+      setText("");
+      setHighlight(null);
+      setTranscript(null);
+      setManual(false);
+    }
+  }
+
+  const count = openCards.length;
+
   return (
-    <main className="mx-auto max-w-[480px] p-4">
-      <h1 className="mb-4 font-display text-3xl font-semibold">Lançar</h1>
-      {personId && <StoredPurchases key={personId} personId={personId} />}
-      <form onSubmit={handleParse} className="flex flex-col gap-2">
-        <label htmlFor="entry-text" className="font-semibold">
-          Conte o gasto ou a entrada do jeito que vier
-        </label>
-        <Textarea
-          id="entry-text"
-          rows={5}
-          placeholder="Ex.: 120 no mercado no cartão X em 3x"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-        {error && (
-          <p role="alert" className="m-0 text-destructive">
-            {error}
-          </p>
+    <main className="mx-auto flex min-h-dvh max-w-[480px] flex-col px-6 pt-7 pb-[49px]">
+      <div className="mb-4 flex items-center justify-between">
+        <span className="font-display text-lg text-muted-foreground italic">
+          {todayLabel()}
+        </span>
+        {name && (
+          <span
+            aria-hidden="true"
+            className="flex size-8 items-center justify-center rounded-full border-[1.5px] border-pessoa-1 text-[13px] font-semibold text-pessoa-1"
+          >
+            {name.trim().charAt(0).toUpperCase()}
+          </span>
         )}
-        <Button type="submit" size="lg" disabled={parsing || !text.trim()}>
-          {parsing ? "Lendo…" : "Montar lançamentos"}
-        </Button>
-      </form>
-      {aiEnabled ? (
-        <MicButton
-          onResult={(r: AudioResult) => {
-            setError(null);
-            const phrase = r.transcript?.trim() ?? "";
-            setTranscript(phrase || null);
-            setText(phrase);
-            showResult(r, phrase);
-          }}
-        />
-      ) : (
-        <p className="mt-2 text-sm text-muted-foreground">
-          Para falar o gasto, use o ditado do teclado do celular (o ícone de
-          microfone).
-        </p>
-      )}
-      {transcript && (
-        <p role="status" className="mt-2 text-sm">
-          Entendi: “{transcript}”
-        </p>
-      )}
+      </div>
+      <h1 className="mb-4 font-display text-[32px] leading-[1.15] font-medium tracking-[-0.01em]">
+        Como foi
+        <br />o gasto?
+      </h1>
+      {personId && <StoredPurchases key={personId} personId={personId} />}
       {groupsFailed && (
         <p
           role="status"
-          className="mt-2 flex flex-wrap items-center gap-2 text-sm text-aviso"
+          className="mb-3 flex flex-wrap items-center gap-2 text-sm text-aviso"
         >
           Não deu para carregar seus grupos. O gasto será salvo como só seu.
           <Button
@@ -301,59 +361,176 @@ export function Entry({ personId, onPendingSaved }: Props) {
           </Button>
         </p>
       )}
-      <Button
-        type="button"
-        variant="outline"
-        size="lg"
-        className="mt-2 w-full"
-        aria-expanded={quickOpen}
-        aria-controls="quick-form"
-        onClick={() => setQuickOpen((o) => !o)}
-      >
-        Lançar na mão
-      </Button>
-      {quickOpen && (
-        <div id="quick-form">
+
+      {quickOpen ? (
+        <div className="pb-6">
           <QuickForm
             personId={personId}
             methods={methods}
             groups={groups}
             categories={categories}
             onSave={save}
+            onClose={() => setQuickOpen(false)}
           />
         </div>
-      )}
-      {cards && (
-        <section aria-label="Lançamentos para conferir">
-          {highlight && !manual && (
-            <div className="mt-4 rounded-2xl border bg-card p-4">
-              <PhraseHighlight
-                phrase={highlight.phrase}
-                spans={highlight.spans}
+      ) : (
+        <>
+          {!reviewing && (
+            <form id="entry-form" onSubmit={handleParse}>
+              <label htmlFor="entry-text" className="sr-only">
+                Conte o gasto ou a entrada do jeito que vier
+              </label>
+              <Textarea
+                ref={textRef}
+                id="entry-text"
+                rows={3}
+                placeholder="120 no mercado no Azul em 3x e 15 de pão"
+                className="min-h-36 resize-none rounded-[22px] border-border bg-card p-[18px] font-display text-2xl leading-[1.6]"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
               />
-            </div>
+            </form>
           )}
-          {manual && (
-            <p>Não entendi a frase. Preencha os campos para lançar na mão.</p>
+          {error && (
+            <p role="alert" className="mt-3 mb-0 text-destructive">
+              {error}
+            </p>
           )}
-          <ul className="mt-4 flex list-none flex-col gap-3 p-0">
-            {cards.map((c) => (
-              <DraftCard
-                key={`${round}-${c.key}`}
-                initial={c.values}
-                sources={c.sources}
-                missing={c.missing}
-                origin={c.origin}
-                suggestion={c.suggestion}
-                methods={methods}
-                personId={personId}
-                groups={groups}
-                categories={categories}
-                onSave={save}
+          {!reviewing && (
+            <>
+              {!aiEnabled && (
+                <p className="mt-3 mb-0 text-sm text-muted-foreground">
+                  Para falar o gasto, use o ditado do teclado do celular (o
+                  ícone de microfone).
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="mt-1 -ml-4 self-start font-medium text-muted-foreground"
+                onClick={() => setQuickOpen(true)}
+              >
+                Lançar na mão
+              </Button>
+            </>
+          )}
+          {cards && (
+            <section
+              aria-label={
+                nothingLeft ? "Lançamentos salvos" : "Lançamentos para conferir"
+              }
+              className="pb-4"
+            >
+              {reviewing && highlight && !manual && (
+                <div className="rounded-[22px] border border-border bg-card p-[18px]">
+                  <PhraseHighlight
+                    phrase={highlight.phrase}
+                    spans={highlight.spans}
+                  />
+                </div>
+              )}
+              {reviewing && (
+                <div className="mt-3 flex items-center justify-between gap-1 text-sm text-muted-foreground">
+                  {manual ? (
+                    <p className="m-0">
+                      Não entendi{transcript ? ` “${transcript}”` : " a frase"}.
+                      Preencha os campos para lançar na mão.
+                    </p>
+                  ) : (
+                    <p role="status" className="m-0">
+                      Entendi{" "}
+                      <span className="text-foreground">
+                        {cards.length === 1
+                          ? "1 lançamento"
+                          : `${cards.length} lançamentos`}
+                      </span>
+                      . Confere?
+                    </p>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="-mr-3 h-11 px-3 font-medium text-muted-foreground"
+                    onClick={manual ? startOver : editPhrase}
+                  >
+                    {manual ? "Cancelar" : "Mudar a frase"}
+                  </Button>
+                </div>
+              )}
+              <ul className="m-0 mt-2 flex list-none flex-col gap-2.5 p-0">
+                {cards.map((c) => (
+                  <DraftCard
+                    key={`${round}-${c.key}`}
+                    ref={(handle) => {
+                      if (handle) handles.current.set(c.key, handle);
+                      else handles.current.delete(c.key);
+                    }}
+                    initial={c.values}
+                    sources={c.sources}
+                    missing={c.missing}
+                    origin={c.origin}
+                    suggestion={c.suggestion}
+                    methods={methods}
+                    personId={personId}
+                    groups={groups}
+                    categories={categories}
+                    onSave={save}
+                    onRemove={
+                      cards.length > 1 ? () => removeCard(c.key) : undefined
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+          <div className="sticky bottom-[49px] mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-3">
+            {aiEnabled && (
+              <MicButton
+                onResult={(r: AudioResult) => {
+                  setError(null);
+                  const phrase = r.transcript?.trim() ?? "";
+                  setTranscript(phrase || null);
+                  setText(phrase);
+                  showResult(r, phrase);
+                }}
               />
-            ))}
-          </ul>
-        </section>
+            )}
+            {reviewing ? (
+              <>
+                <Button
+                  type="button"
+                  className="h-[60px] flex-1 rounded-full text-base"
+                  disabled={savingAll}
+                  onClick={() => void saveAll("pendente")}
+                >
+                  {savingAll
+                    ? "Salvando…"
+                    : count === 1
+                      ? "Salvar"
+                      : `Salvar os ${count}`}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-11 basis-full font-medium text-muted-foreground"
+                  disabled={savingAll}
+                  onClick={() => void saveAll("conferido")}
+                >
+                  Já conferi, salvar direto na conta
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="submit"
+                form="entry-form"
+                className="h-[60px] flex-1 rounded-full text-base"
+                disabled={parsing || !text.trim()}
+              >
+                {parsing ? "Lendo…" : "Montar lançamentos"}
+              </Button>
+            )}
+          </div>
+        </>
       )}
     </main>
   );
