@@ -184,6 +184,18 @@ describe("Entry", () => {
     expect(screen.getByText("Assumido pelo app, confira.")).toBeInTheDocument();
   });
 
+  it("valor que não deu para ler abre o cartão com o campo vazio", async () => {
+    mockApi({
+      understood: true,
+      drafts: [{ ...DRAFT, amount_cents: 0, missing: ["amount_cents"] }],
+    });
+    await typeAndParse("R$ 204 vezes no mercado");
+    expect(await screen.findByLabelText("Valor (R$)")).toHaveProperty(
+      "value",
+      "",
+    );
+  });
+
   it("sem rascunhos abre o formulário com o texto na descrição", async () => {
     mockApi({ understood: false, drafts: [] });
     await typeAndParse("comprei uma coisa ontem");
