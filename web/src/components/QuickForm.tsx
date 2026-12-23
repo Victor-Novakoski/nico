@@ -10,6 +10,7 @@ import {
   type PaymentMethod,
   type PurchaseStatus,
 } from "../api";
+import { MAX_INSTALLMENTS } from "../lib/limits";
 import { formatCents } from "../lib/money";
 import { parseAmountCents, type SaveInput } from "./DraftCard";
 import {
@@ -167,6 +168,10 @@ export function QuickForm({
       setError("Parcelas deve ser 1 ou mais.");
       return;
     }
+    if (isCredit && parcels > MAX_INSTALLMENTS) {
+      setError(`Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`);
+      return;
+    }
     if (scope.groupId && scope.shares.length === 0) {
       setError(null); // O seletor já mostra "Marque quem participa."
       return;
@@ -259,6 +264,7 @@ export function QuickForm({
           <Input
             type="number"
             min={1}
+            max={MAX_INSTALLMENTS}
             value={installments}
             onChange={(e) => setInstallments(e.target.value)}
           />
