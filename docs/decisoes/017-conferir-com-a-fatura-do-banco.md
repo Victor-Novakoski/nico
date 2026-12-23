@@ -17,6 +17,8 @@ A tela de fatura mostra o total calculado, e a pessoa compara com o app do banco
 - **Casar:** cada linha com no máximo uma parcela da fatura.
   - Compra de uma vez: valor igual e data a até 3 dias. No empate, a data mais perto e depois a descrição mais parecida.
   - Parcelada ("3/10" na descrição ou em coluna própria): mesmo número e total de parcelas, sem olhar a data, porque o banco mostra a data original. O valor pode diferir em poucos centavos (menos que o número de parcelas); aí casa, mas marcado como "valor diferente".
+- **Lançar uma linha à vista** usa a data dela. Se o banco pôs nesta fatura uma compra que pelo cálculo cairia em outra (por exemplo, no dia do fechamento), a data vai para o dia mais perto que cai nesta. Sem isso ela continuaria em "falta" e poderia ser lançada duas vezes.
+- **Arquivo de outro mês:** se a maioria das compras à vista está a mais de 7 dias da fatura escolhida, o app recusa com aviso.
 - **Lançar uma linha parcelada** usa a decisão 016: começa da parcela da linha, com o valor da parcela, e a data é a véspera do fechamento, para cair nesta fatura.
 
 ## Contrato
@@ -25,7 +27,7 @@ A tela de fatura mostra o total calculado, e a pessoa compara com o app do banco
 
 ```
 {
-  "statement_total_cents": 12345,   // compras menos créditos do arquivo
+  "statement_total_cents": 12345,   // compras menos estornos; pagamento de fatura não entra
   "invoice_total_cents": 12000,     // total calculado pelo Nico
   "matched": [{"line": Linha, "purchase_id": "…", "description": "…", "amount_cents": 5000, "exact": true}],
   "missing": [Linha],               // só no banco
@@ -37,7 +39,7 @@ A tela de fatura mostra o total calculado, e a pessoa compara com o app do banco
 
 `Linha`: `date`, `description` (sem prefixo de maquininha), `amount_cents` (sempre positivo), `installment_number` e `installments` (1 e 1 se não é parcelada) e `purchase_date` (a data para usar em "Lançar").
 
-Erros, sempre com `detail` em português: 404 cartão de outra pessoa; 413 arquivo grande; 422 formato não reconhecido, sem linhas ou linhas demais.
+Erros, sempre com `detail` em português: 404 cartão de outra pessoa; 413 arquivo grande; 422 formato não reconhecido, sem linhas, linhas demais ou de outro mês.
 
 ## Consequência
 

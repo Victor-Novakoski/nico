@@ -5,6 +5,7 @@ repete o conteúdo nem o nome do arquivo.
 """
 
 import datetime as dt
+import re
 from dataclasses import replace
 from typing import Annotated
 from uuid import UUID
@@ -12,15 +13,20 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Path, UploadFile
 from pydantic import BaseModel
 
+from nico.aliases import normalize
 from nico.db import Conn
 from nico.merchants import clean_merchant
 from nico.routes.invoices import User, _build, _card, _computed
 from nico.statement import StatementError, StatementLine, parse_statement
-from nico.statement_match import InvoiceEntry, match_lines
+from nico.statement_match import InvoiceEntry, launch_date, match_lines
 
 router = APIRouter(prefix="/api/payment-methods")
 
 MAX_FILE_BYTES = 1024 * 1024  # até aqui o Starlette também não passa o envio para o disco
+
+# Pagar a fatura anterior não muda o total desta; estorno muda.
+_PAYMENT_RE = re.compile(r"\b(?:pagamentos?|pagto|pgto|payment)\b")
+_OTHER_MONTH_DAYS = 7
 
 
 class LineOut(BaseModel):
@@ -58,6 +64,14 @@ class CheckOut(BaseModel):
     credits: list[LineOut]
 
 
+def _from_other_month(lines: list[StatementLine], window: tuple[dt.date, dt.date]) -> bool:
+    """A maioria das compras à vista está longe dos dias desta fatura."""
+    single = [line for line in lines if line.installments == 1]
+    margin = dt.timedelta(days=_OTHER_MONTH_DAYS)
+    away = sum(not window[0] - margin <= line.date <= window[1] + margin for line in single)
+    return away * 2 > len(single)
+
+
 @router.post("/{method_id}/invoices/{year}/{month}/check")
 def check_invoice_file(
     method_id: UUID,
@@ -77,8 +91,17 @@ def check_invoice_file(
         raise HTTPException(status_code=422, detail=str(error)) from None
 
     invoice = _build(conn, method_id, card, year, month)
-    # Na parcelada o banco mostra a data original; a véspera do fechamento cai nesta fatura.
-    eve = _computed(card, year, month).closing_date - dt.timedelta(days=1)
+    # Dias de compra que caem nesta fatura: do fechamento anterior à véspera deste.
+    previous = (year - 1, 12) if month == 1 else (year, month - 1)
+    window = (
+        _computed(card, *previous).closing_date,
+        _computed(card, year, month).closing_date - dt.timedelta(days=1),
+    )
+    if _from_other_month(statement.purchases, window):
+        raise HTTPException(
+            status_code=422,
+            detail="As datas do arquivo são de outro mês. Confira a fatura escolhida",
+        )
 
     def clean(lines: list[StatementLine]) -> list[StatementLine]:
         return [replace(line, description=clean_merchant(line.description)) for line in lines]
@@ -90,7 +113,7 @@ def check_invoice_file(
             amount_cents=line.amount_cents,
             installment_number=line.installment_number,
             installments=line.installments,
-            purchase_date=eve if line.installments > 1 else line.date,
+            purchase_date=launch_date(line, window),
         )
 
     purchases, credits = clean(statement.purchases), clean(statement.credits)
@@ -107,10 +130,15 @@ def check_invoice_file(
             )
             for item in invoice.items
         ],
+        window,
     )
     return CheckOut(
         statement_total_cents=sum(line.amount_cents for line in purchases)
-        - sum(line.amount_cents for line in credits),
+        - sum(
+            line.amount_cents
+            for line in credits
+            if not _PAYMENT_RE.search(normalize(line.description))
+        ),
         invoice_total_cents=invoice.total_cents,
         matched=[
             MatchedOut(

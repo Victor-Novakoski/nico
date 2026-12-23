@@ -50,11 +50,28 @@ class MatchResult:
 _Candidate = tuple[int, int, int, int]
 
 
-def match_lines(lines: Iterable[StatementLine], entries: Iterable[InvoiceEntry]) -> MatchResult:
-    """Cada linha e cada parcela em no máximo um par, seja qual for a ordem de entrada."""
+def launch_date(line: StatementLine, window: tuple[date, date]) -> date:
+    """Data para lançar a linha de modo que ela caia na fatura (`window`: primeiro e último dia).
+
+    A parcelada vai para o último dia, porque o banco mostra a data original. A à vista fica na
+    própria data ou, se o banco a pôs nesta fatura mesmo assim, no dia mais perto.
+    """
+    first, last = window
+    return last if line.installments > 1 else min(max(line.date, first), last)
+
+
+def match_lines(
+    lines: Iterable[StatementLine],
+    entries: Iterable[InvoiceEntry],
+    window: tuple[date, date] | None = None,
+) -> MatchResult:
+    """Cada linha e cada parcela em no máximo um par, seja qual for a ordem de entrada.
+
+    Com `window`, a linha à vista casa também pela data com que foi lançada (`launch_date`).
+    """
     lines = sorted(lines, key=_line_order)
     entries = sorted(entries, key=_entry_order)
-    candidates = _candidates(lines, entries)
+    candidates = _candidates(lines, entries, window)
 
     pairs: dict[int, int] = {}  # linha -> parcela
     used: set[int] = set()
@@ -91,7 +108,9 @@ def _entry_order(entry: InvoiceEntry) -> tuple:
     )
 
 
-def _candidates(lines: list[StatementLine], entries: list[InvoiceEntry]) -> list[_Candidate]:
+def _candidates(
+    lines: list[StatementLine], entries: list[InvoiceEntry], window: tuple[date, date] | None
+) -> list[_Candidate]:
     """Pares que as regras permitem."""
     single: dict[int, list[int]] = {}  # à vista, por valor
     split: dict[tuple[int, int], list[int]] = {}  # parceladas, por (número, total)
@@ -104,8 +123,9 @@ def _candidates(lines: list[StatementLine], entries: list[InvoiceEntry]) -> list
     found: list[_Candidate] = []
     for i, line in enumerate(lines):
         if line.installments == 1:
+            dates = {line.date, launch_date(line, window) if window else line.date}
             for j in single.get(line.amount_cents, ()):
-                days = abs((line.date - entries[j].purchase_date).days)
+                days = min(abs((d - entries[j].purchase_date).days) for d in dates)
                 if days <= MAX_DAYS_APART:
                     found.append((i, j, 0, days))
         else:

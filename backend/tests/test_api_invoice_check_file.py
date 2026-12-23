@@ -209,3 +209,57 @@ def test_bad_format_does_not_echo_the_file(logged_client, db_url):
     assert text_field.status_code == 422
     assert "SEGREDO" not in text_field.text
     assert rows_in(db_url) == before
+
+
+def launch(client, method, line):
+    response = client.post(
+        "/api/purchases",
+        json={
+            "id": str(uuid4()),
+            "payment_method_id": method,
+            "description": line["description"],
+            "total_cents": line["amount_cents"],
+            "purchase_date": line["purchase_date"],
+        },
+    )
+    assert response.status_code == 201
+
+
+def test_purchase_on_the_closing_day_is_launched_in_this_invoice(logged_client):
+    """O banco pôs nesta fatura; pelo cálculo cairia em outra. Não pode continuar faltando."""
+    client = logged_client
+    method = new_method(client)  # fecha dia 10
+    data = csv("10/01/2026;Loja Mar;30,00", "05/12/2025;Loja Lua;20,00", "20/12/2025;Pão;5,00")
+    missing = check(client, method, data).json()["missing"]
+    assert {line["description"]: line["purchase_date"] for line in missing} == {
+        "Loja Mar": "2026-01-09",
+        "Loja Lua": "2025-12-10",
+        "Pão": "2025-12-20",
+    }
+    for line in missing:
+        launch(client, method, line)
+
+    body = check(client, method, data).json()
+    assert (body["missing"], body["extra"], len(body["matched"])) == ([], [], 3)
+
+
+def test_paying_the_last_invoice_does_not_change_the_total(logged_client):
+    method = new_method(logged_client)
+    data = csv(
+        "05/01/2026;Padaria;12,50",
+        "06/01/2026;Mercado;50,00",
+        "07/01/2026;Livro;40,00",
+        "03/01/2026;Pagamento recebido;-900,00",
+        "04/01/2026;Estorno Loja;-10,00",
+    )
+    body = check(logged_client, method, data).json()
+    assert body["statement_total_cents"] == 9250
+    assert len(body["credits"]) == 2
+
+
+def test_file_from_another_month_is_refused(logged_client):
+    method = new_method(logged_client)
+    data = csv("05/10/2025;Padaria;12,50", "06/10/2025;Mercado;50,00", "05/01/2026;Pão;5,00")
+    response = check(logged_client, method, data)
+    assert response.status_code == 422
+    assert "outro mês" in response.json()["detail"]
