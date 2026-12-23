@@ -227,14 +227,14 @@ def test_min_exact_above_the_base_fails_and_says_which(capsys):
 
 
 def test_min_field_above_the_base_fails(capsys):
-    args = ["--set", "examples", "--provider", "rules", "--min-field", "amount_cents=31"]
+    args = ["--set", "examples", "--provider", "rules", "--min-field", "amount_cents=33"]
     assert evals.main(args) == 1
-    assert "Abaixo da nota mínima: amount_cents 30 < 31" in capsys.readouterr().out
+    assert "Abaixo da nota mínima: amount_cents 32 < 33" in capsys.readouterr().out
 
 
 def test_min_field_at_the_base_passes():
     args = ["--set", "examples", "--provider", "rules"]
-    args += ["--min-field", "amount_cents=30", "--min-field", "person_id=27"]
+    args += ["--min-field", "amount_cents=32", "--min-field", "person_id=28"]
     assert evals.main(args) == 0
 
 

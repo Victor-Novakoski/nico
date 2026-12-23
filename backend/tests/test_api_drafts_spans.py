@@ -174,3 +174,23 @@ def test_method_said_in_the_first_expense_leaves_others_on_default(logged_client
     assert first["sources"]["method_id"] == "frase"
     assert second["method_id"] == other["id"]
     assert second["sources"]["method_id"] == "padrao"
+
+
+def test_rules_spans_of_tight_parcels_on_another_card(logged_client):
+    create_card(logged_client, "Cartão Azul", "azul")
+    create_card(logged_client, "Cartão Verde", "verde")
+    text = "R$ 50,00 no Verde, R$ 200,00 no Azul. Parcela de 4x50 no Verde."
+    drafts = parse(logged_client, text)["drafts"]
+    assert [(d["amount_cents"], d["installments"]) for d in drafts] == [
+        (5000, 1),
+        (20000, 1),
+        (20000, 4),
+    ]
+    third = drafts[2]
+    assert third["missing"] == ["description"]
+    assert texts(text, third) == {
+        "amount_cents": "50",
+        "method_id": "Verde",
+        "installments": "4x",
+    }
+    assert min(s["start"] for s in third["spans"]) > text.index("Parcela")
