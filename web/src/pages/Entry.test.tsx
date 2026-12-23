@@ -1,6 +1,12 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { Entry } from "./Entry";
 import { queueFor } from "../queue";
 import { parseAmountCents } from "../components/DraftCard";
@@ -588,8 +594,65 @@ describe("Entry: vários gastos de uma vez", () => {
     );
     mockApi({ understood: false, drafts: [] }, "none");
     fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Cancelar" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mudar a frase" }),
+    );
     expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
-    expect(screen.getByLabelText(phrase)).toHaveValue("");
+    expect(screen.getByLabelText(phrase)).toHaveValue(
+      "120 mercado 3x e 15 de pão",
+    );
+  });
+
+  it("a fala escreve no campo, completa a frase e não monta sozinha", async () => {
+    class FakeRecorder {
+      static isTypeSupported = () => true;
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.ondataavailable?.({ data: new Blob(["abc"]) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal("MediaRecorder", FakeRecorder);
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          Promise.resolve({ getTracks: () => [{ stop: () => {} }] }),
+      },
+      configurable: true,
+    });
+    const api = mockApi(TWO, "none", true);
+    const said = ["120 no mercado", "e 15 de pão"];
+    const fn = vi.fn((path: string, init?: RequestInit) =>
+      path === "/api/drafts/audio"
+        ? Promise.resolve(jsonResponse(200, { transcript: said.shift() }))
+        : api(path, init),
+    );
+    vi.stubGlobal("fetch", fn);
+    render(<Entry personId="p1" />);
+    const field = await screen.findByLabelText(
+      "Conte o gasto ou a entrada do jeito que vier",
+    );
+    for (const value of ["120 no mercado", "120 no mercado e 15 de pão"]) {
+      const mic = await screen.findByRole("button", {
+        name: "Segure para falar",
+      });
+      await act(async () => {
+        fireEvent.pointerDown(mic);
+      });
+      await act(async () => {
+        fireEvent.pointerUp(mic);
+      });
+      await waitFor(() => expect(field).toHaveValue(value));
+    }
+    expect(fn.mock.calls.some(([p]) => p === "/api/drafts/parse")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
+    expect(await screen.findByText(/2 lançamentos/)).toBeInTheDocument();
   });
 });

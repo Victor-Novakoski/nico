@@ -273,7 +273,8 @@ export function parseDrafts(text: string): Promise<ParseResult> {
   });
 }
 
-export type AudioResult = ParseResult & { transcript?: string | null };
+// Só o que foi ouvido: quem lê os gastos é parseDraft, depois que a pessoa confere.
+export type AudioResult = { transcript: string | null };
 
 export function parseAudio(blob: Blob): Promise<AudioResult> {
   const form = new FormData();

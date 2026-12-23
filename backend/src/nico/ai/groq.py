@@ -67,7 +67,7 @@ class GroqExtractor:
             raise ValueError("resposta do Groq fora do formato esperado")
         return parse_extraction(content)
 
-    def transcribe(self, audio: bytes, mime: str) -> str:
+    def transcribe(self, audio: bytes, mime: str, hint: str = "") -> str:
         kind = check_audio(audio, mime)
         if self.whisper_model is None:
             raise ProviderConfigError("GROQ_WHISPER_MODEL não definido")
@@ -81,6 +81,7 @@ class GroqExtractor:
                     "language": "pt",
                     "response_format": "json",
                     "temperature": "0",
+                    **({"prompt": hint} if hint else {}),
                 },
                 files={"file": (f"audio.{EXTENSIONS[kind]}", audio, kind)},
                 timeout=self.timeout,

@@ -29,9 +29,9 @@ class Cascade:
         """Devolve o nome de quem respondeu e a extração."""
         return self._run("extract", lambda p: p.extract(text, context), _check_extraction)
 
-    def transcribe(self, audio: bytes, mime: str) -> tuple[str, str]:
-        """Devolve o nome de quem respondeu e a transcrição."""
-        return self._run("transcribe", lambda p: p.transcribe(audio, mime), _check_text)
+    def transcribe(self, audio: bytes, mime: str, hint: str = "") -> tuple[str, str]:
+        """Devolve o nome de quem respondeu e a transcrição. `hint` são palavras prováveis."""
+        return self._run("transcribe", lambda p: p.transcribe(audio, mime, hint), _check_text)
 
     def _run(self, method: str, call: Callable[[Any], Any], check: Callable[[Any], Any]):
         reasons: list[tuple[str, str]] = []

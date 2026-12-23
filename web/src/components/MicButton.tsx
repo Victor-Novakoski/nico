@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Mic } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ApiError, parseAudio, type AudioResult } from "../api";
+import { ApiError, parseAudio } from "../api";
 
 export const MAX_RECORD_MS = 60_000;
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/mp4"];
 
-type Props = { onResult: (result: AudioResult) => void };
+type Props = { onText: (text: string) => void };
 type Phase = "idle" | "recording" | "sending";
 
 function pickMimeType(): string | undefined {
   return MIME_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
 }
 
-export function MicButton({ onResult }: Props) {
+export function MicButton({ onText }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -86,9 +86,10 @@ export function MicButton({ onResult }: Props) {
       }
       setPhase("sending");
       try {
-        const result = await parseAudio(new Blob(chunks, { type }));
+        const { transcript } = await parseAudio(new Blob(chunks, { type }));
         // Sem transcrição não há frase para mostrar: a tela fica como estava.
-        if (result.transcript?.trim()) onResult(result);
+        const heard = transcript?.trim();
+        if (heard) onText(heard);
         else
           setError(
             "O áudio chegou, mas não consegui transformar em texto. Tente de novo ou escreva a frase.",
@@ -124,9 +125,9 @@ export function MicButton({ onResult }: Props) {
 
   const label =
     phase === "recording"
-      ? "Gravando… solte para enviar"
+      ? "Ouvindo… solte quando terminar"
       : phase === "sending"
-        ? "Enviando…"
+        ? "Escrevendo o que você falou…"
         : "Segure para falar";
 
   return (

@@ -59,7 +59,6 @@ Text = Annotated[
 Kind = Literal["credito", "debito", "pix", "dinheiro"]
 CASH_KINDS = {"debito", "pix", "dinheiro"}
 
-_INSTALLMENT_RE = re.compile(r"\b\d{1,2}\s*x\b", re.IGNORECASE)
 _MONEY_TOKEN_RE = re.compile(r"(?:r\$\s*)?\d[\d.]*(?:,\d+)?", re.IGNORECASE)
 
 
@@ -104,8 +103,8 @@ class ParseOut(BaseModel):
     fallback: Literal["form"] | None = None
 
 
-class AudioOut(ParseOut):
-    # O que foi entendido do áudio, para a pessoa conferir; None se ninguém transcreveu.
+class AudioOut(BaseModel):
+    # O que foi ouvido, para a pessoa corrigir e mandar a `/parse`; None se ninguém transcreveu.
     transcript: str | None = None
 
 
@@ -210,7 +209,7 @@ def _find_amount(segment: str, amount_cents: int) -> tuple[int, int] | None:
 
 def _find_times(segment: str) -> tuple[int, int] | None:
     """Onde a frase diz as parcelas: "3x" ou "três vezes" (depois de "em")."""
-    match = _INSTALLMENT_RE.search(segment)
+    match = rules.INSTALLMENT_RE.search(segment)
     if match:
         return match.span()
     for spelled in find_spelled_times(segment):
@@ -260,8 +259,11 @@ def parse_drafts(body: ParseIn, conn: Conn, user: User, cascade: Ai) -> ParseOut
 
 
 @router.post("/audio")
-def parse_audio(file: UploadFile, conn: Conn, user: User, cascade: Ai) -> AudioOut:
-    """Áudio, transcrição pela cascata, mesmo caminho de `/parse`. Nada é guardado nem logado."""
+def transcribe_audio(file: UploadFile, conn: Conn, user: User, cascade: Ai) -> AudioOut:
+    """Só transcreve: quem lê os gastos é `/parse`, depois que a pessoa confere o texto.
+
+    Nada é guardado nem logado.
+    """
     audio = file.file.read(MAX_AUDIO_BYTES + 1)
     try:
         mime = check_audio(audio, file.content_type or "")
@@ -278,17 +280,26 @@ def parse_audio(file: UploadFile, conn: Conn, user: User, cascade: Ai) -> AudioO
         raise HTTPException(status_code=status, detail=message) from error
     row = conn.execute("select ai_enabled from app_user where id = %s", (user.id,)).fetchone()
     if not (row and row[0]) or cascade is None:
-        return AudioOut(understood=False, drafts=[], fallback="form")
+        return AudioOut()
+    aliases, _ = _load_aliases(conn, user.person_id)
     try:
-        _, transcript = cascade.transcribe(audio, mime)
+        _, transcript = cascade.transcribe(audio, mime, _hint(aliases))
     except AllProvidersFailed:
-        return AudioOut(understood=False, drafts=[], fallback="form")
+        return AudioOut()
     except ProviderConfigError:
         logger.error("provedor de IA com configuração inválida")
-        return AudioOut(understood=False, drafts=[], fallback="form")
-    transcript = transcript.strip()[:500]
-    result = _parse_text(transcript, conn, user, cascade)
-    return AudioOut(**result.model_dump(), transcript=transcript)
+        return AudioOut()
+    return AudioOut(transcript=transcript.strip()[:500])
+
+
+def _hint(aliases: dict[str, str]) -> str:
+    """Palavras prováveis: o transcritor acerta mais os nomes que já viu.
+
+    Só palavras, sem valor nem verbo: com uma frase de exemplo, ele copiava os números dela
+    para o texto e inventava um gasto quando ninguém falava.
+    """
+    names = ", ".join(sorted(aliases))[:300]
+    return f"Gastos da casa: mercado, farmácia, crédito, débito, Pix, {names}."
 
 
 def _parse_text(

@@ -16,8 +16,9 @@ class FakeTranscriber:
         self.result = result
         self.calls = []
 
-    def transcribe(self, audio, mime):
+    def transcribe(self, audio, mime, hint=""):
         self.calls.append((len(audio), mime))
+        self.hint = hint
         if isinstance(self.result, BaseException):
             raise self.result
         return self.result
@@ -49,17 +50,25 @@ def set_ai(client, enabled=True):
     assert client.patch("/api/me/settings", json={"ai_enabled": enabled}).status_code == 200
 
 
-def test_audio_becomes_drafts_and_transcript(logged_client, use_audio):
+def test_audio_is_only_transcribed(logged_client, use_audio):
     provider = use_audio("15 pão")
     set_ai(logged_client)
     response = upload(logged_client)
     assert response.status_code == 200
-    body = response.json()
-    assert body["transcript"] == "15 pão"
-    assert body["understood"] is True
-    assert body["origin"] == "rules"
-    assert [d["amount_cents"] for d in body["drafts"]] == [1500]
+    assert response.json() == {"transcript": "15 pão"}
     assert provider.calls == [(3, "audio/webm")]
+
+
+def test_hint_has_only_the_names_of_my_methods(logged_client, use_audio):
+    provider = use_audio("15 pão")
+    set_ai(logged_client)
+    me = logged_client.get("/api/me").json()["person_id"]
+    body = {"name": "Cartão Azul", "owner_id": me, "kind": "debito"}
+    assert logged_client.post("/api/payment-methods", json=body).status_code == 201
+    upload(logged_client)
+    assert "cartao azul" in provider.hint.lower().replace("ã", "a")
+    assert not any(c.isdigit() for c in provider.hint)
+    assert len(provider.hint) < 500
 
 
 def test_file_over_4mb_is_413(logged_client, use_audio):
@@ -85,20 +94,17 @@ def test_requires_login(client):
     assert response.status_code == 401
 
 
-def test_all_providers_failing_falls_back_to_form(logged_client, use_audio):
+def test_all_providers_failing_has_no_transcript(logged_client, use_audio):
     use_audio(ProviderUnavailable("limite"))
     set_ai(logged_client)
     response = upload(logged_client)
     assert response.status_code == 200
-    body = response.json()
-    assert body["fallback"] == "form"
-    assert body["drafts"] == []
-    assert body["transcript"] is None
+    assert response.json() == {"transcript": None}
 
 
-def test_ai_off_falls_back_to_form(logged_client, use_audio):
+def test_ai_off_has_no_transcript(logged_client, use_audio):
     provider = use_audio("15 pão")
     set_ai(logged_client, False)
     response = upload(logged_client)
-    assert response.json()["fallback"] == "form"
+    assert response.json() == {"transcript": None}
     assert provider.calls == []

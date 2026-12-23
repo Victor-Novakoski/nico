@@ -12,7 +12,6 @@ import {
   getSettings,
   me,
   parseDrafts,
-  type AudioResult,
   type ParseResult,
   type Category,
   type GroupDetail,
@@ -84,7 +83,6 @@ export function Entry({ personId, onPendingSaved }: Props) {
   const [manual, setManual] = useState(false);
   const [round, setRound] = useState(0);
   const [aiEnabled, setAiEnabled] = useState(false);
-  const [transcript, setTranscript] = useState<string | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [name, setName] = useState<string | null>(null);
   const [savedKeys, setSavedKeys] = useState<string[]>([]);
@@ -223,7 +221,6 @@ export function Entry({ personId, onPendingSaved }: Props) {
     const phrase = text.trim();
     if (!phrase) return;
     setError(null);
-    setTranscript(null);
     setParsing(true);
     try {
       showResult(await parseDrafts(phrase), phrase);
@@ -286,7 +283,6 @@ export function Entry({ personId, onPendingSaved }: Props) {
     setHighlight(null);
     setManual(false);
     setText("");
-    setTranscript(null);
     setError(null);
   }
 
@@ -318,7 +314,6 @@ export function Entry({ personId, onPendingSaved }: Props) {
     if ((cards ?? []).every((c) => done.includes(c.key))) {
       setText("");
       setHighlight(null);
-      setTranscript(null);
       setManual(false);
     }
   }
@@ -385,7 +380,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
                 id="entry-text"
                 rows={3}
                 placeholder="120 no mercado no Azul em 3x e 15 de pão"
-                className="min-h-36 resize-none rounded-[22px] border-border bg-card p-[18px] font-display text-2xl leading-[1.6]"
+                className="field-sizing-content max-h-[50dvh] min-h-36 resize-none rounded-[22px] border-border bg-card p-[18px] font-display text-2xl leading-[1.6]"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
@@ -433,8 +428,8 @@ export function Entry({ personId, onPendingSaved }: Props) {
                 <div className="mt-3 flex items-center justify-between gap-1 text-sm text-muted-foreground">
                   {manual ? (
                     <p className="m-0">
-                      Não entendi{transcript ? ` “${transcript}”` : " a frase"}.
-                      Preencha os campos para lançar na mão.
+                      Não entendi a frase. Preencha os campos para lançar na
+                      mão.
                     </p>
                   ) : (
                     <p role="status" className="m-0">
@@ -451,9 +446,9 @@ export function Entry({ personId, onPendingSaved }: Props) {
                     type="button"
                     variant="ghost"
                     className="-mr-3 h-11 px-3 font-medium text-muted-foreground"
-                    onClick={manual ? startOver : editPhrase}
+                    onClick={editPhrase}
                   >
-                    {manual ? "Cancelar" : "Mudar a frase"}
+                    Mudar a frase
                   </Button>
                 </div>
               )}
@@ -484,14 +479,12 @@ export function Entry({ personId, onPendingSaved }: Props) {
             </section>
           )}
           <div className="sticky bottom-[49px] mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 bg-background py-3">
-            {aiEnabled && (
+            {aiEnabled && !reviewing && (
+              // A fala só escreve no campo; falar de novo completa a frase.
               <MicButton
-                onResult={(r: AudioResult) => {
+                onText={(heard) => {
                   setError(null);
-                  const phrase = r.transcript?.trim() ?? "";
-                  setTranscript(phrase || null);
-                  setText(phrase);
-                  showResult(r, phrase);
+                  setText((t) => (t.trim() ? `${t.trim()} ${heard}` : heard));
                 }}
               />
             )}

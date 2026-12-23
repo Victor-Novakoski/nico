@@ -86,11 +86,13 @@ class CloudflareAI:
             return Extraction.model_validate(content)
         raise ValueError("resposta da Cloudflare fora do formato esperado")
 
-    def transcribe(self, audio: bytes, mime: str) -> str:
+    def transcribe(self, audio: bytes, mime: str, hint: str = "") -> str:
         check_audio(audio, mime)
         if not self.whisper_model:
             raise ProviderConfigError("modelo de transcrição da Cloudflare não configurado")
         payload = {"audio": base64.b64encode(audio).decode(), "language": "pt"}
+        if hint:
+            payload["initial_prompt"] = hint
         result = self._run(self.whisper_model, payload)
         text = result.get("text") if isinstance(result, dict) else None
         if not isinstance(text, str):

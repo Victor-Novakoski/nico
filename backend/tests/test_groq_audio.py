@@ -40,6 +40,14 @@ def test_success_builds_multipart_request():
     assert KEY.encode() not in body
 
 
+def test_hint_goes_as_prompt():
+    calls: list[httpx.Request] = []
+    make(ok, calls=calls).transcribe(AUDIO, "audio/webm", "cartão azul")
+    assert 'name="prompt"\r\n\r\ncartão azul'.encode() in calls[0].content
+    make(ok, calls=calls).transcribe(AUDIO, "audio/webm")
+    assert b'name="prompt"' not in calls[1].content
+
+
 def test_codecs_parameter_accepted():
     calls: list[httpx.Request] = []
     assert make(ok, calls=calls).transcribe(AUDIO, "audio/webm;codecs=opus")
