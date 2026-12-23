@@ -197,6 +197,24 @@ describe("Pending", () => {
     });
   });
 
+  it.each([
+    ["12,50", 1250],
+    ["12.50", 1250],
+    ["1.234", 123400],
+    ["1.234,56", 123456],
+  ])("lê o valor %s como %i centavos", async (text, cents) => {
+    const fn = mockApi([purchase("a")], {
+      "PATCH /api/purchases/a": () => jsonResponse(200, purchase("a")),
+    });
+    render(<Pending />);
+    fireEvent.click(await screen.findByRole("button", { name: /Mercado/ }));
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), {
+      target: { value: text },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(patchBody(fn)).toEqual({ total_cents: cents }));
+  });
+
   it("recusa valor inválido sem chamar a API", async () => {
     const fn = mockApi();
     render(<Pending />);
