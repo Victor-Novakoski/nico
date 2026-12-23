@@ -101,6 +101,19 @@ function formatDate(iso: string): string {
   return `${d}/${m}/${y}`;
 }
 
+/** "hoje", "ontem" ou "dd/mm/aaaa", pela data do aparelho. */
+function dayText(iso: string): string {
+  const day = (offset: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    return `${d.getFullYear()}-${month}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  if (iso === day(0)) return "hoje";
+  if (iso === day(-1)) return "ontem";
+  return formatDate(iso);
+}
+
 export function Pending({ personId = null, onCountChange }: Props) {
   const [items, setItems] = useState<Purchase[]>([]);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
@@ -110,6 +123,11 @@ export function Pending({ personId = null, onCountChange }: Props) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  // Erro do "Está certo" direto na lista, no cartão em que aconteceu.
+  const [rowError, setRowError] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
   const [groups, setGroups] = useState<GroupDetail[]>([]);
   const [groupsFailed, setGroupsFailed] = useState(false);
   const [groupsTry, setGroupsTry] = useState(0);
@@ -261,13 +279,37 @@ export function Pending({ personId = null, onCountChange }: Props) {
     setSaving(false);
   }
 
+  /** "Está certo" sem abrir: só muda o status. */
+  async function confirmAsIs(p: Purchase) {
+    setSaving(true);
+    setRowError(null);
+    try {
+      await updatePurchase(p.id, { status: "conferido" });
+      setItems((list) => list.filter((i) => i.id !== p.id));
+    } catch (err) {
+      setRowError({ id: p.id, message: errorMessage(err) });
+    }
+    setSaving(false);
+  }
+
   function set<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((d) => (d ? { ...d, [key]: value } : d));
   }
 
   return (
-    <main className="mx-auto max-w-[480px] p-4 pb-24">
-      <h1 className="mb-4 font-display text-3xl font-semibold">Pra conferir</h1>
+    <main className="mx-auto max-w-[480px] px-6 pt-7 pb-24 tabular-nums">
+      <h1 className="m-0 font-display text-[32px] leading-tight font-medium tracking-[-0.01em]">
+        Pra conferir
+        {items.length > 0 && (
+          <span aria-hidden="true" className="text-valor">
+            {" "}
+            {items.length}
+          </span>
+        )}
+      </h1>
+      <p className="mt-1.5 mb-5 text-[15px] text-muted-foreground">
+        O que você lançou na correria. Veja se o valor e o cartão estão certos.
+      </p>
       {loading ? (
         <p>Carregando…</p>
       ) : error ? (
@@ -295,14 +337,14 @@ export function Pending({ personId = null, onCountChange }: Props) {
       {loading || error ? null : items.length === 0 ? (
         <p className="text-muted-foreground">Nada pra conferir.</p>
       ) : (
-        <ul className="flex list-none flex-col gap-3 p-0">
+        <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
           {items.map((p) => (
             <li
               key={p.id}
-              className="rounded-xl border border-border bg-card text-card-foreground"
+              className="rounded-[22px] border border-border bg-card p-[18px] text-card-foreground"
             >
               {editingId === p.id && draft && !canEdit(p) ? (
-                <div className="flex flex-col gap-2 p-3">
+                <div className="flex flex-col gap-2">
                   <h2 className="m-0 font-display text-lg">{p.description}</h2>
                   <dl className="m-0 flex flex-col gap-1">
                     <ReadRow
@@ -363,7 +405,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                 </div>
               ) : editingId === p.id && draft ? (
                 <form
-                  className="flex flex-col gap-2 p-3"
+                  className="flex flex-col gap-2"
                   onSubmit={(e: FormEvent) => {
                     e.preventDefault();
                     submit(p, false);
@@ -483,33 +525,66 @@ export function Pending({ personId = null, onCountChange }: Props) {
                   </div>
                 </form>
               ) : (
-                <button
-                  type="button"
-                  className="flex w-full flex-col gap-1 rounded-xl p-3 text-left"
-                  onClick={() => open(p)}
-                >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <strong className="font-display text-lg">
-                      {p.description}
-                    </strong>
-                    <span className="font-semibold text-valor">
+                <div className="flex flex-col gap-3.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2
+                        id={`title-${p.id}`}
+                        className="m-0 font-display text-xl leading-snug font-normal break-words italic"
+                      >
+                        {p.description}
+                      </h2>
+                      <p className="m-0 mt-1 text-[13px] text-muted-foreground">
+                        {methodName(p.payment_method_id) &&
+                          `${methodName(p.payment_method_id)} · `}
+                        {dayText(p.purchase_date)}
+                        {isOngoing(p)
+                          ? ` · ${remaining(p)}`
+                          : p.installments > 1 && ` · ${p.installments}x`}
+                        {groupOf(p) && ` · ${groupOf(p)!.name}`}
+                      </p>
+                    </div>
+                    <span className="font-display text-[22px] whitespace-nowrap text-valor">
                       {formatCents(p.total_cents)}
                     </span>
-                  </span>
-                  <span className="text-muted-foreground">
-                    {formatDate(p.purchase_date)}
-                    {methodName(p.payment_method_id) &&
-                      ` · ${methodName(p.payment_method_id)}`}
-                    {isOngoing(p)
-                      ? ` · ${remaining(p)}`
-                      : p.installments > 1 && ` · ${p.installments}x`}
-                    {groupOf(p) && ` · ${groupOf(p)!.name}`}
-                  </span>
-                </button>
+                  </div>
+                  {rowError?.id === p.id && (
+                    <p role="alert" className="m-0 text-sm text-destructive">
+                      {rowError.message}
+                    </p>
+                  )}
+                  <div className="flex gap-2.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-12 flex-1 rounded-full text-[15px]"
+                      aria-label={`${canEdit(p) ? "Ajustar" : "Ver"} ${p.description}`}
+                      disabled={saving}
+                      onClick={() => open(p)}
+                    >
+                      {canEdit(p) ? "Ajustar" : "Ver"}
+                    </Button>
+                    <Button
+                      type="button"
+                      className="h-12 flex-1 rounded-full text-[15px]"
+                      // O nome fica igual ao que se lê; a descrição diz de qual gasto é.
+                      aria-describedby={`title-${p.id}`}
+                      disabled={saving}
+                      onClick={() => void confirmAsIs(p)}
+                    >
+                      Está certo
+                    </Button>
+                  </div>
+                </div>
               )}
             </li>
           ))}
         </ul>
+      )}
+      {!loading && !error && items.length > 0 && (
+        <p className="m-0 mt-6 text-center font-display text-[15px] text-muted-foreground italic">
+          quando a lista zerar, as contas do mês batem
+        </p>
       )}
     </main>
   );

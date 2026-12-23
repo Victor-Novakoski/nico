@@ -120,7 +120,7 @@ describe("Pending", () => {
     render(<Pending />);
     expect(await screen.findByText("Pão")).toBeInTheDocument();
     expect(screen.getAllByText(/R\$\s*120,00/)).toHaveLength(2);
-    expect(screen.getAllByText(/20\/11\/2026 · Roxinho · 3x/)).toHaveLength(2);
+    expect(screen.getAllByText(/Roxinho · 20\/11\/2026 · 3x/)).toHaveLength(2);
   });
 
   it("mostra o estado vazio", async () => {
@@ -175,6 +175,37 @@ describe("Pending", () => {
     await waitFor(() =>
       expect(onCountChange.mock.calls.map(([n]) => n)).toEqual([2, 1]),
     );
+  });
+
+  it("Está certo confere direto da lista, mandando só o status", async () => {
+    const fn = mockApi(undefined, {
+      "PATCH /api/purchases/b": () =>
+        jsonResponse(200, purchase("b", { status: "conferido" })),
+    });
+    render(<Pending />);
+    await screen.findByText("Pão");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Está certo", description: "Pão" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("Pão")).not.toBeInTheDocument(),
+    );
+    expect(patchBody(fn)).toEqual({ status: "conferido" });
+    expect(screen.getByText("Mercado")).toBeInTheDocument();
+  });
+
+  it("erro no Está certo aparece no cartão e o gasto continua na lista", async () => {
+    mockApi(undefined, {
+      "PATCH /api/purchases/b": () => jsonResponse(500, { detail: "Deu ruim" }),
+    });
+    render(<Pending />);
+    await screen.findByText("Pão");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Está certo", description: "Pão" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Deu ruim");
+    expect(alert.closest("li")).toHaveTextContent("Pão");
   });
 
   it("Salvar edita sem conferir", async () => {
@@ -247,7 +278,7 @@ describe("Pending", () => {
     mockApi([purchase("a", { group_id: "g1", shares: EQUAL })]);
     render(<Pending personId="p1" />);
     expect(
-      await screen.findByText(/20\/11\/2026 · Roxinho · 3x · Casa/),
+      await screen.findByText(/Roxinho · 20\/11\/2026 · 3x · Casa/),
     ).toBeInTheDocument();
   });
 
@@ -393,7 +424,9 @@ describe("Pending: compra em andamento", () => {
       "PATCH /api/purchases/a": () => jsonResponse(200, ongoing(over)),
     });
     render(<Pending personId="p1" />);
-    fireEvent.click(await screen.findByText("Mercado"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^(Ajustar|Ver) Mercado$/ }),
+    );
     return fn;
   }
 

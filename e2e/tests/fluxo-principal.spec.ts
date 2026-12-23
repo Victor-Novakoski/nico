@@ -82,8 +82,7 @@ test("lançar, conferir e ver a parcela na fatura", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Pra conferir" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: /mercado/ }).click();
-  await page.getByRole("button", { name: "Conferir", exact: true }).click();
+  await page.getByRole("button", { name: "Está certo" }).click();
   await expect(page.getByText("Nada pra conferir.")).toBeVisible();
 
   await nav.getByRole("button", { name: "Mês" }).click();
