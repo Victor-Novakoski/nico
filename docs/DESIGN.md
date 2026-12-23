@@ -4,7 +4,7 @@ O tema padrão é o **Noturno**, um caderno de contas à noite: fundo escuro e q
 
 ## Princípios
 
-- **A frase mostra onde cada palavra foi parar.** Depois de ler o que a pessoa escreveu, o app devolve a própria frase com cada trecho sublinhado na cor do campo, com uma legenda curta. Ela confere num olhar o que virou valor, o quê, meio e parcelas.
+- **A frase mostra onde cada palavra foi parar.** Enquanto a pessoa escreve (só com as regras, sem IA) e depois de montar, a própria frase aparece com cada trecho sublinhado na cor do campo, com uma legenda curta. Ela confere num olhar o que virou valor, o quê, meio e parcelas.
 - **Cada campo tem a sua cor.** Valor, o quê, meio, parcelas e entrada de dinheiro têm cores diferentes entre si, e dentro de um tema cada campo usa sempre a mesma (no Noturno: laranja, verde, lilás, azul e um verde-água). O que pede atenção usa a cor de aviso.
 - **Um número grande por tela.** Cada tela de resumo tem um valor principal (a sua parte no mês, o total da fatura, o total à vista); o resto é apoio.
 - **A bolinha marca.** Conta paga e entrada recebida são marcadas num círculo grande, fácil de tocar. A mesma bolinha, pequena, mostra a aba em que você está.

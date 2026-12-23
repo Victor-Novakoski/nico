@@ -11,8 +11,8 @@ const FIELDS: Record<string, { color: string; label: string }> = {
 
 type Props = { phrase: string; spans?: DraftSpan[] };
 
-export function PhraseHighlight({ phrase, spans = [] }: Props) {
-  const valid = [...spans]
+function validSpans(phrase: string, spans: DraftSpan[]): DraftSpan[] {
+  return [...spans]
     .filter(
       (s) =>
         s.field in FIELDS &&
@@ -21,10 +21,13 @@ export function PhraseHighlight({ phrase, spans = [] }: Props) {
         s.end <= phrase.length,
     )
     .sort((a, b) => a.start - b.start);
+}
 
+/** A frase com cada trecho na cor do campo que ele virou. */
+export function PhraseText({ phrase, spans = [] }: Props) {
   const parts: ReactNode[] = [];
   let pos = 0;
-  for (const s of valid) {
+  for (const s of validSpans(phrase, spans)) {
     if (s.start < pos) continue; // sobrepõe o anterior
     if (s.start > pos) parts.push(phrase.slice(pos, s.start));
     parts.push(
@@ -40,28 +43,39 @@ export function PhraseHighlight({ phrase, spans = [] }: Props) {
     pos = s.end;
   }
   if (pos < phrase.length) parts.push(phrase.slice(pos));
+  return <>{parts}</>;
+}
 
+/** O que cada cor da frase quer dizer; só as que aparecem. */
+export function PhraseLegend({ phrase, spans = [] }: Props) {
+  const valid = validSpans(phrase, spans);
   const used = Object.entries(FIELDS)
     .filter(([field]) => valid.some((s) => s.field === field))
     .map(([, f]) => f);
+  if (used.length === 0) return null;
+  return (
+    <ul className="mt-3 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-xs text-muted-foreground">
+      {used.map((f) => (
+        <li key={f.label} className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="inline-block size-[7px] rounded-full"
+            style={{ backgroundColor: f.color }}
+          />
+          {f.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
+export function PhraseHighlight(props: Props) {
   return (
     <div>
-      <p className="font-display text-2xl leading-[1.6] break-words">{parts}</p>
-      {used.length > 0 && (
-        <ul className="mt-3 flex list-none flex-wrap gap-x-3.5 gap-y-1 p-0 text-xs text-muted-foreground">
-          {used.map((f) => (
-            <li key={f.label} className="flex items-center gap-1.5">
-              <span
-                aria-hidden="true"
-                className="inline-block size-[7px] rounded-full"
-                style={{ backgroundColor: f.color }}
-              />
-              {f.label}
-            </li>
-          ))}
-        </ul>
-      )}
+      <p className="font-display text-2xl leading-[1.6] break-words">
+        <PhraseText {...props} />
+      </p>
+      <PhraseLegend {...props} />
     </div>
   );
 }
