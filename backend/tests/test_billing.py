@@ -9,6 +9,7 @@ from nico.billing import (
     invoice_for,
     next_invoice,
     person_totals,
+    remaining_cents,
     split_by_shares,
     split_installments,
 )
@@ -285,3 +286,31 @@ def test_person_totals_sums_per_person():
 
 def test_person_totals_empty():
     assert person_totals([]) == {}
+
+
+def test_installment_schedule_from_third_of_ten():
+    total = remaining_cents(5000, 10, 3, "parcela")
+    assert total == 40000
+    schedule = installment_schedule(SAME_MONTH, date(2026, 3, 9), total, 10, first=3)
+    assert [amount for _, amount in schedule] == [5000] * 8
+    assert schedule[0][0] == invoice_for(SAME_MONTH, date(2026, 3, 9))
+    months = [inv.year * 12 + inv.month for inv, _ in schedule]
+    assert months == list(range(months[0], months[0] + 8))
+
+
+def test_remaining_cents_from_total_leaves_the_extra_cent_behind():
+    assert remaining_cents(10000, 3, 2, "total") == 6666
+    assert remaining_cents(10000, 3, 1, "total") == 10000
+
+
+@pytest.mark.parametrize("first", [0, 4])
+def test_first_installment_out_of_range(first):
+    with pytest.raises(ValueError):
+        remaining_cents(10000, 3, first, "total")
+    with pytest.raises(ValueError):
+        installment_schedule(SAME_MONTH, date(2026, 3, 9), 10000, 3, first=first)
+
+
+def test_remaining_cents_unknown_amount_is():
+    with pytest.raises(ValueError):
+        remaining_cents(10000, 3, 1, "mensal")

@@ -78,6 +78,7 @@ def test_migrate_is_idempotent(conn):
         ("008_sessao_revogavel.sql",),
         ("009_categorias.sql",),
         ("010_login_por_email.sql",),
+        ("011_parcela_inicial.sql",),
     ]
     tables = {
         r[0] for r in conn.execute("select tablename from pg_tables where schemaname = 'public'")
@@ -100,6 +101,7 @@ def test_first_run_reports_applied_file():
         "008_sessao_revogavel.sql",
         "009_categorias.sql",
         "010_login_por_email.sql",
+        "011_parcela_inicial.sql",
     ]
 
 
@@ -108,6 +110,16 @@ def test_negative_total_is_rejected(conn):
     m = _method(conn, p)
     with pytest.raises(errors.CheckViolation):
         _purchase(conn, p, m, total=-1)
+
+
+def test_first_installment_stays_within_installments(conn):
+    p = _person(conn)
+    pid = _purchase(conn, p, _method(conn, p))
+    row = conn.execute("select first_installment from purchase where id = %s", (pid,)).fetchone()
+    assert row == (1,)
+    for first in (0, 2):
+        with pytest.raises(errors.CheckViolation):
+            conn.execute("update purchase set first_installment = %s where id = %s", (first, pid))
 
 
 def test_credit_requires_both_days(conn):

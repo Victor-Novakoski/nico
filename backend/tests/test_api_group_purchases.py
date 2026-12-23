@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from test_api_groups import _create, _join, _login, _make_user
 
+from nico.routes.groups import group_balances
+
 
 @pytest.fixture
 def world(client, db_url):
@@ -64,6 +66,7 @@ def test_item_has_exact_keys_and_payer(world):
         "purchase_date",
         "total_cents",
         "installments",
+        "first_installment",
         "status",
         "paid_by",
         "shares",
@@ -75,6 +78,7 @@ def test_item_has_exact_keys_and_payer(world):
         {"person_id": world.ids["Bia"], "name": "Bia", "weight": 2},
     ]
     assert (item["total_cents"], item["installments"], item["status"]) == (10000, 1, "pendente")
+    assert item["first_installment"] == 1
 
 
 def test_payment_method_never_leaves(world):
@@ -157,3 +161,32 @@ def test_former_member_still_appears_by_name(world):
     (item,) = _get(world, "Ana").json()
     assert item["paid_by"]["name"] == "Bia"
     assert [s["name"] for s in item["shares"]] == ["Ana", "Bia"]
+
+
+def test_purchase_in_progress_counts_only_what_is_left(world):
+    with psycopg.connect(world.db) as conn:
+        method = conn.execute(
+            "insert into payment_method (name, owner_person_id, kind, closing_day, due_day)"
+            " values ('Cartão Azul', %s, 'credito', 10, 17) returning id",
+            (world.ids["Ana"],),
+        ).fetchone()[0]
+    response = world.c["Ana"].post(
+        "/api/purchases",
+        json={
+            "id": str(uuid.uuid4()),
+            "payment_method_id": str(method),
+            "group_id": str(world.group),
+            "description": "Sofá",
+            "total_cents": 5000,
+            "amount_is": "parcela",
+            "installments": 10,
+            "first_installment": 3,
+            "purchase_date": "2026-03-05",
+        },
+    )
+    assert response.status_code == 201, response.text
+    (item,) = _get(world, "Bia").json()
+    assert (item["total_cents"], item["installments"], item["first_installment"]) == (40000, 10, 3)
+    with psycopg.connect(world.db) as conn:
+        balances = group_balances(conn, world.group)
+    assert balances == {world.ids["Ana"]: 20000, world.ids["Bia"]: -20000}

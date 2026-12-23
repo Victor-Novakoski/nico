@@ -35,6 +35,7 @@ class GroupPurchaseOut(BaseModel):
     purchase_date: date
     total_cents: int
     installments: int
+    first_installment: int
     status: str
     paid_by: PersonRef
     shares: list[ShareOut]
@@ -53,7 +54,7 @@ def group_purchases(
     end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
     rows = conn.execute(
         "select p.id, p.description, p.purchase_date, p.total_cents, p.installments, p.status,"
-        " o.id, o.name,"
+        " p.first_installment, o.id, o.name,"
         " coalesce((select json_agg(json_build_object('person_id', sp.id, 'name', sp.name,"
         " 'weight', s.weight) order by lower(sp.name), sp.name, sp.id)"
         " from purchase_share s join person sp on sp.id = s.person_id"
@@ -72,8 +73,9 @@ def group_purchases(
             total_cents=r[3],
             installments=r[4],
             status=r[5],
-            paid_by=PersonRef(person_id=r[6], name=r[7]),
-            shares=[ShareOut(**s) for s in r[8]],
+            first_installment=r[6],
+            paid_by=PersonRef(person_id=r[7], name=r[8]),
+            shares=[ShareOut(**s) for s in r[9]],
         )
         for r in rows
     ]

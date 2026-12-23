@@ -44,6 +44,7 @@ def _schedule(
     purchase_date: date,
     total_cents: int,
     installments: int,
+    first_installment: int,
 ) -> list[tuple[billing.Invoice, int]]:
     """Parcelas (vazio à vista); `ValueError` se o meio não existe ou é à vista parcelado."""
     method = conn.execute(
@@ -55,10 +56,16 @@ def _schedule(
     kind, closing_day, due_day = method
     if kind in CASH_KINDS and installments != 1:
         raise ValueError("compra à vista não tem parcelas (installments deve ser 1)")
+    if not 1 <= first_installment <= installments:
+        raise ValueError("A parcela atual deve estar entre 1 e o número de parcelas")
     if kind != "credito":
         return []
     return billing.installment_schedule(
-        billing.Card(closing_day, due_day), purchase_date, total_cents, installments
+        billing.Card(closing_day, due_day),
+        purchase_date,
+        total_cents,
+        installments,
+        first=first_installment,
     )
 
 
@@ -67,8 +74,9 @@ def _insert_installments(
     purchase_id: UUID,
     payment_method_id: UUID,
     schedule: list[tuple[billing.Invoice, int]],
+    first_installment: int,
 ) -> None:
-    for number, (invoice, amount) in enumerate(schedule, start=1):
+    for number, (invoice, amount) in enumerate(schedule, start=first_installment):
         invoice_id = _find_or_create_invoice(conn, payment_method_id, invoice)
         conn.execute(
             "insert into installment (purchase_id, invoice_id, number, amount_cents)"
@@ -100,11 +108,13 @@ def create_purchase(
     ai_provider: str | None = None,
     group_id: UUID | None = None,
     category_id: UUID | None = None,
+    first_installment: int = 1,
 ) -> UUID:
     """Grava a compra e devolve o `id`. Não faz commit.
 
     Crédito: cria (ou reaproveita, com as datas já gravadas) a fatura de cada parcela e grava
-    as parcelas 1..n. À vista (débito, Pix, dinheiro): sem fatura e sem parcelas; `installments`
+    as parcelas de `first_installment` a `installments`; `total_cents` é o que falta (decisão 016).
+    À vista (débito, Pix, dinheiro): sem fatura e sem parcelas; `installments`
     diferente de 1 levanta `ValueError`. `shares` vazio ou `None` vira a pessoa que lançou, peso 1
     (decisão 009).
 
@@ -115,18 +125,23 @@ def create_purchase(
         raise ValueError("total_cents deve ser um inteiro >= 0")
     if isinstance(installments, bool) or not isinstance(installments, int) or installments < 1:
         raise ValueError("installments deve ser um inteiro >= 1")
+    if isinstance(first_installment, bool) or not isinstance(first_installment, int):
+        raise ValueError("first_installment deve ser um inteiro")
     if status not in STATUSES:
         raise ValueError(f"status deve ser um de {STATUSES}, recebido {status!r}")
     shares = dict(shares) if shares else {created_by_person_id: 1}
     if any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 for w in shares.values()):
         raise ValueError("os pesos devem ser inteiros positivos")
 
-    schedule = _schedule(conn, payment_method_id, purchase_date, total_cents, installments)
+    schedule = _schedule(
+        conn, payment_method_id, purchase_date, total_cents, installments, first_installment
+    )
 
     inserted = conn.execute(
         "insert into purchase (id, description, total_cents, purchase_date, installments,"
-        " status, ai_provider, payment_method_id, created_by_person_id, group_id, category_id)"
-        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+        " first_installment, status, ai_provider, payment_method_id, created_by_person_id,"
+        " group_id, category_id)"
+        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
         " on conflict (id) do nothing returning id",
         (
             id,
@@ -134,6 +149,7 @@ def create_purchase(
             total_cents,
             purchase_date,
             installments,
+            first_installment,
             status,
             ai_provider,
             payment_method_id,
@@ -145,7 +161,7 @@ def create_purchase(
     if inserted is None:
         return id
 
-    _insert_installments(conn, id, payment_method_id, schedule)
+    _insert_installments(conn, id, payment_method_id, schedule, first_installment)
     _insert_shares(conn, id, shares)
     return id
 
@@ -157,7 +173,7 @@ def get_purchase(conn: psycopg.Connection, id: UUID) -> dict[str, Any] | None:
     """
     row = conn.execute(
         "select id, description, total_cents, purchase_date, installments, status, ai_provider,"
-        " payment_method_id, created_by_person_id, group_id, category_id"
+        " payment_method_id, created_by_person_id, group_id, category_id, first_installment"
         " from purchase where id = %s",
         (id,),
     ).fetchone()
@@ -175,6 +191,7 @@ def get_purchase(conn: psycopg.Connection, id: UUID) -> dict[str, Any] | None:
         "created_by_person_id",
         "group_id",
         "category_id",
+        "first_installment",
     )
     result: dict[str, Any] = dict(zip(keys, row, strict=True))
     result["installments_list"] = [
@@ -202,7 +219,13 @@ def get_purchase(conn: psycopg.Connection, id: UUID) -> dict[str, Any] | None:
     return result
 
 
-REBUILD_FIELDS = ("total_cents", "payment_method_id", "purchase_date", "installments")
+REBUILD_FIELDS = (
+    "total_cents",
+    "payment_method_id",
+    "purchase_date",
+    "installments",
+    "first_installment",
+)
 PLAIN_FIELDS = ("description", "status")
 
 
@@ -210,19 +233,20 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
     """Edição parcial; `False` se a compra não existe. Não faz commit.
 
     Aceita `description`, `status`, `total_cents`, `payment_method_id`, `purchase_date`,
-    `installments`, `shares` (`{person_id: weight}`; vazio vira quem lançou, peso 1),
-    `category_id` e `group_id`
-    (`None` volta a compra para o pessoal; quem chama valida a participação). Mudar
-    valor, meio, data ou parcelas apaga as parcelas e as refaz, reaproveitando faturas já
-    existentes (que mantêm as datas gravadas, decisão 004); faturas que ficam sem parcela não
-    são apagadas. As mesmas validações da criação valem aqui (`ValueError`).
+    `installments`, `first_installment`, `shares` (`{person_id: weight}`; vazio vira quem lançou,
+    peso 1), `category_id` e `group_id` (`None` volta a compra para o pessoal; quem chama valida a
+    participação). Mudar valor, meio, data, parcelas ou a parcela atual apaga as parcelas e as
+    refaz, reaproveitando faturas já existentes (que mantêm as datas gravadas, decisão 004);
+    faturas que ficam sem parcela não são apagadas. As mesmas validações da criação valem aqui
+    (`ValueError`).
     """
     unknown = set(changes) - {*REBUILD_FIELDS, *PLAIN_FIELDS, "shares", "group_id", "category_id"}
     if unknown:
         raise ValueError(f"campos desconhecidos: {sorted(unknown)}")
     row = conn.execute(
         "select description, total_cents, purchase_date, installments, status,"
-        " payment_method_id, created_by_person_id from purchase where id = %s for update",
+        " payment_method_id, created_by_person_id, first_installment"
+        " from purchase where id = %s for update",
         (id,),
     ).fetchone()
     if row is None:
@@ -237,6 +261,7 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
                 "status",
                 "payment_method_id",
                 "created_by_person_id",
+                "first_installment",
             ),
             row,
             strict=True,
@@ -261,15 +286,18 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
         merged["purchase_date"],
         merged["total_cents"],
         merged["installments"],
+        merged["first_installment"],
     )
     conn.execute(
         "update purchase set description = %s, total_cents = %s, purchase_date = %s,"
-        " installments = %s, status = %s, payment_method_id = %s where id = %s",
+        " installments = %s, first_installment = %s, status = %s, payment_method_id = %s"
+        " where id = %s",
         (
             merged["description"],
             merged["total_cents"],
             merged["purchase_date"],
             merged["installments"],
+            merged["first_installment"],
             merged["status"],
             merged["payment_method_id"],
             id,
@@ -283,7 +311,9 @@ def update_purchase(conn: psycopg.Connection, id: UUID, **changes: Any) -> bool:
         )
     if rebuild:
         conn.execute("delete from installment where purchase_id = %s", (id,))
-        _insert_installments(conn, id, merged["payment_method_id"], schedule)
+        _insert_installments(
+            conn, id, merged["payment_method_id"], schedule, merged["first_installment"]
+        )
     if shares is not None:
         conn.execute("delete from purchase_share where purchase_id = %s", (id,))
         _insert_shares(conn, id, shares)

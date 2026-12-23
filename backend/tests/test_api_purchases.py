@@ -3,6 +3,8 @@ import uuid
 
 import psycopg
 
+from nico.limits import MAX_CENTS
+
 URL = "/api/purchases"
 
 
@@ -381,3 +383,82 @@ def test_deleting_category_clears_purchase(logged_client, auth_env):
     with psycopg.connect(auth_env) as conn:
         conn.execute("delete from category where id = %s", (cat,))
     assert logged_client.get(f"{URL}/{purchase['id']}").json()["category_id"] is None
+
+
+def numbers(purchase):
+    return [i["number"] for i in purchase["installments_list"]]
+
+
+def amounts(purchase):
+    return [i["amount_cents"] for i in purchase["installments_list"]]
+
+
+def test_from_third_of_ten_with_installment_amount(logged_client):
+    client = logged_client
+    method = make_method(client)
+    data = body(method, total_cents=5000, installments=10, first_installment=3, amount_is="parcela")
+    response = client.post(URL, json=data)
+    assert response.status_code == 201
+    purchase = response.json()
+    assert (purchase["total_cents"], purchase["first_installment"]) == (40000, 3)
+    assert numbers(purchase) == list(range(3, 11))
+    assert amounts(purchase) == [5000] * 8
+
+    # reenvio devolve a mesma compra, sem multiplicar de novo
+    again = client.post(URL, json=data)
+    assert (again.status_code, again.json()) == (200, purchase)
+
+    invoice = purchase["installments_list"][0]["invoice"]
+    detail = client.get(
+        f"/api/payment-methods/{method}/invoices/{invoice['year']}/{invoice['month']}"
+    ).json()
+    (item,) = detail["items"]
+    assert (item["installment_number"], item["installments"]) == (3, 10)
+
+
+def test_from_third_of_ten_with_total_amount(logged_client):
+    client = logged_client
+    method = make_method(client)
+    purchase = post(client, method, total_cents=10000, installments=3, first_installment=2).json()
+    assert purchase["total_cents"] == 6666
+    assert numbers(purchase) == [2, 3]
+    assert amounts(purchase) == [3333, 3333]
+
+
+def test_without_new_fields_is_unchanged(logged_client):
+    client = logged_client
+    purchase = post(client, make_method(client)).json()
+    assert (purchase["total_cents"], purchase["first_installment"]) == (30000, 1)
+    assert numbers(purchase) == [1, 2, 3]
+
+
+def test_patch_rebuilds_from_current_installment(logged_client):
+    client = logged_client
+    method = make_method(client)
+    purchase = post(client, method, total_cents=40000, installments=10, first_installment=3).json()
+    url = f"{URL}/{purchase['id']}"
+
+    edited = client.patch(url, json={"total_cents": 80000}).json()
+    assert (numbers(edited), amounts(edited)) == (list(range(3, 11)), [10000] * 8)
+    moved = client.patch(url, json={"purchase_date": "2026-06-05"}).json()
+    assert numbers(moved) == list(range(3, 11))
+    assert moved["installments_list"][0]["invoice"] != edited["installments_list"][0]["invoice"]
+    later = client.patch(url, json={"first_installment": 9}).json()
+    assert (later["first_installment"], later["total_cents"]) == (9, 80000)
+    assert (numbers(later), amounts(later)) == ([9, 10], [40000, 40000])
+    assert client.patch(url, json={"first_installment": 11}).status_code == 422
+
+
+def test_current_installment_invalid_is_422(logged_client):
+    client = logged_client
+    method = make_method(client)
+    response = post(client, method, installments=10, first_installment=11)
+    assert response.status_code == 422
+    assert "parcela atual" in response.json()["detail"]
+    pix = make_method(client, name="Pix", kind="pix")
+    assert post(client, pix, installments=3, first_installment=3).status_code == 422
+    assert post(client, pix, installments=1, first_installment=3).status_code == 422
+    assert post(client, method, amount_is="mensal").status_code == 422
+    over = post(client, method, total_cents=MAX_CENTS, installments=2, amount_is="parcela")
+    assert over.status_code == 422
+    assert client.get(URL).json() == []
