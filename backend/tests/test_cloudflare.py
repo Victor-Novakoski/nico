@@ -135,6 +135,17 @@ def test_transcribe_success():
     assert seen["body"] == {"audio": base64.b64encode(AUDIO).decode(), "language": "pt"}
 
 
+def test_transcribe_hint_goes_as_initial_prompt():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(200, json=envelope({"text": "x"}))
+
+    make(handler).transcribe(AUDIO, "audio/webm", "cartão azul")
+    assert seen["initial_prompt"] == "cartão azul"
+
+
 def test_transcribe_rejects_bad_audio_without_request():
     calls = []
 

@@ -29,7 +29,7 @@ class Fake:
     def extract(self, text, context):
         return self._go()
 
-    def transcribe(self, audio, mime):
+    def transcribe(self, audio, mime, hint=""):
         return self._go()
 
 

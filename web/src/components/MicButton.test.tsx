@@ -41,10 +41,7 @@ function mockMic() {
 function mockFetch() {
   const fn = vi.fn(() =>
     Promise.resolve(
-      new Response(
-        JSON.stringify({ understood: true, drafts: [], transcript: "x" }),
-        { status: 200 },
-      ),
+      new Response(JSON.stringify({ transcript: "x" }), { status: 200 }),
     ),
   );
   vi.stubGlobal("fetch", fn);
@@ -67,19 +64,18 @@ describe("MicButton", () => {
     "sem transcrição (%j) avisa e não mexe na tela",
     async (transcript) => {
       mockMic();
-      const reply = { understood: false, drafts: [], fallback: "form" };
       vi.stubGlobal(
         "fetch",
         vi.fn(() =>
           Promise.resolve(
-            new Response(JSON.stringify({ ...reply, transcript }), {
+            new Response(JSON.stringify({ transcript }), {
               status: 200,
             }),
           ),
         ),
       );
-      const onResult = vi.fn();
-      render(<MicButton onResult={onResult} />);
+      const onText = vi.fn();
+      render(<MicButton onText={onText} />);
       const btn = screen.getByRole("button", { name: "Segure para falar" });
       await act(async () => {
         fireEvent.pointerDown(btn);
@@ -90,15 +86,15 @@ describe("MicButton", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent(
         /não consegui transformar em texto/,
       );
-      expect(onResult).not.toHaveBeenCalled();
+      expect(onText).not.toHaveBeenCalled();
     },
   );
 
   it("segura, solta e envia o áudio", async () => {
     mockMic();
     const fetchFn = mockFetch();
-    const onResult = vi.fn();
-    render(<MicButton onResult={onResult} />);
+    const onText = vi.fn();
+    render(<MicButton onText={onText} />);
     const btn = screen.getByRole("button", { name: "Segure para falar" });
     await act(async () => {
       fireEvent.pointerDown(btn);
@@ -109,7 +105,7 @@ describe("MicButton", () => {
     await act(async () => {
       fireEvent.pointerUp(btn);
     });
-    await vi.waitFor(() => expect(onResult).toHaveBeenCalled());
+    await vi.waitFor(() => expect(onText).toHaveBeenCalled());
     const [path, init] = fetchFn.mock.calls[0] as unknown as [
       string,
       RequestInit,
@@ -117,13 +113,13 @@ describe("MicButton", () => {
     expect(path).toBe("/api/drafts/audio");
     expect(init.body).toBeInstanceOf(FormData);
     expect((init.body as FormData).get("file")).toBeInstanceOf(Blob);
-    expect(onResult.mock.calls[0][0].transcript).toBe("x");
+    expect(onText.mock.calls[0][0]).toBe("x");
     expect(stopTrack).toHaveBeenCalled();
   });
 
   it("segurar não abre o menu do navegador e o botão direito não grava", async () => {
     const getUserMedia = mockMic();
-    render(<MicButton onResult={vi.fn()} />);
+    render(<MicButton onText={vi.fn()} />);
     const btn = screen.getByRole("button", { name: "Segure para falar" });
     // fireEvent devolve false quando o evento foi cancelado.
     expect(fireEvent.contextMenu(btn)).toBe(false);
@@ -137,7 +133,7 @@ describe("MicButton", () => {
     vi.useFakeTimers();
     mockMic();
     mockFetch();
-    render(<MicButton onResult={vi.fn()} />);
+    render(<MicButton onText={vi.fn()} />);
     await act(async () => {
       fireEvent.pointerDown(
         screen.getByRole("button", { name: "Segure para falar" }),
@@ -160,7 +156,7 @@ describe("MicButton", () => {
       value: { getUserMedia: vi.fn(() => Promise.reject(new Error("no"))) },
       configurable: true,
     });
-    render(<MicButton onResult={vi.fn()} />);
+    render(<MicButton onText={vi.fn()} />);
     await act(async () => {
       fireEvent.pointerDown(
         screen.getByRole("button", { name: "Segure para falar" }),
@@ -173,7 +169,7 @@ describe("MicButton", () => {
 
   it("mostra mensagem sem suporte a MediaRecorder", async () => {
     vi.stubGlobal("MediaRecorder", undefined);
-    render(<MicButton onResult={vi.fn()} />);
+    render(<MicButton onText={vi.fn()} />);
     await act(async () => {
       fireEvent.pointerDown(
         screen.getByRole("button", { name: "Segure para falar" }),

@@ -22,7 +22,12 @@ from nico.spelled import (
     has_spelled_day,
 )
 
-_INSTALLMENT_RE = re.compile(r"\b(\d{1,2})\s*x\b", re.IGNORECASE)
+# "3x" ou "em 3 vezes" (como a transcrição escreve a fala). Sem o "em", "2 vezes" pode ser conta;
+# "em 3 vezes de 40" fala do valor da parcela.
+INSTALLMENT_RE = re.compile(
+    r"\b(\d{1,2})(?:\s*x\b|(?:(?<=\bem \d)|(?<=\bem \d\d))\s+vezes\b(?!\s+de\b))",
+    re.IGNORECASE,
+)
 _PARCEL_RE = re.compile(r"\bparcela\s+(\d{1,2})\s*/\s*(\d{1,2})(?![\d/])", re.IGNORECASE)
 _SLASH_RE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
 _WORD_DATE_RE = re.compile(r"\b(?:hoje|ontem|anteontem)\b", re.IGNORECASE)
@@ -144,7 +149,7 @@ def _parse_line(line: str, offset: int, aliases: dict[str, str], today: date) ->
 
 
 def _has_amount(piece: str) -> bool:
-    for pattern in (_SLASH_RE, _DAY_RE, _INSTALLMENT_RE):
+    for pattern in (_SLASH_RE, _DAY_RE, INSTALLMENT_RE):
         piece = pattern.sub(" ", piece)
     return bool(re.search(r"\d", piece) or find_spelled(piece))
 
@@ -199,7 +204,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     if _PARCEL_RE.search(rest):
         return None
 
-    times = _INSTALLMENT_RE.findall(rest)
+    times = INSTALLMENT_RE.findall(rest)
     spelled_times = find_spelled_times(rest)
     if len(times) + len(spelled_times) > 1:
         return None
@@ -207,7 +212,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         installments = int(times[0])
         if installments < 1:
             return None
-        rest = _INSTALLMENT_RE.sub(" ", rest)
+        rest = INSTALLMENT_RE.sub(" ", rest)
     if spelled_times:
         [spoken] = spelled_times
         installments = spoken.count

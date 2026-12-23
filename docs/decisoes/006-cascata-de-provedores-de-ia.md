@@ -20,6 +20,7 @@ A decisão 003 escolhia um provedor por variável de ambiente. Mas planos gráti
   - **TODO: confirmar** nos termos e no painel de cada um (limites grátis, retenção, treino) antes de pôr no ar.
 - O nome do modelo de cada provedor vem de variável, porque muda com frequência.
 - Cada lançamento guarda qual provedor e modelo respondeu (nunca o texto em log), para os evals e para achar problemas.
+- A fala só vira texto no campo de Lançar; a pessoa corrige e toca em "Montar lançamentos". Assim o erro do transcritor não vira lançamento. O transcritor recebe os nomes dos meios da pessoa como palavras prováveis.
 - Se todos falharem, abre o formulário manual com o texto ou a transcrição já preenchidos (decisão 002). Se foi a transcrição que falhou, não há texto para preencher: a tela fica como estava, com o aviso. O áudio fica na fila local e pode ser reenviado.
 - Os evals rodam contra cada provedor da lista, para saber se o de reserva acerta o suficiente.
 
