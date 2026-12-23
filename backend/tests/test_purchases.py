@@ -4,7 +4,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from nico.purchases import create_purchase, get_purchase
+from nico.purchases import create_purchase, get_purchase, update_purchase
 
 
 @pytest.fixture
@@ -153,3 +153,49 @@ def test_invalid_arguments_are_refused(conn, kw):
     with pytest.raises(ValueError):
         _buy(conn, _credit(conn, fulana), fulana, **kw)
     assert _count(conn, "purchase") == 0
+
+
+def test_purchase_from_third_of_ten(conn):
+    fulana = _person(conn, "Fulana")
+    card = _credit(conn, fulana)
+    pid = _buy(conn, card, fulana, total_cents=40000, installments=10, first_installment=3)
+    p = get_purchase(conn, pid)
+    assert p["first_installment"] == 3
+    assert [r["number"] for r in p["installments_list"]] == list(range(3, 11))
+    assert [r["amount_cents"] for r in p["installments_list"]] == [5000] * 8
+
+
+def test_update_rebuilds_only_from_current_installment(conn):
+    fulana = _person(conn, "Fulana")
+    card = _credit(conn, fulana, closing=25, due=5)
+    pid = _buy(conn, card, fulana, total_cents=40000, installments=10, first_installment=3)
+
+    def rows():
+        return get_purchase(conn, pid)["installments_list"]
+
+    assert update_purchase(conn, pid, total_cents=80001)
+    assert [r["number"] for r in rows()] == list(range(3, 11))
+    assert [r["amount_cents"] for r in rows()] == [10001] + [10000] * 7
+    update_purchase(conn, pid, purchase_date=date(2027, 3, 1))
+    assert [r["number"] for r in rows()] == list(range(3, 11))
+    assert (rows()[0]["year"], rows()[0]["month"]) == (2027, 4)
+    update_purchase(conn, pid, first_installment=9)
+    assert [r["number"] for r in rows()] == [9, 10]
+    assert sum(r["amount_cents"] for r in rows()) == 80001
+
+
+@pytest.mark.parametrize("first", [0, 11])
+def test_first_installment_out_of_range_is_refused(conn, first):
+    fulana = _person(conn, "Fulana")
+    card = _credit(conn, fulana)
+    with pytest.raises(ValueError, match="parcela atual"):
+        _buy(conn, card, fulana, installments=10, first_installment=first)
+    pid = _buy(conn, card, fulana, installments=10)
+    with pytest.raises(ValueError, match="parcela atual"):
+        update_purchase(conn, pid, first_installment=first)
+
+
+def test_cash_cannot_start_from_a_later_installment(conn):
+    fulana = _person(conn, "Fulana")
+    with pytest.raises(ValueError, match="parcela atual"):
+        _buy(conn, _debit(conn, fulana), fulana, first_installment=3)

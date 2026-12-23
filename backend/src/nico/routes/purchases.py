@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from nico import categories, purchases, scope
+from nico import billing, categories, purchases, scope
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.limits import MAX_CENTS, MAX_INSTALLMENTS, MAX_SHARES, MAX_WEIGHT
@@ -57,6 +57,9 @@ class PurchaseIn(BaseModel):
     total_cents: Cents
     purchase_date: date
     installments: Installments = 1
+    first_installment: Installments = 1
+    # O que é o `total_cents` enviado; o gravado é sempre o que falta (decisão 016).
+    amount_is: Literal["total", "parcela"] = "total"
     status: Status = "pendente"
     shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] | None = None
     ai_provider: (
@@ -74,6 +77,7 @@ class PurchasePatch(BaseModel):
     payment_method_id: UUID = None  # type: ignore[assignment]
     purchase_date: date = None  # type: ignore[assignment]
     installments: Installments = None  # type: ignore[assignment]
+    first_installment: Installments = None  # type: ignore[assignment]
     status: Status = None  # type: ignore[assignment]
     shares: Annotated[list[ShareIn], Field(max_length=MAX_SHARES)] = None  # type: ignore[assignment]
     group_id: UUID | None = None  # `null` explícito devolve a compra para o pessoal
@@ -205,14 +209,20 @@ def create_purchase(body: PurchaseIn, response: Response, conn: Conn, user: User
     else:
         shares = None
     try:
+        total_cents = billing.remaining_cents(
+            body.total_cents, body.installments, body.first_installment, body.amount_is
+        )
+        if total_cents > MAX_CENTS:
+            raise HTTPException(status_code=422, detail="Valor total acima do limite")
         purchases.create_purchase(
             conn,
             id=body.id,
             payment_method_id=body.payment_method_id,
             description=body.description,
-            total_cents=body.total_cents,
+            total_cents=total_cents,
             purchase_date=body.purchase_date,
             installments=body.installments,
+            first_installment=body.first_installment,
             created_by_person_id=me,
             shares=shares,
             status=body.status,
