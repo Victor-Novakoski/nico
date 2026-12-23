@@ -139,3 +139,89 @@ def test_spelled_amount_with_relative_date():
 )
 def test_spelled_in_doubt_returns_none(text):
     assert parse_simple(text, ALIASES, TODAY) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "120 no mercado no cartão azul em 3x e 15 de pão",
+            [("mercado", 12000, "card-b", 3), ("pão", 1500, None, 1)],
+        ),
+        ("120 mercado, 15 pão", [("mercado", 12000, None, 1), ("pão", 1500, None, 1)]),
+        ("120 mercado, e 15 pão", [("mercado", 12000, None, 1), ("pão", 1500, None, 1)]),
+        ("10 de pão e 10 de pão", [("pão", 1000, None, 1), ("pão", 1000, None, 1)]),
+        (
+            "cento e vinte no mercado e quinze reais de pão",
+            [("mercado", 12000, None, 1), ("pão", 1500, None, 1)],
+        ),
+        ("120 mercado e vinte de pão", [("mercado", 12000, None, 1), ("pão", 2000, None, 1)]),
+        ("30 uber e 5 reais de bala", [("uber", 3000, None, 1), ("bala", 500, None, 1)]),
+        ("30 uber e 5,50 de bala", [("uber", 3000, None, 1), ("bala", 550, None, 1)]),
+        (
+            "12,50 de pão e R$ 8 de café",
+            [("pão", 1250, None, 1), ("café", 800, None, 1)],
+        ),
+        ("arroz e feijão 20", [("arroz e feijão", 2000, None, 1)]),
+        ("mercado doze e cinquenta", [("mercado", 1250, None, 1)]),
+    ],
+)
+def test_several_expenses_in_one_sentence(text, expected):
+    drafts = parse_simple(text, ALIASES, TODAY)
+    assert drafts is not None
+    assert [(d.description, d.amount_cents, d.card_id, d.installments) for d in drafts] == expected
+    for draft in drafts:
+        assert text[draft.offset : draft.offset + len(draft.segment)] == draft.segment
+
+
+@pytest.mark.parametrize("text", ["ontem, 70 de uber", "uber, 70", "70 de uber, 10/11"])
+def test_comma_that_does_not_separate_expenses(text):
+    assert one(text).amount_cents == 7000
+
+
+def test_date_of_the_first_expense_goes_on_until_another():
+    drafts = parse_simple(
+        "ontem 70 de uber e 18 de café, 20 de pão dia 10 e 30 de gás", ALIASES, TODAY
+    )
+    yesterday, day_ten = date(2026, 11, 24), date(2026, 11, 10)
+    assert [d.purchase_date for d in drafts] == [yesterday, yesterday, day_ten, day_ten]
+    assert all(d.date_said for d in drafts)
+
+
+def test_date_does_not_cross_lines():
+    drafts = parse_simple("ontem 70 uber e 18 café; 20 pão e 30 gás", ALIASES, TODAY)
+    assert [d.date_said for d in drafts] == [True, True, False, False]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2 pães e 3 leites 15",
+        "2 pães e 3 de leite",
+        "mercado 100 e 2 pães",
+        "30 de uber e cinco de bala",
+        "10 café; 5 bala e 30 pão",
+        "pão 12 e 50",
+        "pão 12 e 50 no mercado",
+        "pão 12, 50 no mercado",
+        "pão 12 reais e 50 no mercado",
+        "sofá cem e cinquenta de pão",
+        "pão 15 reais e 50 centavos",
+        "12 e cinquenta de pão",
+        "50 no mercado e 20 de pão no cartão azul",
+        "70 de uber e 18 de café ontem",
+        "70 de uber e 18 de café dia dez",
+        "70 de uber e 18",
+        "100 mercado e 20 pão e 30",
+        "10 pão e 20 leite, 30 no total",
+        "200 de gasolina, 35 litros",
+        "50 de uber e 15 de novembro",
+        "recebi 100 e 20 de pão",
+        "100 de mercado e recebi 20",
+        "120 mercado e 15 pão e leite vinte",
+        "120 mercado e vinte reais de pão ou trinta reais",
+        "120 mercado e 20 pão parcela 2/3",
+    ],
+)
+def test_several_expenses_in_doubt_returns_none(text):
+    assert parse_simple(text, ALIASES, TODAY) is None

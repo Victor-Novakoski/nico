@@ -37,6 +37,26 @@ FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", 
 # Verbos com que a pessoa costuma começar a frase ("gastei 120 no mercado").
 _LEADING_VERBS = {"gastei", "paguei", "comprei"}
 
+# Onde uma linha pode ter outro gasto: "," ou " e ", desde que venha um valor depois.
+_JOIN_RE = re.compile(r",\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
+# Valor em algarismos no começo do pedaço. "3x", "10/11", "15 de maio" e "50 centavos" não são.
+_NEXT_AMOUNT_RE = re.compile(
+    r"(?P<symbol>r\$\s*)?(?P<number>\d+(?:[.,]\d+)*)(?=(?:reais|real)?(?![\w/])(?![.,]\d))"
+    r"(?!\s*(?:x|vezes|centavos?)\b)"
+    r"(?!\s+de\s+(?:janeiro|fevereiro|mar[çc]o|abril|maio|junho|julho|agosto|setembro|outubro"
+    r"|novembro|dezembro)\b)",
+    re.IGNORECASE,
+)
+# Algarismo no fim do pedaço anterior (não vale o de "dia 10" nem o de "10/11").
+_ENDS_IN_NUMBER_RE = re.compile(r"(?<![\w/.,])(?<!dia )\d+(?:[.,]\d+)*$", re.IGNORECASE)
+_SAYS_CURRENCY_RE = re.compile(r"r\$|\breais\b|\breal\b|\bcentavos?\b|\d,\d", re.IGNORECASE)
+# Num gasto separado por "e" ou vírgula, mostram que o número não é outro valor a lançar.
+_NOT_AN_EXPENSE = {"total", "todo", "troco", "desconto", "cada"}
+_UNIT_WORDS = {
+    *("l", "litro", "litros", "g", "gramas", "kg", "kilo", "kilos", "quilo", "quilos", "km"),
+    *("h", "horas", "dias", "meses", "pessoas", "un", "unidades"),
+}
+
 
 @dataclass
 class Draft:
@@ -46,20 +66,128 @@ class Draft:
     purchase_date: date
     installments: int = 1
     missing: list[str] = field(default_factory=list)
+    # O trecho da frase que virou este gasto e onde ele começa.
+    segment: str = field(default="", compare=False)
+    offset: int = field(default=0, compare=False)
+    # A data foi dita (neste trecho ou num anterior da mesma linha), não é o padrão.
+    date_said: bool = field(default=False, compare=False)
 
 
 def parse_simple(text: str, aliases: dict[str, str], today: date) -> list[Draft] | None:
-    """Um gasto por linha ou separado por `;`. `None` se alguma parte não for entendida."""
-    segments = [s.strip() for s in re.split(r"[\n;]", text) if s.strip()]
-    if not segments:
-        return None
+    """Um gasto por linha, por `;` ou ligados por "e" e vírgula. `None` se alguma parte não
+    for entendida."""
     drafts: list[Draft] = []
-    for segment in segments:
-        draft = _parse_segment(segment, aliases, today)
-        if draft is None:
+    for line in re.finditer(r"[^\n;]+", text):
+        if not line.group().strip():
+            continue
+        found = _parse_line(line.group(), line.start(), aliases, today)
+        if found is None:
             return None
-        drafts.append(draft)
+        drafts.extend(found)
+    return drafts or None
+
+
+def split_segments(line: str) -> list[tuple[int, str]]:
+    """Divide a linha em "e" ou vírgula seguidos de valor: `(posição, trecho)` de cada um.
+
+    Não divide o que pode ser um valor só ("doze e cinquenta", "12 e 50")."""
+    spelled = find_spelled(line)
+    cuts = [(0, 0)]
+    for join in _JOIN_RE.finditer(line):
+        if any(a.start < join.start() < a.end for a in spelled):
+            continue
+        rest = line[join.end() :]
+        digits = _NEXT_AMOUNT_RE.match(rest)
+        if digits:
+            number = digits["number"]
+            small = not digits["symbol"] and number.isdigit() and int(number) < 100
+        else:
+            words = find_spelled(rest)
+            if not words or words[0].start != 0:
+                continue
+            small = words[0].cents < 10_000
+        if small and _ends_in_number(line[: join.start()]):
+            continue
+        cuts.append((join.start(), join.end()))
+    ends = [end for end, _ in cuts[1:]] + [len(line)]
+    pieces = []
+    for (_, start), end in zip(cuts, ends, strict=True):
+        piece = line[start:end]
+        pieces.append((start + len(piece) - len(piece.lstrip()), piece.strip()))
+    return pieces
+
+
+def _ends_in_number(text: str) -> bool:
+    """O texto acaba num valor, que o que vem depois pode estar completando."""
+    text = text.rstrip()
+    if _ENDS_IN_NUMBER_RE.search(text) or normalize(text).endswith((" reais", " real")):
+        return True
+    return any(a.end == len(text) for a in find_spelled(text))
+
+
+def _parse_line(line: str, offset: int, aliases: dict[str, str], today: date) -> list[Draft] | None:
+    pieces = split_segments(line)
+    drafts = [_parse_segment(piece, aliases, today) for _, piece in pieces]
+    if len(pieces) > 1 and not all(d and d.description for d in drafts):
+        # "ontem, 70 de uber": antes da vírgula não há valor, então é um gasto só.
+        if len(pieces) > 2 or _has_amount(pieces[0][1]):
+            return None
+        pieces = [(len(line) - len(line.lstrip()), line.strip())]
+        drafts = [_parse_segment(pieces[0][1], aliases, today)]
+    if any(d is None for d in drafts):
+        return None
+    for draft, (start, piece) in zip(drafts, pieces, strict=True):
+        draft.segment, draft.offset = piece, offset + start
+    if len(drafts) > 1 and not _safe_together(drafts, aliases):
+        return None
     return drafts
+
+
+def _has_amount(piece: str) -> bool:
+    for pattern in (_SLASH_RE, _DAY_RE, _INSTALLMENT_RE):
+        piece = pattern.sub(" ", piece)
+    return bool(re.search(r"\d", piece) or find_spelled(piece))
+
+
+def _safe_together(drafts: list[Draft], aliases: dict[str, str]) -> bool:
+    """Confere os gastos separados por "e" ou vírgula e leva a data do primeiro adiante."""
+    first, *others = drafts
+    # Meio ou data ditos só depois podem valer para todos: não dá para saber.
+    if not _names_method(first.segment, aliases):
+        if any(_names_method(d.segment, aliases) for d in others):
+            return False
+    if not first.date_said and any(d.date_said for d in others):
+        return False
+    if any(has_spelled_day(d.segment) for d in others):  # "dia dez": data que não lemos
+        return False
+    for draft in drafts:
+        words = [normalize(w) for w in draft.description.split()]
+        if words[0] in _UNIT_WORDS or (_NOT_AN_EXPENSE | _INCOME_VERBS) & set(words):
+            return False
+        if any(normalize(w) in _INCOME_VERBS for w in draft.segment.split()):
+            return False
+        # "2 pães e 3 de leite": número pequeno e solto pode ser quantidade.
+        if draft.amount_cents < 1000 and not _SAYS_CURRENCY_RE.search(draft.segment):
+            return False
+        # "15 de pão e leite vinte": sobrou um segundo valor dentro do trecho.
+        if re.search(r"\d", draft.segment) and find_spelled(draft.description):
+            return False
+    said = first
+    for draft in others:
+        if draft.date_said:
+            said = draft
+        elif said.date_said:
+            draft.purchase_date, draft.date_said = said.purchase_date, True
+    return True
+
+
+def _names_method(piece: str, aliases: dict[str, str]) -> bool:
+    text = normalize(piece)
+    return any(
+        re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", text)
+        for alias in map(normalize, aliases)
+        if alias
+    )
 
 
 def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft | None:
@@ -166,6 +294,7 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         purchase_date=parsed_date or today,
         installments=installments,
         missing=missing,
+        date_said=parsed_date is not None,
     )
 
 
