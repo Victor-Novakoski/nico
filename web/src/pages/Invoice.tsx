@@ -30,7 +30,13 @@ function formatDayMonth(iso: string): string {
 // Cartão e mês em que a tela abre; sem isso, a fatura aberta do primeiro cartão.
 export type InvoiceTarget = { cardId: string; period: Period };
 
-export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
+export function Invoice({
+  target = null,
+  onPendingSaved,
+}: {
+  target?: InvoiceTarget | null;
+  onPendingSaved?: () => void;
+}) {
   const [cards, setCards] = useState<PaymentMethod[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
@@ -242,7 +248,10 @@ export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
               cardId={cardId}
               year={invoice.year}
               month={invoice.month}
-              onLaunched={() => setVersion((v) => v + 1)}
+              onLaunched={() => {
+                setVersion((v) => v + 1);
+                onPendingSaved?.();
+              }}
             />
           )}
         </section>

@@ -264,7 +264,7 @@ export function App() {
       )}
       {tab === "month" && (
         <>
-          <div className="mx-auto flex max-w-[480px] gap-1.5 px-4 pt-4">
+          <div className="mx-auto flex max-w-[480px] flex-wrap gap-1.5 px-4 pt-4">
             {MONTH_VIEWS.map(({ id, label }) => (
               <Button
                 key={id}
@@ -296,6 +296,7 @@ export function App() {
             <Invoice
               key={invoiceTarget ? "target" : "current"}
               target={invoiceTarget}
+              onPendingSaved={() => setPendingCount((n) => n + 1)}
             />
           )}
           {monthView === "cash" && <CashMonth />}

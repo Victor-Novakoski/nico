@@ -247,7 +247,8 @@ describe("Invoice", () => {
         );
       return base(path);
     });
-    render(<Invoice />);
+    const onPendingSaved = vi.fn();
+    render(<Invoice onPendingSaved={onPendingSaved} />);
     fireEvent.change(
       await screen.findByLabelText("Arquivo da fatura (CSV ou OFX)"),
       { target: { files: [new File(["x"], "fatura.csv")] } },
@@ -264,5 +265,6 @@ describe("Invoice", () => {
     expect(
       screen.getByText("Lançado como pendente. Está na aba Conferir."),
     ).toBeInTheDocument();
+    expect(onPendingSaved).toHaveBeenCalledTimes(1);
   });
 });
