@@ -129,6 +129,24 @@ export function createPaymentMethod(
   });
 }
 
+export type PaymentMethodPatch = {
+  name?: string;
+  closing_day?: number;
+  due_day?: number;
+  // "refazer" corrige um cadastro errado; "manter" deixa as faturas já gravadas.
+  invoices?: "refazer" | "manter";
+};
+
+export function updatePaymentMethod(
+  id: string,
+  data: PaymentMethodPatch,
+): Promise<PaymentMethod> {
+  return apiFetch<PaymentMethod>(
+    `/api/payment-methods/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(data) },
+  );
+}
+
 export function addAlias(id: string, alias: string): Promise<PaymentMethod> {
   return apiFetch<PaymentMethod>(
     `/api/payment-methods/${encodeURIComponent(id)}/aliases`,

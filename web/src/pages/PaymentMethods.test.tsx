@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { PaymentMethods } from "./PaymentMethods";
 
 function jsonResponse(status: number, body: unknown) {
@@ -55,6 +61,61 @@ describe("PaymentMethods", () => {
       screen.getByText(/Crédito · fecha dia 5, vence dia 12 · de Beto/),
     ).toBeInTheDocument();
     expect(screen.getByText("Apelidos: roxo")).toBeInTheDocument();
+  });
+
+  it("edita os dias, pergunta o motivo e atualiza a lista", async () => {
+    const fn = mockApi({
+      "PATCH /api/payment-methods/m1": () =>
+        jsonResponse(200, { ...ROXINHO, closing_day: 12, due_day: 19 }),
+    });
+    render(<PaymentMethods personId="p2" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar Roxinho" }),
+    );
+    const form = within(screen.getByRole("form", { name: "Editar Roxinho" }));
+    expect(form.queryByText("Por que mudou o dia?")).toBeNull();
+    expect(form.getByRole("status")).toHaveTextContent(/compra feita hoje/);
+    fireEvent.change(form.getByLabelText(/Dia de fechamento/), {
+      target: { value: "12" },
+    });
+    fireEvent.change(form.getByLabelText(/Dia de vencimento/), {
+      target: { value: "19" },
+    });
+    fireEvent.submit(screen.getByRole("form", { name: "Editar Roxinho" }));
+    const patches = () =>
+      fn.mock.calls.filter(([, init]) => init?.method === "PATCH");
+    expect(patches()).toHaveLength(0); // sem o motivo não envia
+
+    fireEvent.click(form.getByLabelText(/Estava errado aqui/));
+    fireEvent.click(form.getByRole("button", { name: "Salvar" }));
+    expect(
+      await screen.findByText(/fecha dia 12, vence dia 19/),
+    ).toBeInTheDocument();
+    expect(JSON.parse(patches()[0][1]!.body as string)).toEqual({
+      name: "Roxinho",
+      closing_day: 12,
+      due_day: 19,
+      invoices: "refazer",
+    });
+    expect(screen.queryByRole("form", { name: "Editar Roxinho" })).toBeNull();
+  });
+
+  it("só o nome mudou: não pergunta nem manda os dias", async () => {
+    const fn = mockApi({
+      "PATCH /api/payment-methods/m1": () =>
+        jsonResponse(200, { ...ROXINHO, name: "Roxo" }),
+    });
+    render(<PaymentMethods personId="p2" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar Roxinho" }),
+    );
+    fireEvent.change(screen.getByLabelText("Nome do meio"), {
+      target: { value: "Roxo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("Roxo")).toBeInTheDocument();
+    const call = fn.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(call![1]!.body as string)).toEqual({ name: "Roxo" });
   });
 
   it("cria um crédito com os dias e ele aparece na lista", async () => {

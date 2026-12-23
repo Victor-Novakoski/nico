@@ -10,6 +10,7 @@ from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_
 from nico.aliases import normalize
 from nico.auth import CurrentUser, current_user
 from nico.db import Conn
+from nico.purchases import rebuild_invoices
 from nico.text import check_text
 
 router = APIRouter(prefix="/api/payment-methods")
@@ -50,6 +51,17 @@ class PaymentMethodIn(BaseModel):
         elif has_days:
             raise ValueError("Só o crédito tem dia de fechamento e de vencimento")
         return self
+
+
+class PaymentMethodPatch(BaseModel):
+    """O tipo e o dono não mudam. Campo ausente fica como está."""
+
+    name: Name | None = None
+    closing_day: Day | None = None
+    due_day: Day | None = None
+    # Mudou o dia: "refazer" corrige um cadastro errado; "manter" deixa as faturas já gravadas
+    # como estão (decisão 004), para quando foi o banco que mudou.
+    invoices: Literal["refazer", "manter"] = "manter"
 
 
 class AliasIn(BaseModel):
@@ -108,6 +120,34 @@ def list_payment_methods(conn: Conn, user: User) -> list[PaymentMethodOut]:
         (user.person_id,),
     ).fetchall()
     return [_out(r) for r in rows]
+
+
+@router.patch("/{method_id}")
+def update_payment_method(
+    method_id: UUID, body: PaymentMethodPatch, conn: Conn, user: User
+) -> PaymentMethodOut:
+    # A trava evita que duas edições refaçam as faturas ao mesmo tempo.
+    conn.execute(
+        "select 1 from payment_method where id = %s and owner_person_id = %s for update",
+        (method_id, user.person_id),
+    )
+    current = _fetch(conn, method_id, user.person_id)
+    if current is None:
+        raise HTTPException(status_code=404, detail="Meio de pagamento não encontrado")
+    if current.kind != "credito" and (body.closing_day or body.due_day):
+        raise HTTPException(
+            status_code=422, detail="Só o crédito tem dia de fechamento e de vencimento"
+        )
+    closing_day = body.closing_day or current.closing_day
+    due_day = body.due_day or current.due_day
+    conn.execute(
+        "update payment_method set name = %s, closing_day = %s, due_day = %s where id = %s",
+        (body.name or current.name, closing_day, due_day, method_id),
+    )
+    changed = (closing_day, due_day) != (current.closing_day, current.due_day)
+    if changed and body.invoices == "refazer":
+        rebuild_invoices(conn, method_id)
+    return _fetch(conn, method_id, user.person_id)
 
 
 @router.post("/{method_id}/aliases", status_code=201)

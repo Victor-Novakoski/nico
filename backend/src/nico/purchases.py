@@ -85,6 +85,30 @@ def _insert_installments(
         )
 
 
+def rebuild_invoices(conn: psycopg.Connection, payment_method_id: UUID) -> None:
+    """Refaz as faturas e parcelas do cartão com os dias de agora. Não faz commit.
+
+    Só para corrigir um cadastro errado: apaga as datas gravadas (decisão 004). As compras,
+    os valores e as divisões não mudam.
+    """
+    purchases = conn.execute(
+        "select id, purchase_date, total_cents, installments, first_installment from purchase"
+        " where payment_method_id = %s order by purchase_date, id for update",
+        (payment_method_id,),
+    ).fetchall()
+    conn.execute(
+        "delete from installment where invoice_id in"
+        " (select id from invoice where payment_method_id = %s)",
+        (payment_method_id,),
+    )
+    conn.execute("delete from invoice where payment_method_id = %s", (payment_method_id,))
+    for purchase_id, purchase_date, total_cents, installments, first in purchases:
+        schedule = _schedule(
+            conn, payment_method_id, purchase_date, total_cents, installments, first
+        )
+        _insert_installments(conn, purchase_id, payment_method_id, schedule, first)
+
+
 def _insert_shares(conn: psycopg.Connection, purchase_id: UUID, shares: dict[UUID, int]) -> None:
     for person_id, weight in shares.items():
         conn.execute(
