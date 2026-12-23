@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from nico.aliases import match_card, normalize
 from nico.bills import due_date
-from nico.dates import MONTH_NAME_RE, parse_date_pt
+from nico.dates import (
+    MONTH_NAME_RE,
+    TOMORROW_RE,
+    VAGUE_DATE_RE,
+    parse_date_pt,
+    take_weekdays,
+)
 from nico.income_words import INCOME_VERBS, PAID_ME_RE, income_kind
 from nico.money import parse_brl
 from nico.ongoing import Ongoing, blank, find_ongoing
@@ -265,6 +271,8 @@ def _parse_line(
                 draft.missing = [m for m in draft.missing if m != "card_id"]
             if said[1] and not draft.date_said:
                 draft.purchase_date, draft.date_said = said[1], True
+                if said[2]:
+                    _doubt_date(draft)
         # O trecho do primeiro começa no meio, para ele ser achado lá.
         first = drafts[0]
         first.segment = line[: first.offset - offset] + first.segment
@@ -274,7 +282,7 @@ def _parse_line(
     said = _method_and_date(shared["said"], aliases, today) if shared else None
     if shared is None or said is None:
         return _parse_ongoing(line, offset, aliases, today, partly)
-    card_id, said_date = said
+    card_id, said_date, doubt = said
     drafts = _parse_ongoing(line[: shared.start()], offset, aliases, today, partly)
     if not drafts:
         return None
@@ -289,6 +297,8 @@ def _parse_line(
             draft.missing = [m for m in draft.missing if m != "card_id"]
         if said_date:
             draft.purchase_date, draft.date_said = said_date, True
+            if doubt:
+                _doubt_date(draft)
     # O que vale para todos está no fim da linha: entra no trecho do último, para ser achado lá.
     drafts[-1].segment = line[drafts[-1].offset - offset :]
     return drafts
@@ -296,14 +306,14 @@ def _parse_line(
 
 def _method_and_date(
     text: str, aliases: dict[str, str], today: date
-) -> tuple[str | None, date | None] | None:
-    """O meio e a data de "no dia 14, no cartão azul", se o texto for só isso."""
-    hits, rest = _take_dates(text)
-    if hits > 1:
-        return None
+) -> tuple[str | None, date | None, bool] | None:
+    """O meio, a data e se ela está em dúvida, de "no dia 14, no cartão azul", se o texto for
+    só isso."""
     try:
-        said_date = parse_date_pt(text, today)
+        hits, said_date, doubt, rest = _read_date(text, today)
     except ValueError:
+        return None
+    if hits > 1:
         return None
     words = [w for w in rest.split() if w.strip(_EDGE_CHARS)]
     while words and normalize(words[0]) in FILLERS:
@@ -313,12 +323,34 @@ def _method_and_date(
     card_id = _only_a_method(" ".join(words), aliases) if words else None
     if (words and card_id is None) or (card_id is None and said_date is None):
         return None
-    return card_id, said_date
+    return card_id, said_date, doubt
+
+
+def _read_date(text: str, today: date) -> tuple[int, date | None, bool, str]:
+    """Para um gasto: quantas datas, qual, se está em dúvida e o texto sem elas. "Amanhã" conta
+    como data; "semana passada" fica hoje. As duas ficam para a pessoa conferir."""
+    vague = VAGUE_DATE_RE.search(text) is not None
+    text = VAGUE_DATE_RE.sub(" ", text)
+    tomorrows = list(TOMORROW_RE.finditer(text))
+    text = TOMORROW_RE.sub(" ", text)
+    hits, rest = _take_dates(text)
+    said = parse_date_pt(text, today)
+    if tomorrows:
+        said = today + timedelta(days=2 if tomorrows[0]["after"] else 1)
+    elif vague and said is None:
+        said = today
+    return hits + len(tomorrows), said, vague or bool(tomorrows), rest
+
+
+def _doubt_date(draft: Draft) -> None:
+    if "purchase_date" not in draft.missing:
+        draft.missing = [*draft.missing, "purchase_date"]
 
 
 def _take_dates(text: str) -> tuple[int, str]:
     """Quantas datas o texto diz e o texto sem elas."""
-    hits = 0
+    # O dia da semana vem antes, com o texto inteiro: o lugar dele na frase conta.
+    hits, text = take_weekdays(text)
     text = re.sub(r"\bdia\s+(?=\d{1,2}/\d)", " ", text, flags=re.IGNORECASE)  # "dia 14/12"
     # O nome do mês vem antes: "dia 14 de dezembro" é uma data só.
     for pattern in (MONTH_NAME_RE, _SLASH_RE, _WORD_DATE_RE, _DAY_RE):
@@ -531,6 +563,8 @@ def _safe_together(drafts: list[Draft], aliases: dict[str, str]) -> bool:
             said = draft
         elif said.date_said:
             draft.purchase_date, draft.date_said = said.purchase_date, True
+            if "purchase_date" in said.missing:
+                _doubt_date(draft)
     return True
 
 
@@ -585,12 +619,11 @@ def _parse_segment(
     if re.search(rf"\be\s+{MONTH_NAME_RE.pattern}", rest, re.IGNORECASE):
         if not re.search(r"\be\s+(?:n[oa]\s+)?dia\b", rest, re.IGNORECASE):
             return None
-    date_hits, without_dates = _take_dates(rest)
-    if date_hits > 1:
-        return None
     try:
-        parsed_date = parse_date_pt(rest, today)
+        date_hits, parsed_date, doubt, without_dates = _read_date(rest, today)
     except ValueError:
+        return None
+    if date_hits > 1:
         return None
     rest = without_dates
 
@@ -673,6 +706,8 @@ def _parse_segment(
         missing.append("description")
     if card_id is None:
         missing.append("card_id")
+    if doubt:
+        missing.append("purchase_date")
     return Draft(
         description=description,
         amount_cents=amount_cents,
