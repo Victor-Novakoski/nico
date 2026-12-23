@@ -583,17 +583,19 @@ def test_cannot_edit_or_delete_someone_elses_income(world, who):
     denied = [
         c.patch(f"/api/incomes/{income}", json={"amount_cents": 1}),
         c.delete(f"/api/incomes/{income}"),
+        c.post(f"/api/incomes/{income}/make-recurring"),
         c.patch(f"/api/incomes/recurring/{recurring}", json={"amount_cents": 1}),
         c.delete(f"/api/incomes/recurring/{recurring}"),
         c.put(f"/api/incomes/recurring/{recurring}/2026/3", json={"amount_cents": 1}),
         c.delete(f"/api/incomes/recurring/{recurring}/2026/3"),
     ]
-    assert [r.status_code for r in denied] == [404] * 6
+    assert [r.status_code for r in denied] == [404] * 7
     missing = c.patch(f"/api/incomes/{uuid.uuid4()}", json={"amount_cents": 1})
     assert denied[0].json() == missing.json()
     assert _row(world.db, "select amount_cents from income where id = %s", income)[0] == 123400
     assert _row(world.db, "select active from recurring_income where id = %s", recurring)[0]
     assert _row(world.db, "select count(*) from income")[0] == 1
+    assert _row(world.db, "select count(*) from recurring_income")[0] == 1
 
 
 @pytest.mark.parametrize("who", ["Bia", "Caio"])

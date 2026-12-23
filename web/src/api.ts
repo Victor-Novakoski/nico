@@ -923,6 +923,14 @@ export function deleteIncome(id: string): Promise<void> {
   });
 }
 
+/** Vira renda fixa, e a entrada passa a ser o recebimento do mês em que caiu. */
+export function makeIncomeRecurring(id: string): Promise<Income> {
+  return apiFetch<Income>(
+    `/api/incomes/${encodeURIComponent(id)}/make-recurring`,
+    { method: "POST" },
+  );
+}
+
 export type RecurringIncome = {
   id: string;
   name: string;

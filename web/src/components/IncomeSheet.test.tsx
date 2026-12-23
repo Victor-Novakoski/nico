@@ -172,3 +172,37 @@ describe("na tela de entradas", () => {
     );
   });
 });
+
+describe("IncomeSheet: avulsa que vira fixa", () => {
+  it("salva o que mudou e transforma em renda fixa", async () => {
+    const fn = mockApi();
+    const { onClose, onChanged } = open(SALE);
+    type("Data", "2026-11-05");
+    expect(screen.getByText(/todo dia 5\./)).toBeInTheDocument();
+    click("Repete todo mês");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(sent(fn, "PATCH")).toEqual([
+      { path: "/api/incomes/e1", body: { received_on: "2026-11-05" } },
+    ]);
+    expect(sent(fn, "POST")).toEqual([
+      { path: "/api/incomes/e1/make-recurring", body: null },
+    ]);
+    expect(onChanged).toHaveBeenCalledWith("2026-11-05");
+  });
+
+  it("sem mudança, só transforma; se falhar, a folha fica aberta", async () => {
+    const fn = mockApi(500);
+    const { onClose } = open(SALE);
+    click("Repete todo mês");
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(sent(fn, "PATCH")).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("entrada nova não mostra o botão", () => {
+    open("new");
+    expect(
+      screen.queryByRole("button", { name: "Repete todo mês" }),
+    ).not.toBeInTheDocument();
+  });
+});
