@@ -194,7 +194,7 @@ def _join_spoken_cents(text: str) -> str:
 
     def join(match: re.Match[str]) -> str:
         before = re.split(r"[\n;,.]", text[: match.start()])[-1]
-        words = {normalize(w) for w in before.split()} - {""}
+        words = {normalize(w) for w in _take_dates(before)[1].split()} - {""}  # "sexta 11 e 25"
         after = text[match.end() :]
         if words - _LEADING_VERBS - FILLERS and not re.match(r"\s*(?:$|[\n;,.])", after):
             return match.group()
