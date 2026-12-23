@@ -36,6 +36,12 @@ export type DraftValues = {
   kind?: "gasto" | "entrada";
 };
 
+export const STORED_MESSAGE =
+  "Guardado no celular. Envio quando a rede voltar.";
+
+// "stored": sem rede, o gasto ficou na fila; nada: foi salvo no servidor.
+export type SaveResult = "stored" | void;
+
 export type SaveInput = {
   description: string;
   totalCents: number;
@@ -59,7 +65,7 @@ type Props = {
   categories?: Category[];
   // Sugestão de categoria do rascunho (histórico ou IA); só vale se couber no escopo do cartão.
   suggestion?: { category_id: string; source: "historico" | "ia" } | null;
-  onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
+  onSave: (input: SaveInput, status: PurchaseStatus) => Promise<SaveResult>;
 };
 
 const HINT = "Assumido pelo app, confira.";
@@ -119,6 +125,7 @@ export function DraftCard({
   const [values, setValues] = useState<DraftValues>(initial);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<PurchaseStatus | null>(null);
+  const [stored, setStored] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Escolha da pessoa; enquanto for null vale o último escopo lembrado.
   const [pickedScope, setPickedScope] = useState<Scope | null>(null);
@@ -295,7 +302,7 @@ export function DraftCard({
     setError(null);
     setSaving(true);
     try {
-      await onSave(
+      const result = await onSave(
         {
           description: values.description.trim(),
           totalCents,
@@ -308,6 +315,7 @@ export function DraftCard({
         status,
       );
       rememberScope(personId, scope);
+      setStored(result === "stored");
       setSaved(status);
     } catch (err) {
       setError(
@@ -323,8 +331,9 @@ export function DraftCard({
   if (saved) {
     return (
       <li className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground">
+        {stored && <p role="status">{STORED_MESSAGE}</p>}
         <p>
-          {isIncome ? "Entrada salva" : "Salvo"} como {saved}:{" "}
+          {stored ? "Vai" : isIncome ? "Entrada salva" : "Salvo"} como {saved}:{" "}
           {values.description} (R${" "}
           <span
             className={`font-display ${isIncome ? "text-entrada" : "text-valor"}`}

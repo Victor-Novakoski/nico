@@ -1,6 +1,8 @@
+import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "./App";
+import { queueFor } from "./queue";
 
 function jsonResponse(status: number, body?: unknown) {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -137,6 +139,38 @@ describe("App", () => {
       await screen.findByRole("button", { name: "Salvar como pendente" }),
     );
     expect(await screen.findByLabelText("2 pra conferir")).toBeInTheDocument();
+  });
+
+  it("envia o guardado ao abrir e reconta os pendentes", async () => {
+    await queueFor("fila1").enqueue({
+      id: "u1",
+      payment_method_id: "m1",
+      description: "pão",
+      total_cents: 1500,
+      purchase_date: "2026-11-20",
+      installments: 1,
+      status: "pendente",
+    });
+    let arrived = false;
+    const fetchMock = vi.fn((path: string, init: RequestInit = {}) => {
+      if (path === "/api/me")
+        return Promise.resolve(
+          jsonResponse(200, { email: "a@example.com", person_id: "fila1" }),
+        );
+      if (init.method === "POST") {
+        arrived = true;
+        return Promise.resolve(jsonResponse(201, { id: "u1" }));
+      }
+      if (path === "/api/purchases?status=pendente")
+        return Promise.resolve(
+          jsonResponse(200, arrived ? [{ id: "u1" }] : []),
+        );
+      return Promise.resolve(jsonResponse(200, []));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+    expect(await screen.findByLabelText("1 pra conferir")).toBeInTheDocument();
+    expect(await queueFor("fila1").pendingCount()).toBe(0);
   });
 
   it("vai a Conferir", async () => {

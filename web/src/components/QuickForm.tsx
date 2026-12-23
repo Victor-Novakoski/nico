@@ -12,7 +12,12 @@ import {
 } from "../api";
 import { MAX_INSTALLMENTS } from "../lib/limits";
 import { formatCents } from "../lib/money";
-import { parseAmountCents, type SaveInput } from "./DraftCard";
+import {
+  STORED_MESSAGE,
+  parseAmountCents,
+  type SaveInput,
+  type SaveResult,
+} from "./DraftCard";
 import {
   CategoryPicker,
   categoriesForScope,
@@ -32,7 +37,7 @@ type Props = {
   methods: PaymentMethod[];
   groups: GroupDetail[];
   categories?: Category[];
-  onSave: (input: SaveInput, status: PurchaseStatus) => Promise<void>;
+  onSave: (input: SaveInput, status: PurchaseStatus) => Promise<SaveResult>;
 };
 
 type Remembered = { methodId: string };
@@ -182,7 +187,7 @@ export function QuickForm({
     setSaving(true);
     try {
       const desc = description.trim();
-      await onSave(
+      const result = await onSave(
         {
           description: desc,
           totalCents,
@@ -202,7 +207,7 @@ export function QuickForm({
         group ? { groupId: group.id, shares: equalShares(group) } : PERSONAL,
       );
       setMessage(
-        `Salvo como ${status}: ${desc} (${formatCents(totalCents)})${group ? ` em ${group.name}` : ""}`,
+        `${result === "stored" ? `${STORED_MESSAGE} Vai` : "Salvo"} como ${status}: ${desc} (${formatCents(totalCents)})${group ? ` em ${group.name}` : ""}`,
       );
       setCategoryId(null);
       setAmount("");

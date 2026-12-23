@@ -1,6 +1,8 @@
+import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Entry } from "./Entry";
+import { queueFor } from "../queue";
 import { parseAmountCents } from "../components/DraftCard";
 
 function jsonResponse(status: number, body: unknown) {
@@ -306,5 +308,125 @@ describe("parseAmountCents", () => {
     render(<Entry personId="p1" />);
     await screen.findByRole("button", { name: "Segure para falar" });
     expect(screen.queryByText(/ditado do teclado/)).toBeNull();
+  });
+});
+
+describe("Entry: sem rede", () => {
+  const STORED = "Guardado no celular. Envio quando a rede voltar.";
+
+  // Cada teste usa uma pessoa própria: a fila fica no IndexedDB entre eles.
+  function stub(
+    post: () => Promise<Response>,
+    person: string,
+  ): ReturnType<typeof mockApi> {
+    const base = mockApi({ understood: true, drafts: [DRAFT] }, "none");
+    const fn = vi.fn((path: string, init: RequestInit = {}) => {
+      if (path === "/api/me")
+        return Promise.resolve(
+          jsonResponse(200, { email: "a@example.com", person_id: person }),
+        );
+      if (path === "/api/purchases" && init.method === "POST") return post();
+      return base(path, init);
+    });
+    vi.stubGlobal("fetch", fn);
+    return fn;
+  }
+
+  const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+  const created = () => Promise.resolve(jsonResponse(201, { id: "x" }));
+  const posts = (fn: ReturnType<typeof mockApi>) =>
+    fn.mock.calls.filter(
+      ([p, init]) => p === "/api/purchases" && init?.method === "POST",
+    );
+
+  async function saveDraft(personId: string | null) {
+    const view = render(<Entry personId={personId} />);
+    fireEvent.change(
+      screen.getByLabelText("Conte o gasto ou a entrada do jeito que vier"),
+      { target: { value: "120 mercado nubank 3x" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
+    await screen.findByRole("option", { name: "Nubank" });
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+    return view;
+  }
+
+  it("guarda, avisa e envia depois com o mesmo id", async () => {
+    let post: () => Promise<Response> = offline;
+    const fn = stub(() => post(), "off1");
+    await saveDraft("off1");
+    expect(await screen.findByText(STORED)).toBeInTheDocument();
+    expect(
+      await screen.findByText("1 gasto guardado no celular."),
+    ).toBeInTheDocument();
+
+    post = created;
+    fireEvent.click(screen.getByRole("button", { name: "Enviar agora" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/guardado no celular\./)).toBeNull(),
+    );
+    const bodies = posts(fn).map(([, init]) => init!.body);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toBe(bodies[0]);
+  });
+
+  it("outra pessoa no mesmo aparelho não vê nem envia a fila", async () => {
+    stub(offline, "off2");
+    const first = await saveDraft("off2");
+    await screen.findByText("1 gasto guardado no celular.");
+    first.unmount();
+
+    const fn = stub(created, "off3");
+    render(<Entry personId="off3" />);
+    await screen.findByLabelText(
+      "Conte o gasto ou a entrada do jeito que vier",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(/guardado no celular/)).toBeNull();
+    expect(posts(fn)).toHaveLength(0);
+  });
+
+  it("recusa da validação mostra o erro e não guarda", async () => {
+    stub(
+      () => Promise.resolve(jsonResponse(422, { detail: "Categoria errada" })),
+      "off4",
+    );
+    await saveDraft("off4");
+    expect(await screen.findByText("Categoria errada")).toBeInTheDocument();
+    expect(screen.queryByText(/guardado no celular/i)).toBeNull();
+  });
+
+  it("recusa no reenvio avisa com descrição, valor e motivo", async () => {
+    let post: () => Promise<Response> = offline;
+    stub(() => post(), "off5");
+    await saveDraft("off5");
+    await screen.findByText("1 gasto guardado no celular.");
+    post = () =>
+      Promise.resolve(jsonResponse(422, { detail: "Meio não encontrado" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enviar agora" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("mercado");
+    expect(alert).toHaveTextContent("120,00");
+    expect(alert).toHaveTextContent("Meio não encontrado");
+    fireEvent.click(screen.getByRole("button", { name: "Entendi" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("antes de saber quem entrou, pergunta e usa a fila certa", async () => {
+    const fn = stub(offline, "off6");
+    await saveDraft(null);
+    expect(await screen.findByText(STORED)).toBeInTheDocument();
+    expect(await queueFor("off6").pendingCount()).toBe(1);
+    expect(JSON.parse(posts(fn)[0][1]!.body as string).shares).toEqual([
+      { person_id: "off6", weight: 1 },
+    ]);
+  });
+
+  it("sem IndexedDB ainda salva", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    const fn = stub(created, "off7");
+    await saveDraft("off7");
+    expect(await screen.findByText(/Salvo como conferido/)).toBeInTheDocument();
+    expect(posts(fn)).toHaveLength(1);
   });
 });
