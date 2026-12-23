@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from nico.aliases import match_card, normalize
 from nico.dates import parse_date_pt
 from nico.money import parse_brl
+from nico.per_parcel import find_per_parcel
 from nico.spelled import find_spelled, find_spelled_times, hide_digits_joined_to_words
 
 MethodType = Literal["credito", "debito", "pix", "dinheiro"]
@@ -127,6 +128,18 @@ def _amounts_in(sentence: str) -> set[int]:
     return {*_digit_amounts(sentence), *(amount.cents for amount in find_spelled(sentence))}
 
 
+def _total_from_parcel(cents: int, asked: int | None, sentence: str) -> int | None:
+    """O modelo copia o "40" de "3x de 40", que é a parcela: o total é o código que acha.
+    `None` se a frase deixar dúvida."""
+    try:
+        parcel = find_per_parcel(sentence)
+    except ValueError:
+        return cents if (asked or 1) == 1 else None
+    if parcel is None or asked != parcel.count or parcel.matches(cents):
+        return cents
+    return parcel.total_cents if cents == parcel.cents else None
+
+
 def _safe_date(text: str, today: date) -> date | None:
     try:
         return parse_date_pt(text, today)
@@ -170,6 +183,12 @@ def _installments_from_sentence(
             return int(own.group(1))
     found = [int(n) for n in _INSTALLMENTS_RE.findall(sentence)]
     found += [times.count for times in find_spelled_times(sentence)]
+    if item_count == 1 and not found:
+        try:
+            parcel = find_per_parcel(sentence)  # "3 vezes de 40", sem "em" ou em algarismo
+        except ValueError:
+            return None
+        return parcel.count if parcel else None
     if item_count == 1 and len(found) == 1:
         return found[0]
     return None
@@ -281,6 +300,10 @@ def _validate_item(
         asked = _installments_from_sentence(item.date_text, text, item_count)
         if asked is not None:
             sources["installments"] = "frase"
+    if amount_cents is not None and text is not None:
+        amount_cents = _total_from_parcel(amount_cents, asked, text)
+        if amount_cents is None:
+            missing.append("amount")
     if asked is not None:
         if asked < 1:
             missing.append("installments")

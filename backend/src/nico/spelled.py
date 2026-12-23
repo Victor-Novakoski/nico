@@ -342,16 +342,18 @@ def find_spelled(text: str) -> list[SpelledAmount]:
     return found
 
 
-def find_spelled_times(text: str) -> list[SpelledTimes]:
-    """ "em três vezes": de 1 a 99, só com "em" antes. O trecho não inclui o "em"."""
+def find_spelled_times(text: str, need_em: bool = True) -> list[SpelledTimes]:
+    """ "em três vezes": de 1 a 99, com "em" antes (a não ser que `need_em` seja falso).
+    O trecho não inclui o "em"."""
     tokens = _tokens(text)
     found = []
     for first, last in _runs(text, tokens):
         if last + 1 >= len(tokens) or tokens[last + 1].word != "vezes":
             continue
-        if not first or tokens[first - 1].word != "em":
+        has_em = first > 0 and tokens[first - 1].word == "em"
+        if need_em and not has_em:
             continue
-        span = tokens[first - 1 : last + 2]
+        span = tokens[first - 1 if has_em else first : last + 2]
         if any(text[a.end : b.start].strip() for a, b in zip(span, span[1:], strict=False)):
             continue
         count = _below_100([t.word for t in tokens[first : last + 1]])

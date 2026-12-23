@@ -282,3 +282,23 @@ def test_single_item_takes_spelled_times():
 def test_spelled_and_digit_times_do_not_guess():
     [d] = parts("sofá 2x em três vezes no roxinho", {"method": "roxinho"})
     assert d.installments == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "amount_text", "asked", "cents", "installments"),
+    [
+        ("tenis em 3x de 40 no roxinho", "40", 3, 12000, 3),
+        ("tenis 3 vezes de 40 no roxinho", "40", None, 12000, 3),
+        ("tenis 120 em 3x de 40 no roxinho", "120", 3, 12000, 3),
+        ("tenis 120 em 3x de 40 no roxinho", "40", 3, 12000, 3),
+        ("tenis 100 em 3x de 40 no roxinho", "100", 3, None, 3),
+        ("tenis 120 em 3x no roxinho", "120", 3, 12000, 3),
+    ],
+)
+def test_value_of_the_parcel_becomes_the_total(text, amount_text, asked, cents, installments):
+    item = ExtractedItem(
+        description="tenis", amount_text=amount_text, method="roxinho", installments=asked
+    )
+    [d] = validate(Extraction(items=[item]), METHODS, PEOPLE, TODAY, text)
+    assert (d.amount_cents, d.installments) == (cents, installments)
+    assert ("amount" in d.missing) == (cents is None)

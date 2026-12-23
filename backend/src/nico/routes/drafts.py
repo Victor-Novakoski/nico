@@ -28,6 +28,7 @@ from nico.auth import CurrentUser, current_user
 from nico.db import Conn
 from nico.merchants import clean_merchant
 from nico.money import parse_brl
+from nico.per_parcel import PerParcel, find_per_parcel
 from nico.routes import categories as categories_route
 from nico.spelled import find_spelled, find_spelled_times
 from nico.text import check_text
@@ -204,7 +205,17 @@ def _find_amount(segment: str, amount_cents: int) -> tuple[int, int] | None:
     for spelled in find_spelled(segment):
         if spelled.cents == amount_cents:
             return spelled.start, spelled.end
+    parcel = _per_parcel(segment)  # "3x de 40": o total não está escrito, só a parcela
+    if parcel and parcel.total_cents == amount_cents:
+        return parcel.value
     return None
+
+
+def _per_parcel(segment: str) -> PerParcel | None:
+    try:
+        return find_per_parcel(segment)
+    except ValueError:
+        return None
 
 
 def _find_times(segment: str) -> tuple[int, int] | None:
@@ -214,7 +225,8 @@ def _find_times(segment: str) -> tuple[int, int] | None:
         return match.span()
     for spelled in find_spelled_times(segment):
         return spelled.start, spelled.end
-    return None
+    parcel = _per_parcel(segment)
+    return parcel.times if parcel else None
 
 
 def _find_spans(
