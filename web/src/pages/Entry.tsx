@@ -372,6 +372,9 @@ export function Entry({ personId, onPendingSaved }: Props) {
             groups={groups}
             categories={categories}
             onSave={save}
+            onIncomeSaved={(status) => {
+              if (status === "pendente") onPendingSaved?.();
+            }}
             onClose={() => setQuickOpen(false)}
           />
         </div>
