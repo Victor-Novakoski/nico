@@ -817,3 +817,28 @@ describe("Entry entrada que repete", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe("Entry: entrada e gasto na mesma frase", () => {
+  it("mostra um cartão de cada tipo", async () => {
+    const income = {
+      ...DRAFT,
+      kind: "entrada",
+      description: "salário",
+      amount_cents: 300000,
+      method_id: null,
+      method_type: null,
+      installments: 1,
+      recurring_day: null,
+    };
+    const expense = { ...DRAFT, kind: "gasto", installments: 1 };
+    mockApi({ understood: true, drafts: [income, expense], origin: "rules" });
+    await typeAndParse("recebi 3000 de salário e gastei 120 no mercado");
+    await openForm();
+    const descriptions = await screen.findAllByLabelText("Descrição");
+    expect(descriptions.map((el) => (el as HTMLInputElement).value)).toEqual([
+      "salário",
+      "mercado",
+    ]);
+    expect(screen.getAllByLabelText("Meio de pagamento")).toHaveLength(1);
+  });
+});

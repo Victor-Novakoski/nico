@@ -9,7 +9,7 @@ para o formulário ou para a IA.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from nico.aliases import match_card, normalize
@@ -21,7 +21,13 @@ from nico.dates import (
     parse_date_pt,
     take_weekdays,
 )
-from nico.income_words import INCOME_VERBS, PAID_ME_RE, income_kind
+from nico.income_words import (
+    INCOME_VERBS,
+    PAID_ME_RE,
+    income_kind,
+    says_received,
+    says_spent,
+)
 from nico.money import parse_brl
 from nico.ongoing import Ongoing, blank, find_ongoing
 from nico.per_parcel import find_per_parcel
@@ -843,6 +849,9 @@ class ParsedIncome:
     day_source: str | None = None
     recurring_span: tuple[int, int] | None = field(default=None, compare=False)
     date_said: bool = field(default=False, compare=False)
+    # O pedaço da frase e onde ele começa, quando a frase também tem outras coisas.
+    segment: str = field(default="", compare=False)
+    offset: int = field(default=0, compare=False)
 
 
 _ALREADY_RE = re.compile(
@@ -961,3 +970,170 @@ def parse_income(text: str, today: date) -> ParsedIncome | None:
         income.day_source = "varia" if repeats.varies else "frase" if repeats.day else "padrao"
         income.recurring_span = repeats.span
     return income
+
+
+# Entrada e gasto na mesma frase: onde um pedaço pode acabar. Vírgula ou ponto dentro de
+# número não separa.
+_CLAUSE_END_RE = re.compile(r"(?<!\d)[,.]|[,.](?!\d)|[;\n]|\s+e\s+", re.IGNORECASE)
+# "20 do salário", "20 do que ganhei": diz de onde saiu o dinheiro, não que ele entrou.
+_FROM_INCOME_RE = re.compile(
+    r"\b(?:d[oa]|no|na|com|pro|pra|para|ao)\s+(?:(?:meu|minha|o|a)\s+)?"
+    r"(?:sal[áa]rios?|que\s+(?:recebi|recebemos|ganhei|ganhamos))\b",
+    re.IGNORECASE,
+)
+
+_LINK_RE = re.compile(
+    r"(?:(?:mas|depois|a[íi]|tamb[ée]m)\s+)+(?=(?:gastei|paguei|comprei)\b)", re.IGNORECASE
+)
+
+
+@dataclass
+class _Clause:
+    start: int
+    end: int
+    # `None`: nenhum verbo ainda ("50 no mercado").
+    kind: str | None
+    has_value: bool
+
+
+def parse_mixed(
+    text: str, aliases: dict[str, str], today: date
+) -> list[ParsedIncome | Draft] | None:
+    """Entradas e gastos da mesma frase, na ordem. `None` se não for esse caso ou se ficar em
+    dúvida; aí a frase segue o caminho de sempre.
+
+    O pedaço que não deu para ler volta sem valor, para a pessoa completar: nada some."""
+    if says_refund(text):
+        return None
+    clauses = _split_clauses(text, aliases, today)
+    if clauses is None or len(clauses) < 2 or all(c.kind != "entrada" for c in clauses):
+        return None
+    said_date = _leading_date(text, aliases, today)
+    if said_date and said_date[1]:
+        return None  # data em dúvida para os dois tipos: não dá para marcar na entrada
+    first_kind = clauses[0].kind or "gasto"
+    parts: list[ParsedIncome | Draft] = []
+    read = False
+    for clause in clauses:
+        piece = text[clause.start : clause.end]
+        kind = clause.kind or "gasto"
+        shared = said_date[0] if said_date and kind != first_kind else None
+        if kind == "entrada":
+            income = parse_income(re.sub(r"[\n;]", ",", piece), today)
+            if income is None:
+                said = " ".join(piece.split()).strip(_EDGE_CHARS + " ")
+                income = ParsedIncome(said, 0, today)
+            read = read or bool(income.amount_cents)
+            if shared and not income.date_said:
+                income.received_date, income.date_said = shared, True
+                if income.day_source == "padrao":
+                    income.recurring_day = shared.day
+            income.segment, income.offset = piece, clause.start
+            parts.append(income)
+            continue
+        # "e depois gastei 30": liga os pedaços, não é o que foi comprado.
+        linked = _LINK_RE.match(piece)
+        piece = " " * linked.end() + piece[linked.end() :] if linked else piece
+        drafts = (
+            parse_simple(piece, aliases, today)
+            or parse_simple(piece, aliases, today, partly=True)
+            or [_unread(piece, 0, aliases, today)]
+        )
+        for draft in drafts:
+            read = read or bool(draft.amount_cents)
+            span = draft.ongoing_span
+            if span:
+                span = (clause.start + span[0], clause.start + span[1])
+            draft = replace(draft, offset=clause.start + draft.offset, ongoing_span=span)
+            if shared and not draft.date_said:
+                draft.purchase_date, draft.date_said = shared, True
+            parts.append(draft)
+    return parts if read else None
+
+
+def _split_clauses(text: str, aliases: dict[str, str], today: date) -> list[_Clause] | None:
+    """Os pedaços da frase, cada um de entrada ou de gasto; gastos seguidos ficam juntos.
+    `None` se não der para saber o que algum deles é."""
+    try:
+        said = keep_last_said(expand_thousands(text, one_value=True))
+    except ValueError:
+        return None
+    if said is None:
+        return None
+    said = _join_spoken_cents(said)  # as posições não mudam
+    spelled = find_spelled(said)  # o "e" de "vinte e cinco" não separa
+    atoms, at, before = [], 0, ""
+    for cut in [*_CLAUSE_END_RE.finditer(said), None]:
+        if cut and any(a.start < cut.end() and cut.start() < a.end for a in spelled):
+            continue
+        end = cut.start() if cut else len(said)
+        piece = said[at:end]
+        if piece.strip():
+            atoms.append((at + len(piece) - len(piece.lstrip()), at + len(piece.rstrip()), before))
+            before = ""
+        if cut:
+            at, before = cut.end(), before + cut.group()
+
+    clauses: list[_Clause] = []
+    held: int | None = None  # "ontem," solto, que é do pedaço seguinte
+    for n, (start, end, joined_by) in enumerate(atoms):
+        piece = said[start:end]
+        found = income_kind(piece)
+        if found == "duvida" or _FROM_INCOME_RE.search(piece):
+            return None
+        has_value = _amounts(piece) > 0
+        strong = found == "entrada" and says_received(piece)
+        kind = "entrada" if found else "gasto" if says_spent(piece) else None
+        current = clauses[-1] if clauses else None
+        if current and kind is None and not has_value and n + 1 < len(atoms):
+            after = atoms[n + 1]
+            date_only = _method_and_date(piece, aliases, today)
+            if date_only and date_only[1] and after[2].strip() == ",":
+                if says_received(said[after[0] : after[1]]) or says_spent(
+                    said[after[0] : after[1]]
+                ):
+                    held = start
+                    continue
+        if held is not None:
+            start, held = held, None
+        joined_by_e = "e" in joined_by.lower().split()
+        if current is None:
+            clauses.append(_Clause(start, end, kind, has_value))
+        elif kind == "entrada" and not has_value and not strong:
+            # "cai todo dia 5" continua a entrada; depois de um gasto, "o meu caiu" é dúvida.
+            if current.kind != "entrada":
+                return None
+            current.end = end
+        elif kind == "entrada":
+            if current.kind is None and current.has_value and not has_value:
+                return None  # "3000, recebi do cliente": o 3000 não pode virar gasto
+            waiting = current.kind == "entrada" and not joined_by_e  # "recebi hoje, ganhei 100"
+            if not current.has_value and (current.kind is None or waiting):
+                current.end, current.kind, current.has_value = end, kind, has_value
+            else:
+                clauses.append(_Clause(start, end, kind, has_value))
+        elif kind == "gasto":
+            if current.kind == "entrada":
+                clauses.append(_Clause(start, end, kind, has_value))
+            else:
+                current.end, current.kind = end, kind
+                current.has_value = current.has_value or has_value
+        else:
+            if current.kind == "entrada" and has_value:
+                # "3000 de salário e 200 do cliente": entrada ou gasto? Não chuta.
+                if current.has_value or joined_by_e:
+                    return None
+            current.end = end
+            current.has_value = current.has_value or has_value
+    return clauses
+
+
+def _leading_date(text: str, aliases: dict[str, str], today: date) -> tuple[date, bool] | None:
+    """A data dita antes de tudo ("ontem recebi ... e gastei ...") e se está em dúvida."""
+    words = list(re.finditer(r"\S+", text))[:6]
+    found = None
+    for word in words:
+        said = _method_and_date(text[: word.end()], aliases, today)
+        if said and said[0] is None and said[1]:
+            found = (said[1], said[2])
+    return found

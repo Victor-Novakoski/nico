@@ -444,6 +444,106 @@ def _hint(conn: psycopg.Connection, person_id: str) -> str:
     return ", ".join(words.values())[:300] + "."
 
 
+def _income_draft(
+    income: rules.ParsedIncome,
+    segment: str,
+    offset: int,
+    user: CurrentUser,
+    aliases: dict[str, str],
+) -> DraftOut:
+    """O rascunho de uma entrada lida em `segment`, que começa em `offset` da frase."""
+    draft = DraftOut(
+        kind="entrada",
+        description=income.description,
+        amount_cents=income.amount_cents,
+        method_id=None,
+        method_type=None,
+        person_id=user.person_id,
+        purchase_date=income.received_date.isoformat(),
+        installments=1,
+        recurring_day=income.recurring_day,
+        missing=[
+            *([] if income.amount_cents else ["amount_cents"]),
+            *([] if income.description else ["description"]),
+            *(["recurring_day"] if income.day_source == "varia" else []),
+        ],
+        sources={
+            **({"amount_cents": "frase"} if income.amount_cents else {}),
+            "person_id": "padrao",
+            "purchase_date": "frase" if income.date_said else "padrao",
+            **({"description": "frase"} if income.description else {}),
+            **(
+                {"recurring_day": income.day_source}
+                if income.day_source in ("frase", "padrao")
+                else {}
+            ),
+        },
+    )
+    draft.spans = _find_spans(segment, offset, draft, aliases)
+    if income.recurring_span:
+        start, end = income.recurring_span
+        draft.spans.append(SpanOut(field="recurring_day", start=offset + start, end=offset + end))
+    return draft
+
+
+def _expense_draft(
+    draft: rules.Draft,
+    aliases: dict[str, str],
+    kinds: dict[str, str],
+    default_method_id: str | None,
+    user: CurrentUser,
+) -> DraftOut:
+    segment = draft.segment
+    method_id = draft.card_id
+    from_default = False
+    ongoing = draft.ongoing_span is not None
+    # Parcela é do crédito: principal à vista não serve, a pessoa escolhe o cartão.
+    fits = not ongoing or kinds.get(default_method_id) == "credito"
+    if method_id is None and default_method_id in kinds and fits:
+        method_id = default_method_id
+        from_default = True
+    kind = kinds.get(method_id) if method_id else None
+    installments = draft.installments
+    missing = list(draft.missing)
+    if "card_id" in missing:
+        if from_default:
+            missing.remove("card_id")
+        else:
+            missing[missing.index("card_id")] = "method_id"
+    # Decisão 010: meio à vista não parcela; "Nx" na frase fica como dúvida.
+    if kind in CASH_KINDS and installments > 1:
+        installments = 1
+        ongoing = False
+        missing = [m for m in missing if m != "first_installment"] + ["installments"]
+    sources = {"amount_cents": "frase"} if draft.amount_cents else {}
+    if draft.description:
+        sources["description"] = "frase"
+    if method_id:
+        sources["method_id"] = "padrao" if from_default else "frase"
+    sources["person_id"] = "padrao"
+    sources["purchase_date"] = "frase" if draft.date_said else "padrao"
+    has_times = ongoing or _find_times(segment) is not None
+    sources["installments"] = "frase" if has_times and installments > 1 else "padrao"
+    out = DraftOut(
+        description=clean_merchant(draft.description),
+        amount_cents=draft.amount_cents,
+        method_id=method_id,
+        method_type=kind,
+        person_id=user.person_id,
+        purchase_date=draft.purchase_date.isoformat(),
+        installments=installments,
+        first_installment=draft.first_installment if ongoing else None,
+        missing=missing,
+        looks_recurring=draft.looks_recurring,
+        sources=sources,
+    )
+    out.spans = _find_spans(segment, draft.offset, out, aliases)
+    if ongoing:
+        start, end = draft.ongoing_span
+        out.spans.append(SpanOut(field="installments", start=start, end=end))
+    return out
+
+
 def _parse_text(
     text: str, conn: psycopg.Connection, user: CurrentUser, cascade: Cascade | None
 ) -> ParseOut:
@@ -456,37 +556,18 @@ def _parse_text(
     today = dates.today_sp()
     income = rules.parse_income(text, today)
     if income is not None:
-        draft = DraftOut(
-            kind="entrada",
-            description=income.description,
-            amount_cents=income.amount_cents,
-            method_id=None,
-            method_type=None,
-            person_id=user.person_id,
-            purchase_date=income.received_date.isoformat(),
-            installments=1,
-            recurring_day=income.recurring_day,
-            missing=[
-                *([] if income.description else ["description"]),
-                *(["recurring_day"] if income.day_source == "varia" else []),
-            ],
-            sources={
-                "amount_cents": "frase",
-                "person_id": "padrao",
-                "purchase_date": "frase" if income.date_said else "padrao",
-                **({"description": "frase"} if income.description else {}),
-                **(
-                    {"recurring_day": income.day_source}
-                    if income.day_source in ("frase", "padrao")
-                    else {}
-                ),
-            },
-        )
-        draft.spans = _find_spans(text, 0, draft, aliases)
-        if income.recurring_span:
-            start, end = income.recurring_span
-            draft.spans.append(SpanOut(field="recurring_day", start=start, end=end))
+        draft = _income_draft(income, text, 0, user, aliases)
         return ParseOut(understood=True, drafts=[draft], origin="rules")
+    mixed = rules.parse_mixed(text, aliases, today)
+    if mixed is not None:
+        drafts = [
+            _income_draft(part, part.segment, part.offset, user, aliases)
+            if isinstance(part, rules.ParsedIncome)
+            else _expense_draft(part, aliases, kinds, default_method_id, user)
+            for part in mixed
+        ]
+        _suggest_categories(drafts, conn, user.person_id)
+        return ParseOut(understood=True, drafts=drafts, origin="rules")
     parsed = rules.parse_simple(text, aliases, today)
     if parsed is None and rules.says_income(text):
         # A IA só conhece gasto: leria o salário como um. Quem decide é a pessoa.
@@ -505,57 +586,7 @@ def _parse_text(
         parsed = rules.parse_simple(text, aliases, today, partly=True)
     if parsed is None:
         return ParseOut(understood=False, drafts=[], fallback="form")
-    drafts = []
-    for draft in parsed:
-        segment = draft.segment
-        method_id = draft.card_id
-        from_default = False
-        ongoing = draft.ongoing_span is not None
-        # Parcela é do crédito: principal à vista não serve, a pessoa escolhe o cartão.
-        fits = not ongoing or kinds.get(default_method_id) == "credito"
-        if method_id is None and default_method_id in kinds and fits:
-            method_id = default_method_id
-            from_default = True
-        kind = kinds.get(method_id) if method_id else None
-        installments = draft.installments
-        missing = list(draft.missing)
-        if "card_id" in missing:
-            if from_default:
-                missing.remove("card_id")
-            else:
-                missing[missing.index("card_id")] = "method_id"
-        # Decisão 010: meio à vista não parcela; "Nx" na frase fica como dúvida.
-        if kind in CASH_KINDS and installments > 1:
-            installments = 1
-            ongoing = False
-            missing = [m for m in missing if m != "first_installment"] + ["installments"]
-        sources = {"amount_cents": "frase"} if draft.amount_cents else {}
-        if draft.description:
-            sources["description"] = "frase"
-        if method_id:
-            sources["method_id"] = "padrao" if from_default else "frase"
-        sources["person_id"] = "padrao"
-        sources["purchase_date"] = "frase" if draft.date_said else "padrao"
-        has_times = ongoing or _find_times(segment) is not None
-        sources["installments"] = "frase" if has_times and installments > 1 else "padrao"
-        out = DraftOut(
-            description=clean_merchant(draft.description),
-            amount_cents=draft.amount_cents,
-            method_id=method_id,
-            method_type=kind,
-            person_id=user.person_id,
-            purchase_date=draft.purchase_date.isoformat(),
-            installments=installments,
-            first_installment=draft.first_installment if ongoing else None,
-            missing=missing,
-            looks_recurring=draft.looks_recurring,
-            sources=sources,
-        )
-        out.spans = _find_spans(segment, draft.offset, out, aliases)
-        if ongoing:
-            start, end = draft.ongoing_span
-            out.spans.append(SpanOut(field="installments", start=start, end=end))
-        drafts.append(out)
+    drafts = [_expense_draft(d, aliases, kinds, default_method_id, user) for d in parsed]
     _suggest_categories(drafts, conn, user.person_id)
     return ParseOut(understood=True, drafts=drafts, origin="rules")
 
