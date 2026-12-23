@@ -82,6 +82,7 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
   const [text, setText] = useState("");
   const [parsing, setParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refund, setRefund] = useState(false);
   const [cards, setCards] = useState<Card[] | null>(null);
   const [manual, setManual] = useState(false);
   const [leftOut, setLeftOut] = useState<string[]>([]);
@@ -180,7 +181,13 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
     setRound((r) => r + 1);
     setSavedKeys([]);
     setLeftOut(empty ? [] : (result.left_out ?? []));
-    if (empty) {
+    if (result.fallback_reason === "estorno") {
+      // Sem formulário: salvar a frase como gasto aumentaria a fatura.
+      setRefund(true);
+      setManual(false);
+      setHighlight(null);
+      setCards(null);
+    } else if (empty) {
       setManual(true);
       setHighlight(null);
       setCards([
@@ -241,6 +248,7 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
     const phrase = text.trim();
     if (!phrase) return;
     setError(null);
+    setRefund(false);
     setParsing(true);
     try {
       showResult(await parseDrafts(phrase), phrase);
@@ -381,6 +389,12 @@ export function Entry({ personId, onPendingSaved, onOpenInvoice }: Props) {
           {error && (
             <p role="alert" className="mt-3 mb-0 text-destructive">
               {error}
+            </p>
+          )}
+          {refund && (
+            <p role="alert" className="mt-3 mb-0 text-aviso">
+              Estorno ainda não dá para lançar pela frase. Abra a compra na
+              Fatura e diminua o valor ou apague.
             </p>
           )}
           {!reviewing && (

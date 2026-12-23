@@ -289,6 +289,8 @@ export type ParseResult = {
   fallback?: string;
   // Com `fallback`: o que o formulário deve abrir.
   fallback_kind?: "gasto" | "entrada";
+  // "estorno": a frase não vira lançamento; a tela explica o que fazer.
+  fallback_reason?: "estorno" | null;
   origin?: string;
   // Trechos com valor que a IA não pôs em nenhum rascunho.
   left_out?: string[];

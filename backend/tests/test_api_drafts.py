@@ -186,6 +186,7 @@ def test_not_understood(logged_client):
         "origin": None,
         "fallback": "form",
         "fallback_kind": "gasto",
+        "fallback_reason": None,
         "left_out": [],
     }
 
@@ -263,3 +264,17 @@ def test_recurring_and_shares_reach_the_screen(logged_client):
     assert (draft["description"], draft["looks_recurring"]) == ("Netflix", True)
     draft = parse(logged_client, "120 mercado no azul, metade com a Fulana")["drafts"][0]
     assert (draft["description"], draft["missing"]) == ("mercado", ["shares"])
+
+
+def test_refund_asks_for_no_expense_form(logged_client):
+    for rules_only in (False, True):
+        response = logged_client.post(
+            "/api/drafts/parse",
+            json={"text": "estorno de 50 no mercado", "rules_only": rules_only},
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["understood"], body["drafts"]) == (False, [])
+        assert (body["fallback"], body["fallback_reason"]) == ("form", "estorno")
+    income = parse(logged_client, "recebi 50 de reembolso")["drafts"][0]
+    assert income["kind"] == "entrada"

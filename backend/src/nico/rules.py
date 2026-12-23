@@ -83,6 +83,13 @@ _SHARE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Dinheiro de compra que volta (issue #382). Ainda não há como guardar: nunca vira gasto.
+# "devolvi" sozinho não conta: pode ser dinheiro emprestado.
+_REFUND_RE = re.compile(
+    r"\b(?:estornos?|estornad[oa]s?|estornaram|estornou|devolucao|devolucoes|devolvid[oa]s?"
+    r"|reembolsos?|reembolsad[oa]s?|reembolsou|reembolsaram|chargeback)\b"
+)
+
 # Onde uma linha pode ter outro gasto: ",", "." ou " e ", desde que venha um valor depois.
 _JOIN_RE = re.compile(r"[,.]\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
 # "…, tudo no dia 14, no cartão azul" no fim da linha: vale para todos os gastos dela.
@@ -203,6 +210,11 @@ def _join_spoken_cents(text: str) -> str:
     return _SPOKEN_CENTS_RE.sub(join, text)
 
 
+def says_refund(text: str) -> bool:
+    """A frase fala de estorno, devolução ou reembolso."""
+    return _REFUND_RE.search(normalize(text)) is not None
+
+
 def parse_simple(
     text: str, aliases: dict[str, str], today: date, partly: bool = False
 ) -> list[Draft] | None:
@@ -211,6 +223,8 @@ def parse_simple(
 
     Com `partly`, basta entender um gasto: o pedaço que não deu para ler vira um rascunho sem
     valor, com o texto dele na descrição, para a pessoa completar."""
+    if says_refund(text):
+        return None
     drafts: list[Draft] = []
     try:
         said = keep_last_said(expand_thousands(text))

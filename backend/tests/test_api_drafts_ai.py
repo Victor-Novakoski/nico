@@ -99,6 +99,7 @@ def test_ai_off_never_calls_ai(logged_client, use_ai):
         "origin": None,
         "fallback": "form",
         "fallback_kind": "gasto",
+        "fallback_reason": None,
         "left_out": [],
     }
     assert provider.calls == 0
@@ -146,6 +147,7 @@ def test_all_providers_fail_falls_back_to_form(logged_client, use_ai):
         "origin": None,
         "fallback": "form",
         "fallback_kind": "gasto",
+        "fallback_reason": None,
         "left_out": [],
     }
 
@@ -307,6 +309,14 @@ def test_rules_only_never_calls_the_ai(logged_client, use_ai):
         body = logged_client.post(URL, json={"text": text, "rules_only": True}).json()
         assert body["understood"] is understood
     assert fake.calls == 0
+
+
+def test_refund_never_reaches_the_ai(logged_client, use_ai):
+    set_ai(logged_client, True)
+    fake = use_ai(GOOD)
+    body = parse(logged_client, "a loja estornou 120 do mercado")
+    assert fake.calls == 0
+    assert body["drafts"] == [] and body["fallback_reason"] == "estorno"
 
 
 def items(*pairs):
