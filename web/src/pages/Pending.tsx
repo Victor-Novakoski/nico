@@ -7,12 +7,16 @@ import {
   getGroup,
   listGroups,
   listPaymentMethods,
+  listPendingIncomes,
   listPurchases,
+  updateIncome,
   updatePurchase,
   type GroupDetail,
+  type Income,
   type PaymentMethod,
   type Purchase,
 } from "../api";
+import { IncomeSheet } from "../components/IncomeSheet";
 import { PurchaseForm } from "../components/PurchaseForm";
 import { PurchaseInvoices } from "../components/PurchaseInvoices";
 
@@ -46,6 +50,8 @@ function dayText(iso: string): string {
 
 export function Pending({ personId = null, onCountChange }: Props) {
   const [items, setItems] = useState<Purchase[]>([]);
+  const [incomes, setIncomes] = useState<Income[]>([]);
+  const [editingIncome, setEditingIncome] = useState<Income | null>(null);
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,10 +89,15 @@ export function Pending({ personId = null, onCountChange }: Props) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listPurchases("pendente"), listPaymentMethods()])
-      .then(([ps, ms]) => {
+    Promise.all([
+      listPurchases("pendente"),
+      listPaymentMethods(),
+      listPendingIncomes(),
+    ])
+      .then(([ps, ms, received]) => {
         if (!active) return;
         setItems(ps);
+        setIncomes(received);
         setMethods(ms);
         setLoading(false);
       })
@@ -100,9 +111,10 @@ export function Pending({ personId = null, onCountChange }: Props) {
     };
   }, []);
 
+  const count = items.length + incomes.length;
   useEffect(() => {
-    if (!loading && !error) onCountChange?.(items.length);
-  }, [items.length, loading, error, onCountChange]);
+    if (!loading && !error) onCountChange?.(count);
+  }, [count, loading, error, onCountChange]);
 
   // Meio de outra pessoa não está na lista: não aparece.
   const methodName = (id: string) => methods.find((m) => m.id === id)?.name;
@@ -161,19 +173,40 @@ export function Pending({ personId = null, onCountChange }: Props) {
     setSaving(false);
   }
 
+  async function confirmIncome(income: Income) {
+    setSaving(true);
+    setRowError(null);
+    try {
+      await updateIncome(income.id, { status: "conferido" });
+      setIncomes((list) => list.filter((i) => i.id !== income.id));
+    } catch (err) {
+      setRowError({ id: income.id, message: errorMessage(err) });
+    }
+    setSaving(false);
+  }
+
+  /** A folha editou, confirmou ou apagou: o servidor diz o que ainda falta. */
+  async function reloadIncomes() {
+    try {
+      setIncomes(await listPendingIncomes());
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
   return (
     <main className="mx-auto max-w-[480px] px-6 pt-7 pb-24 tabular-nums">
       <h1 className="m-0 font-display text-[32px] leading-tight font-medium tracking-[-0.01em]">
         Pra conferir
-        {items.length > 0 && (
+        {count > 0 && (
           <span aria-hidden="true" className="text-valor">
             {" "}
-            {items.length}
+            {count}
           </span>
         )}
       </h1>
       <p className="mt-1.5 mb-5 text-[15px] text-muted-foreground">
-        O que você lançou na correria. Veja se o valor e o cartão estão certos.
+        O que você lançou na correria. Veja se está tudo certo.
       </p>
       {loading ? (
         <p>Carregando…</p>
@@ -199,7 +232,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
           </Button>
         </p>
       )}
-      {loading || error ? null : items.length === 0 ? (
+      {loading || error ? null : count === 0 ? (
         <p className="text-muted-foreground">Nada pra conferir.</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3.5 p-0">
@@ -342,14 +375,92 @@ export function Pending({ personId = null, onCountChange }: Props) {
               )}
             </li>
           ))}
+          {incomes.map((income) => (
+            <IncomeRow
+              key={income.id}
+              income={income}
+              error={rowError?.id === income.id ? rowError.message : null}
+              disabled={saving}
+              onEdit={() => setEditingIncome(income)}
+              onConfirm={() => void confirmIncome(income)}
+            />
+          ))}
         </ul>
       )}
-      {!loading && !error && items.length > 0 && (
+      {!loading && !error && count > 0 && (
         <p className="m-0 mt-6 text-center font-display text-[15px] text-muted-foreground italic">
           quando a lista zerar, as contas do mês batem
         </p>
       )}
+      <IncomeSheet
+        target={editingIncome}
+        defaultDate=""
+        onClose={() => setEditingIncome(null)}
+        onChanged={() => void reloadIncomes()}
+      />
     </main>
+  );
+}
+
+function IncomeRow({
+  income,
+  error,
+  disabled,
+  onEdit,
+  onConfirm,
+}: {
+  income: Income;
+  error: string | null;
+  disabled: boolean;
+  onEdit: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <li className="flex flex-col gap-3.5 rounded-[22px] border border-border bg-card p-[18px] text-card-foreground">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2
+            id={`title-${income.id}`}
+            className="m-0 font-display text-xl leading-snug font-normal break-words italic"
+          >
+            {income.description}
+          </h2>
+          <p className="m-0 mt-1 text-[13px] text-muted-foreground">
+            <span className="text-entrada">Entrada</span> ·{" "}
+            {dayText(income.received_on)}
+          </p>
+        </div>
+        <span className="font-display text-[22px] whitespace-nowrap text-entrada">
+          {formatCents(income.amount_cents)}
+        </span>
+      </div>
+      {error && (
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex gap-2.5">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-12 flex-1 rounded-full text-[15px]"
+          aria-label={`Ajustar ${income.description}`}
+          disabled={disabled}
+          onClick={onEdit}
+        >
+          Ajustar
+        </Button>
+        <Button
+          type="button"
+          className="h-12 flex-1 rounded-full text-[15px]"
+          aria-describedby={`title-${income.id}`}
+          disabled={disabled}
+          onClick={onConfirm}
+        >
+          Está certo
+        </Button>
+      </div>
+    </li>
   );
 }
 

@@ -86,6 +86,8 @@ function mockApi(
     if (extra[key]) return Promise.resolve(extra[key](init));
     if (key === "GET /api/purchases?status=pendente")
       return Promise.resolve(jsonResponse(200, items));
+    if (key === "GET /api/incomes?status=pendente")
+      return Promise.resolve(jsonResponse(200, []));
     if (key === "GET /api/groups")
       return Promise.resolve(jsonResponse(200, GROUPS));
     if (key === "GET /api/groups/g1")
@@ -516,4 +518,68 @@ describe("Pending: compra em andamento", () => {
       expect(screen.queryByText(/na fatura de/)).toBeNull();
     },
   );
+});
+
+describe("Pending: entradas", () => {
+  const SALARY = {
+    id: "e1",
+    description: "salário",
+    amount_cents: 300000,
+    received_on: "2026-11-10",
+    status: "pendente",
+    recurring_income_id: null,
+    year: null,
+    month: null,
+  };
+
+  it("soma as entradas na contagem e some ao confirmar", async () => {
+    const fn = mockApi([purchase("a")], {
+      "GET /api/incomes?status=pendente": () => jsonResponse(200, [SALARY]),
+      "PATCH /api/incomes/e1": () =>
+        jsonResponse(200, { ...SALARY, status: "conferido" }),
+    });
+    const onCountChange = vi.fn();
+    render(<Pending onCountChange={onCountChange} />);
+    expect(await screen.findByText("salário")).toBeInTheDocument();
+    expect(screen.getByText(/R\$\s*3\.000,00/)).toBeInTheDocument();
+    expect(onCountChange).toHaveBeenLastCalledWith(2);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Está certo",
+        description: "salário",
+      }),
+    );
+    await waitFor(() => expect(onCountChange).toHaveBeenLastCalledWith(1));
+    expect(screen.queryByText("salário")).not.toBeInTheDocument();
+    expect(patchBody(fn)).toEqual({ status: "conferido" });
+  });
+
+  it("Ajustar abre a edição, e conferir por lá tira da lista", async () => {
+    let pending = [SALARY];
+    mockApi([], {
+      "GET /api/incomes?status=pendente": () => jsonResponse(200, pending),
+      "PATCH /api/incomes/e1": () => {
+        pending = [];
+        return jsonResponse(200, { ...SALARY, status: "conferido" });
+      },
+    });
+    render(<Pending />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Ajustar salário" }),
+    );
+    expect(await screen.findByLabelText("Descrição")).toHaveValue("salário");
+    fireEvent.click(screen.getByRole("button", { name: "Conferir" }));
+    expect(await screen.findByText("Nada pra conferir.")).toBeInTheDocument();
+  });
+
+  it("se não confirmar, a entrada fica e o erro aparece nela", async () => {
+    mockApi([], {
+      "GET /api/incomes?status=pendente": () => jsonResponse(200, [SALARY]),
+      "PATCH /api/incomes/e1": () => jsonResponse(500, { detail: "Deu ruim" }),
+    });
+    render(<Pending />);
+    fireEvent.click(await screen.findByRole("button", { name: "Está certo" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Deu ruim");
+    expect(screen.getByText("salário")).toBeInTheDocument();
+  });
 });

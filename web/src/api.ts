@@ -899,6 +899,11 @@ export function unmarkIncomeReceived(
   );
 }
 
+/** As minhas entradas que faltam conferir. */
+export function listPendingIncomes(): Promise<Income[]> {
+  return apiFetch<Income[]>("/api/incomes?status=pendente");
+}
+
 export function createIncome(data: NewIncome): Promise<Income> {
   return apiFetch<Income>("/api/incomes", {
     method: "POST",

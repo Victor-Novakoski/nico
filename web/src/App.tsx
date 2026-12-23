@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   UnauthorizedError,
+  listPendingIncomes,
   listPurchases,
   logout,
   me,
@@ -102,9 +103,9 @@ export function App() {
   useEffect(() => {
     if (!loggedIn) return;
     let active = true;
-    listPurchases("pendente")
-      .then((list) => {
-        if (active) setPendingCount(list.length);
+    Promise.all([listPurchases("pendente"), listPendingIncomes()])
+      .then(([purchases, incomes]) => {
+        if (active) setPendingCount(purchases.length + incomes.length);
       })
       .catch(() => {});
     return () => {
@@ -317,6 +318,7 @@ export function App() {
               tabs={monthTabs}
               period={period}
               onPeriodChange={setPeriod}
+              onIncomeChanged={() => setCountVersion((v) => v + 1)}
             />
           )}
         </>

@@ -35,6 +35,7 @@ def new_recurring(client, **fields) -> dict:
 
 def test_requires_login(client):
     some = str(uuid.uuid4())
+    assert client.get(URL).status_code == 401
     assert client.post(URL, json={}).status_code == 401
     assert client.patch(f"{URL}/{some}", json={"status": "conferido"}).status_code == 401
     assert client.delete(f"{URL}/{some}").status_code == 401
@@ -331,3 +332,18 @@ def test_make_recurring_counts_the_month_once(logged_client):
     again = logged_client.post(url)
     assert (again.status_code, again.json()) == (200, made)
     assert len(logged_client.get(REC).json()) == 1
+
+
+def test_list_pending_until_confirmed(logged_client):
+    old = new_income(logged_client, received_on="2026-03-01")[1]["id"]
+    new = new_income(logged_client, received_on="2026-03-09")[1]["id"]
+    done = new_income(logged_client, status="conferido")[1]["id"]
+
+    def ids(query="?status=pendente"):
+        return [i["id"] for i in logged_client.get(URL + query).json()]
+
+    assert ids() == [new, old]
+    assert set(ids("")) == {new, old, done}
+    logged_client.patch(f"{URL}/{new}", json={"status": "conferido"})
+    assert ids() == [old]
+    assert logged_client.get(f"{URL}?status=outro").status_code == 422

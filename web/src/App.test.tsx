@@ -119,6 +119,7 @@ describe("App", () => {
       "/api/people": [{ id: "p1", name: "Ana" }],
       "/api/payment-methods": [method],
       "/api/purchases?status=pendente": [{ id: "c1" }],
+      "/api/incomes?status=pendente": [{ id: "e1" }],
       "/api/drafts/parse": { understood: true, drafts: [draft] },
       "/api/purchases": { id: "c2" },
     };
@@ -127,7 +128,7 @@ describe("App", () => {
       vi.fn((path: string) => Promise.resolve(jsonResponse(200, routes[path]))),
     );
     render(<App />);
-    expect(await screen.findByLabelText("1 pra conferir")).toBeInTheDocument();
+    expect(await screen.findByLabelText("2 pra conferir")).toBeInTheDocument();
     fireEvent.change(
       screen.getByLabelText("Conte o gasto ou a entrada do jeito que vier"),
       {
@@ -136,7 +137,7 @@ describe("App", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Montar lançamentos" }));
     fireEvent.click(await screen.findByRole("button", { name: "Salvar" }));
-    expect(await screen.findByLabelText("2 pra conferir")).toBeInTheDocument();
+    expect(await screen.findByLabelText("3 pra conferir")).toBeInTheDocument();
   });
 
   it("envia o guardado ao abrir e reconta os pendentes", async () => {
