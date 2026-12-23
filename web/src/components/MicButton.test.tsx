@@ -63,6 +63,37 @@ afterEach(() => {
 });
 
 describe("MicButton", () => {
+  it.each([null, "  "])(
+    "sem transcrição (%j) avisa e não mexe na tela",
+    async (transcript) => {
+      mockMic();
+      const reply = { understood: false, drafts: [], fallback: "form" };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() =>
+          Promise.resolve(
+            new Response(JSON.stringify({ ...reply, transcript }), {
+              status: 200,
+            }),
+          ),
+        ),
+      );
+      const onResult = vi.fn();
+      render(<MicButton onResult={onResult} />);
+      const btn = screen.getByRole("button", { name: "Segure para falar" });
+      await act(async () => {
+        fireEvent.pointerDown(btn);
+      });
+      await act(async () => {
+        fireEvent.pointerUp(btn);
+      });
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /não consegui transformar em texto/,
+      );
+      expect(onResult).not.toHaveBeenCalled();
+    },
+  );
+
   it("segura, solta e envia o áudio", async () => {
     mockMic();
     const fetchFn = mockFetch();
