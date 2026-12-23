@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { InvoiceCheck } from "@/components/InvoiceCheck";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { formatCents } from "@/lib/money";
@@ -38,6 +39,8 @@ export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
   // null = open (current) invoice
   const [period, setPeriod] = useState<Period | null>(target?.period ?? null);
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
+  // Sobe quando uma compra é lançada daqui, para buscar a fatura de novo.
+  const [version, setVersion] = useState(0);
 
   const targetCardId = target?.cardId;
 
@@ -84,7 +87,7 @@ export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
     return () => {
       active = false;
     };
-  }, [cardId, period]);
+  }, [cardId, period, version]);
 
   function changeCard(id: string) {
     setCardId(id);
@@ -96,6 +99,12 @@ export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
     if (!invoice) return;
     setPeriod(shiftPeriod({ year: invoice.year, month: invoice.month }, delta));
   }
+
+  // Falso enquanto o mês pedido ainda não chegou.
+  const showingAsked =
+    invoice !== null &&
+    (period === null ||
+      (period.year === invoice.year && period.month === invoice.month));
 
   const personName = (id: string) =>
     people.find((p) => p.id === id)?.name ?? "Pessoa removida";
@@ -224,6 +233,17 @@ export function Invoice({ target = null }: { target?: InvoiceTarget | null }) {
                 ))}
               </ul>
             </>
+          )}
+
+          {showingAsked && (
+            // A chave joga fora o resultado ao trocar de cartão ou de mês.
+            <InvoiceCheck
+              key={`${cardId}-${invoice.year}-${invoice.month}`}
+              cardId={cardId}
+              year={invoice.year}
+              month={invoice.month}
+              onLaunched={() => setVersion((v) => v + 1)}
+            />
           )}
         </section>
       )}

@@ -417,6 +417,53 @@ export function getInvoice(
   );
 }
 
+// Contrato da decisão 017.
+export type StatementLine = {
+  date: string;
+  description: string;
+  amount_cents: number;
+  installment_number: number;
+  installments: number;
+  // Data a usar ao lançar a linha.
+  purchase_date: string;
+};
+
+export type InvoiceCheckResult = {
+  statement_total_cents: number;
+  invoice_total_cents: number;
+  matched: {
+    line: StatementLine;
+    purchase_id: string;
+    description: string;
+    amount_cents: number;
+    exact: boolean;
+  }[];
+  missing: StatementLine[];
+  extra: {
+    purchase_id: string;
+    description: string;
+    purchase_date: string;
+    amount_cents: number;
+    installment_number: number;
+    installments: number;
+  }[];
+  credits: StatementLine[];
+};
+
+export function checkInvoice(
+  cardId: string,
+  year: number,
+  month: number,
+  file: File,
+): Promise<InvoiceCheckResult> {
+  const form = new FormData();
+  form.append("file", file);
+  return apiFetch<InvoiceCheckResult>(
+    `/api/payment-methods/${encodeURIComponent(cardId)}/invoices/${year}/${month}/check`,
+    { method: "POST", body: form },
+  );
+}
+
 export type CashItem = {
   purchase_id: string;
   description: string;
