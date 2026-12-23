@@ -263,15 +263,20 @@ def _only_a_method(text: str, aliases: dict[str, str]) -> str | None:
 def _parse_expenses(
     line: str, offset: int, aliases: dict[str, str], today: date
 ) -> list[Draft] | None:
-    pieces = split_segments(line)
+    pieces = [p for piece in split_segments(line) for p in _split_methods(*piece, aliases)]
     drafts = [_parse_segment(piece, aliases, today) for _, piece in pieces]
-    # "R$ 110 no cartão azul. R$ 17 estacionamento": o primeiro diz valor e meio, só falta o quê.
-    first = drafts[0]
-    first_ok = first and (
-        first.description or (first.card_id and _SAYS_CURRENCY_RE.search(pieces[0][1]))
+    # "R$ 110 no cartão azul. R$ 17 estacionamento": diz valor e meio, só falta o quê.
+    all_ok = all(
+        d
+        and (
+            d.description
+            or (d.card_id and _SAYS_CURRENCY_RE.search(piece))
+            or (d.card_id and d.installments > 1)
+            or (n > 0 and "amount_cents" in d.missing)
+        )
+        for n, (d, (_, piece)) in enumerate(zip(drafts, pieces, strict=True))
     )
-    others_ok = all(d and (d.description or "amount_cents" in d.missing) for d in drafts[1:])
-    if len(pieces) > 1 and not (first_ok and others_ok):
+    if len(pieces) > 1 and not all_ok:
         # "ontem, 70 de uber": antes da vírgula não há valor, então é um gasto só.
         if len(pieces) > 2 or _has_amount(pieces[0][1]):
             return None
@@ -286,6 +291,26 @@ def _parse_expenses(
     if len(drafts) > 1 and not _safe_together(drafts, aliases):
         return None
     return drafts
+
+
+def _split_methods(start: int, piece: str, aliases: dict[str, str]) -> list[tuple[int, str]]:
+    """Separa "200 no azul. Tênis em 4x de 50 no verde": dois meios, cada um com o seu valor,
+    são dois gastos, mesmo que o segundo não comece pelo valor."""
+    for join in _JOIN_RE.finditer(piece):
+        left, right = piece[: join.start()], piece[join.end() :]
+        one, other = _methods_in(left, aliases), _methods_in(right, aliases)
+        if one and other and not one & other and _has_amount(left) and _has_amount(right):
+            return [(start, left), *_split_methods(start + join.end(), right, aliases)]
+    return [(start, piece)]
+
+
+def _methods_in(piece: str, aliases: dict[str, str]) -> set[str]:
+    text = normalize(piece)
+    return {
+        card
+        for alias, card in aliases.items()
+        if normalize(alias) and re.search(rf"(?<!\w){re.escape(normalize(alias))}(?!\w)", text)
+    }
 
 
 def _has_amount(piece: str) -> bool:
@@ -325,12 +350,7 @@ def _safe_together(drafts: list[Draft], aliases: dict[str, str]) -> bool:
 
 
 def _names_method(piece: str, aliases: dict[str, str]) -> bool:
-    text = normalize(piece)
-    return any(
-        re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", text)
-        for alias in map(normalize, aliases)
-        if alias
-    )
+    return bool(_methods_in(piece, aliases))
 
 
 def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft | None:

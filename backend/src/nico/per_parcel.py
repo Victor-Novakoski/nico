@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from nico.money import parse_brl
 from nico.spelled import digit_goes_on_in_words, find_spelled, find_spelled_times
 
-_TIMES_RE = re.compile(r"(?<![\w.,/])(\d{1,2})(?:\s*x|\s+vezes)\b", re.IGNORECASE)
+_TIMES_RE = re.compile(r"(?<![\w.,/])(\d{1,2})(?:\s*x|\s+(?:vezes|parcelas))\b", re.IGNORECASE)
+# "4x50": a transcrição junta os dois. Sem jeito de parcela, pode ser medida ("foto 10x15").
+_TIGHT_RE = re.compile(r"(?<![\w.,/])(\d{1,2})(?P<x>x|\s+x\s+)(?=(?:r\$\s*)?\d)", re.IGNORECASE)
 # "sem juros" costuma vir no meio: "3x sem juros de 40".
 _OF_RE = re.compile(r"\s+(?:sem\s+juros\s+)?de\s+", re.IGNORECASE)
 _DIGITS_RE = re.compile(
@@ -22,7 +24,8 @@ _DIGITS_RE = re.compile(
     re.IGNORECASE,
 )
 _EACH_RE = re.compile(r"\s+cada(?:\s+uma)?\b", re.IGNORECASE)
-_EM_RE = re.compile(r"\bem\s+$", re.IGNORECASE)
+# O que vem antes e é do jeito de pagar: "em", "parcela de", "parcelado em".
+_EM_RE = re.compile(r"\b(?:(?:parcelad[oa]s?\s+)?em|parcelas?\s+(?:de|em))\s+$", re.IGNORECASE)
 # "3x de 12 e 50": o valor pode continuar depois do "e".
 _GOES_ON_RE = re.compile(r"\s+e\s+\d", re.IGNORECASE)
 
@@ -52,6 +55,7 @@ def find_per_parcel(text: str) -> PerParcel | None:
     times = [(int(m[1]), m.start(), m.end()) for m in _TIMES_RE.finditer(text)]
     times += [(t.count, t.start, t.end) for t in find_spelled_times(text, need_em=False)]
     found = [p for t in times if (p := _read(text, *t)) is not None]
+    found += [p for m in _TIGHT_RE.finditer(text) if (p := _read_tight(text, m)) is not None]
     if len(found) > 1:
         raise ValueError("mais de um valor de parcela")
     return found[0] if found else None
@@ -61,7 +65,22 @@ def _read(text: str, count: int, start: int, end: int) -> PerParcel | None:
     of = _OF_RE.match(text, end)
     if of is None:
         return None
-    at = of.end()
+    return _read_value(text, count, start, end, of.end())
+
+
+def _read_tight(text: str, match: re.Match[str]) -> PerParcel | None:
+    count, start, at = int(match[1]), match.start(), match.end()
+    value = _DIGITS_RE.match(text, at)
+    says_money = value and re.search(r"r\$|rea(?:l|is)", value.group(), re.IGNORECASE)
+    if says_money or not text[:start].strip() or _EM_RE.search(text[:start]):
+        return _read_value(text, count, start, match.start("x") + len(match["x"].rstrip()), at)
+    if match["x"].lower() != "x":  # "tênis 4 x 50": parcela ou medida?
+        raise ValueError("parcela em dúvida")
+    return None
+
+
+def _read_value(text: str, count: int, start: int, end: int, at: int) -> PerParcel | None:
+    """O valor que começa em `at`, depois de "N vezes" (de `start` a `end`)."""
     rest = text[at:]
     digits = _DIGITS_RE.match(rest)
     if digits:
@@ -81,6 +100,6 @@ def _read(text: str, count: int, start: int, end: int) -> PerParcel | None:
     if count < 1 or not cents:
         raise ValueError("parcela inválida")
     each = _EACH_RE.match(text, stop)
-    em = _EM_RE.search(text, 0, start)
+    em = _EM_RE.search(text[:start])
     span = (em.start() if em else start, each.end() if each else stop)
     return PerParcel(count, cents, (start, end), value, span)
