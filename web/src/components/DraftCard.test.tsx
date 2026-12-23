@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import {
@@ -519,5 +519,133 @@ describe("DraftCard categoria", () => {
       expect.objectContaining({ categoryId: null }),
       "conferido",
     );
+  });
+});
+
+describe("DraftCard entrada que repete", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 26, 12) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function mockIncome() {
+    return {
+      once: vi.spyOn(api, "createIncome").mockResolvedValue({} as api.Income),
+      create: vi
+        .spyOn(api, "createRecurringIncome")
+        .mockResolvedValue({ id: "r1" } as api.RecurringIncome),
+      update: vi
+        .spyOn(api, "updateRecurringIncome")
+        .mockResolvedValue({ id: "r1" } as api.RecurringIncome),
+      mark: vi
+        .spyOn(api, "markIncomeReceived")
+        .mockResolvedValue({} as api.Income),
+    };
+  }
+
+  function renderSalary(
+    values: Partial<DraftValues> = {},
+    props: Partial<React.ComponentProps<typeof Card>> = {},
+  ) {
+    render(
+      <DraftCard
+        initial={{
+          ...INITIAL,
+          description: "salário",
+          amount: "3000,00",
+          date: "2026-11-10",
+          kind: "entrada",
+          repeats: true,
+          day: "10",
+          ...values,
+        }}
+        methods={METHODS}
+        personId="p1"
+        groups={[]}
+        onSave={vi.fn(() => Promise.resolve())}
+        {...props}
+      />,
+    );
+  }
+  const save = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Conferido" }));
+
+  it("cadastra a renda fixa e marca o mês como recebido", async () => {
+    const calls = mockIncome();
+    renderSalary();
+    expect(
+      screen.getByText(/Entra como recebida em 10\/11/),
+    ).toBeInTheDocument();
+    save();
+    await screen.findByText(/Renda fixa salva, todo dia 10/);
+    expect(calls.create).toHaveBeenCalledWith({
+      name: "salário",
+      day: 10,
+      amount_cents: 300000,
+    });
+    expect(calls.mark).toHaveBeenCalledWith(
+      "r1",
+      2026,
+      11,
+      300000,
+      "2026-11-10",
+    );
+    expect(calls.once).not.toHaveBeenCalled();
+  });
+
+  it("o que ainda não caiu fica só previsto", async () => {
+    const calls = mockIncome();
+    renderSalary({ date: "2026-11-30", day: "30" });
+    expect(screen.getByText(/Fica prevista para 30\/11/)).toBeInTheDocument();
+    save();
+    await screen.findByText(/Renda fixa salva/);
+    expect(calls.create).toHaveBeenCalledOnce();
+    expect(calls.mark).not.toHaveBeenCalled();
+  });
+
+  it("desligado, salva só desta vez", async () => {
+    const calls = mockIncome();
+    renderSalary();
+    fireEvent.click(screen.getByRole("switch", { name: /Repete todo mês/ }));
+    save();
+    await screen.findByText(/Entrada salva como conferido/);
+    expect(calls.once).toHaveBeenCalledOnce();
+    expect(calls.create).not.toHaveBeenCalled();
+  });
+
+  it("entrada comum pode virar fixa, com o dia em que caiu", () => {
+    renderSalary({ repeats: false, day: "" });
+    fireEvent.click(screen.getByRole("switch", { name: /Repete todo mês/ }));
+    expect(screen.getByLabelText("Dia em que cai todo mês")).toHaveValue("10");
+  });
+
+  it("sem o dia, não salva e diz o que falta", async () => {
+    const calls = mockIncome();
+    renderSalary({ day: "" }, { missing: ["recurring_day"] });
+    expect(screen.getByText(/O dia útil muda/)).toBeInTheDocument();
+    save();
+    expect(await screen.findByRole("alert")).toHaveTextContent("de 1 a 31");
+    expect(calls.create).not.toHaveBeenCalled();
+  });
+
+  it("falhou ao marcar: tentar de novo não cadastra outra", async () => {
+    const calls = mockIncome();
+    calls.mark.mockRejectedValueOnce(new TypeError("rede"));
+    renderSalary();
+    save();
+    await screen.findByRole("alert");
+    save();
+    await screen.findByText(/Renda fixa salva/);
+    expect(calls.create).toHaveBeenCalledOnce();
+    expect(calls.mark).toHaveBeenCalledTimes(2);
+  });
+
+  it("gasto não oferece repetição", () => {
+    renderSalary({ kind: "gasto" });
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 });

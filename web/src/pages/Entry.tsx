@@ -187,6 +187,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
             methodId: "",
             date: today(),
             installments: "1",
+            kind: result.fallback_kind,
           },
         },
       ]);
@@ -210,6 +211,12 @@ export function Entry({ personId, onPendingSaved }: Props) {
             date: d.purchase_date,
             installments: String(d.installments),
             kind: d.kind,
+            repeats: d.recurring_day != null,
+            // O dia que muda ("quinto dia útil") quem escolhe é a pessoa.
+            day:
+              d.recurring_day == null || d.missing.includes("recurring_day")
+                ? ""
+                : String(d.recurring_day),
           },
         })),
       );

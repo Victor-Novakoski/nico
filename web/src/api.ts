@@ -275,12 +275,16 @@ export type Draft = {
   spans?: DraftSpan[];
   category_id?: string | null;
   kind?: "gasto" | "entrada";
+  // Só de entrada: o dia em que se repete todo mês; null é uma vez só.
+  recurring_day?: number | null;
 };
 
 export type ParseResult = {
   understood: boolean;
   drafts: Draft[];
   fallback?: string;
+  // Com `fallback`: o que o formulário deve abrir.
+  fallback_kind?: "gasto" | "entrada";
   origin?: string;
 };
 
