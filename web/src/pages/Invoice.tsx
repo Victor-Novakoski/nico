@@ -11,6 +11,7 @@ import {
   ROW_VALUE,
   SECTION_TITLE,
 } from "@/components/MonthParts";
+import { PurchaseSheet } from "@/components/PurchaseSheet";
 import { Select } from "@/components/ui/select";
 import { formatCents } from "@/lib/money";
 import { shiftPeriod, type Period } from "@/lib/period";
@@ -48,13 +49,18 @@ export type InvoiceTarget = { cardId: string; period: Period };
 
 export function Invoice({
   target = null,
+  personId = null,
   onPendingSaved,
+  onPurchaseChanged,
   tabs,
 }: {
   target?: InvoiceTarget | null;
+  personId?: string | null;
   onPendingSaved?: () => void;
+  onPurchaseChanged?: () => void;
   tabs?: ReactNode;
 }) {
+  const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [cards, setCards] = useState<PaymentMethod[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,7 +69,8 @@ export function Invoice({
   // null = open (current) invoice
   const [period, setPeriod] = useState<Period | null>(target?.period ?? null);
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
-  // Sobe quando uma compra é lançada daqui, para buscar a fatura de novo.
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Sobe quando uma compra é lançada, mudada ou apagada daqui, para buscar a fatura de novo.
   const [version, setVersion] = useState(0);
 
   const targetCardId = target?.cardId;
@@ -71,9 +78,10 @@ export function Invoice({
   useEffect(() => {
     let active = true;
     Promise.all([listPaymentMethods(), listPeople()])
-      .then(([methods, ppl]) => {
+      .then(([all, ppl]) => {
         if (!active) return;
-        const credit = methods.filter((m) => m.kind === "credito");
+        const credit = all.filter((m) => m.kind === "credito");
+        setMethods(all);
         setCards(credit);
         setPeople(ppl);
         const wanted = credit.find((c) => c.id === targetCardId);
@@ -204,31 +212,37 @@ export function Invoice({
           ) : (
             <div>
               <h3 className={SECTION_TITLE}>Lançamentos</h3>
+              <p className="-mt-1 mb-1 text-[13px] text-muted-foreground">
+                Toque num gasto para editar ou apagar.
+              </p>
               <ul className="m-0 list-none p-0">
                 {invoice.items.map((item) => (
-                  <li
-                    key={`${item.purchase_id}-${item.installment_number}`}
-                    className={LIST_ROW}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="m-0 text-[15px] break-words">
-                        {item.description}
-                      </p>
-                      <p className="m-0 text-xs text-muted-foreground">
-                        {formatDayMonth(item.purchase_date)}
-                        {item.installments > 1 &&
-                          ` · parcela ${item.installment_number}/${item.installments}`}
-                      </p>
-                    </div>
-                    {item.installments > 1 && (
-                      <Dots
-                        done={item.installment_number}
-                        total={item.installments}
-                      />
-                    )}
-                    <span className={ROW_VALUE}>
-                      {formatCents(item.amount_cents)}
-                    </span>
+                  <li key={`${item.purchase_id}-${item.installment_number}`}>
+                    <button
+                      type="button"
+                      className={`${LIST_ROW} w-full text-left`}
+                      onClick={() => setOpenId(item.purchase_id)}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[15px] break-words">
+                          {item.description}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {formatDayMonth(item.purchase_date)}
+                          {item.installments > 1 &&
+                            ` · parcela ${item.installment_number}/${item.installments}`}
+                        </span>
+                      </span>
+                      {item.installments > 1 && (
+                        <Dots
+                          done={item.installment_number}
+                          total={item.installments}
+                        />
+                      )}
+                      <span className={ROW_VALUE}>
+                        {formatCents(item.amount_cents)}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -258,6 +272,16 @@ export function Invoice({
           )}
         </section>
       )}
+      <PurchaseSheet
+        purchaseId={openId}
+        personId={personId}
+        methods={methods}
+        onClose={() => setOpenId(null)}
+        onChanged={() => {
+          setVersion((v) => v + 1);
+          onPurchaseChanged?.();
+        }}
+      />
     </main>
   );
 }

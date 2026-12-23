@@ -8,6 +8,7 @@ import {
   ROW_VALUE,
   SECTION_TITLE,
 } from "@/components/MonthParts";
+import { PurchaseSheet } from "@/components/PurchaseSheet";
 import {
   ApiError,
   getCashMonth,
@@ -31,7 +32,15 @@ function shortDate(isoDate: string): string {
   return `${day}/${month}`;
 }
 
-export function CashMonth({ tabs }: { tabs?: ReactNode }) {
+export function CashMonth({
+  personId = null,
+  onPurchaseChanged,
+  tabs,
+}: {
+  personId?: string | null;
+  onPurchaseChanged?: () => void;
+  tabs?: ReactNode;
+}) {
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -41,6 +50,9 @@ export function CashMonth({ tabs }: { tabs?: ReactNode }) {
   const [methods, setMethods] = useState<PaymentMethod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Sobe quando um gasto é mudado ou apagado daqui, para buscar o mês de novo.
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -75,7 +87,7 @@ export function CashMonth({ tabs }: { tabs?: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [year, month]);
+  }, [year, month, version]);
 
   function shiftMonth(delta: number) {
     // Índice contínuo de meses: dezembro + 1 vira janeiro do ano seguinte.
@@ -116,6 +128,11 @@ export function CashMonth({ tabs }: { tabs?: ReactNode }) {
           <PeopleBar perPerson={cash.per_person} personName={personName} />
           <section>
             <h3 className={SECTION_TITLE}>Lançamentos</h3>
+            {cash.items.length > 0 && (
+              <p className="-mt-1 mb-1 text-[13px] text-muted-foreground">
+                Toque num gasto para editar ou apagar.
+              </p>
+            )}
             {cash.items.length === 0 ? (
               <p className="m-0 text-muted-foreground">
                 Nenhum gasto à vista neste mês.
@@ -123,19 +140,25 @@ export function CashMonth({ tabs }: { tabs?: ReactNode }) {
             ) : (
               <ul aria-label="Gastos à vista" className="m-0 list-none p-0">
                 {cash.items.map((item) => (
-                  <li key={item.purchase_id} className={LIST_ROW}>
-                    <div className="min-w-0 flex-1">
-                      <p className="m-0 text-[15px] break-words">
-                        {item.description}
-                      </p>
-                      <p className="m-0 text-xs text-muted-foreground">
-                        {shortDate(item.purchase_date)} ·{" "}
-                        {methodName(item.payment_method_id)}
-                      </p>
-                    </div>
-                    <span className={ROW_VALUE}>
-                      {formatCents(item.amount_cents)}
-                    </span>
+                  <li key={item.purchase_id}>
+                    <button
+                      type="button"
+                      className={`${LIST_ROW} w-full text-left`}
+                      onClick={() => setOpenId(item.purchase_id)}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[15px] break-words">
+                          {item.description}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {shortDate(item.purchase_date)} ·{" "}
+                          {methodName(item.payment_method_id)}
+                        </span>
+                      </span>
+                      <span className={ROW_VALUE}>
+                        {formatCents(item.amount_cents)}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -150,6 +173,16 @@ export function CashMonth({ tabs }: { tabs?: ReactNode }) {
           )}
         </>
       ) : null}
+      <PurchaseSheet
+        purchaseId={openId}
+        personId={personId}
+        methods={methods}
+        onClose={() => setOpenId(null)}
+        onChanged={() => {
+          setVersion((v) => v + 1);
+          onPurchaseChanged?.();
+        }}
+      />
     </main>
   );
 }
