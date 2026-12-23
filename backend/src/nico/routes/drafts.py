@@ -97,6 +97,8 @@ class DraftOut(BaseModel):
     # Só de entrada: o dia em que se repete todo mês; nulo é uma vez só.
     recurring_day: int | None = None
     missing: list[str]
+    # A frase diz que se repete: a tela só avisa, nada é criado.
+    looks_recurring: bool = False
     # Campo -> "frase" (veio do texto) ou "padrao" (as regras assumiram o valor).
     # Campo sem valor (descrição vazia, meio não reconhecido, sem principal) não aparece.
     sources: dict[str, str]
@@ -429,6 +431,7 @@ def _parse_text(
             installments=installments,
             first_installment=draft.first_installment if ongoing else None,
             missing=missing,
+            looks_recurring=draft.looks_recurring,
             sources=sources,
         )
         out.spans = _find_spans(segment, draft.offset, out, aliases)

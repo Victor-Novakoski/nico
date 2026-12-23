@@ -85,6 +85,7 @@ type Props = {
   // Campos que o parser não achou (nomes do backend) e quem leu a frase
   // ("rules" ou o nome do provedor de IA).
   missing?: string[];
+  looksRecurring?: boolean;
   origin?: string;
   methods: PaymentMethod[];
   personId: string | null;
@@ -186,6 +187,7 @@ export function DraftCard({
   initial,
   sources,
   missing = [],
+  looksRecurring = false,
   origin,
   methods,
   personId,
@@ -237,9 +239,13 @@ export function DraftCard({
     current: currentRef,
   };
   const firstMissing = missingFields[0];
+  // A frase falou em dividir, e quem escolhe com quem é a pessoa.
+  const saidShare = missing.includes("shares");
   // O meio dá para escolher no cartão curto; o resto pede o formulário.
   const [open, setOpen] = useState(
-    initial.amount === "" || missingFields.some((f) => f !== "method"),
+    initial.amount === "" ||
+      saidShare ||
+      missingFields.some((f) => f !== "method"),
   );
   useEffect(() => {
     if (open && firstMissing) fieldRefs[firstMissing].current?.focus();
@@ -493,6 +499,12 @@ export function DraftCard({
     />
   );
 
+  const recurringNote = !isIncome && looksRecurring && (
+    <small className="text-muted-foreground">
+      Parece conta fixa. Para repetir todo mês, cadastre em Mais › Contas fixas.
+    </small>
+  );
+
   if (!open) {
     return (
       <li
@@ -563,6 +575,7 @@ export function DraftCard({
           <small className="text-aviso">{NO_METHOD_HINT}</small>
         )}
         {repeat}
+        {recurringNote}
         {guessed && <small className="text-aviso">{AI_HINT}</small>}
         {error && (
           <p role="alert" className="m-0 text-sm text-destructive">
@@ -697,6 +710,13 @@ export function DraftCard({
           doubt={isMissing("current")}
         />
       )}
+      {!isIncome && saidShare && !pickedScope?.groupId && (
+        <p className="m-0 text-sm text-aviso">
+          {groups.length > 0
+            ? "Você falou em dividir: escolha com quem."
+            : "Você falou em dividir. Para dividir, crie um grupo em Mais › Grupos."}
+        </p>
+      )}
       {!isIncome && (
         <ScopePicker groups={groups} value={scope} onChange={changeScope} />
       )}
@@ -715,6 +735,7 @@ export function DraftCard({
         pickedScope === null &&
         groups.length > 0 &&
         hint("person_id")}
+      {recurringNote}
       {error && (
         <p role="alert" className="m-0 text-destructive">
           {error}

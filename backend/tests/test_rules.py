@@ -227,3 +227,79 @@ def test_several_expenses_in_doubt_returns_none(text):
 @pytest.mark.parametrize("text", ["pão doze e 50 no mercado", "doze reais e 50 de pão"])
 def test_digits_that_finish_a_spelled_amount_are_not_the_amount(text):
     assert parse_simple(text, {}, date(2026, 12, 22)) is None
+
+
+@pytest.mark.parametrize(
+    "text, description",
+    [
+        ("100 tênis roxinho 3x sem juros", "tênis"),
+        ("100 tênis sem juros roxinho", "tênis"),
+        ("500 sofá à vista", "sofá"),
+        ("500 sofá a vista no débito", "sofá"),
+        ("500 sofá a vista no pix", "sofá no pix"),
+        ("30 ingresso para a vista chinesa", "ingresso para a vista chinesa"),
+        ("80 telefone fixo", "telefone fixo"),
+    ],
+)
+def test_payment_words_leave_the_description(text, description):
+    draft = one(text)
+    assert (draft.description, draft.looks_recurring) == (description, False)
+
+
+def test_per_parcel_with_no_interest_is_still_read():
+    draft = one("tênis 3x sem juros de 40 roxinho")
+    assert (draft.description, draft.amount_cents, draft.installments) == ("tênis", 12000, 3)
+
+
+@pytest.mark.parametrize(
+    "text, description",
+    [
+        ("Netflix 40 por mês", "Netflix"),
+        ("40 Netflix todo mês no roxinho", "Netflix"),
+        ("90 academia todos os meses", "academia"),
+        ("50 plano mensal", "plano"),
+        ("90 academia mensalidade fixa", "academia"),
+        ("1200 aluguel fixo", "aluguel"),
+        ("aluguel 1200 fixo no débito", "aluguel"),
+        ("90 fixo de academia", "academia"),
+        ("internet fixa 100 roxinho", "internet"),
+        ("300 mensalidade da escola", "mensalidade da escola"),
+    ],
+)
+def test_monthly_words_mark_the_draft(text, description):
+    draft = one(text)
+    assert (draft.description, draft.looks_recurring) == (description, True)
+
+
+def test_every_day_of_month_keeps_the_date_and_marks():
+    draft = one("90 academia todo dia 10")
+    assert (draft.description, draft.looks_recurring) == ("academia", True)
+    assert draft.purchase_date == date(2026, 11, 10)
+    assert one("90 academia todo dia 10 do mês").description == "academia"
+
+
+def test_installments_are_not_a_recurring_bill():
+    draft = one("sofá 10x de 50 por mês roxinho")
+    assert (draft.description, draft.looks_recurring) == ("sofá", False)
+
+
+@pytest.mark.parametrize(
+    "text, description",
+    [
+        ("120 mercado dividido com a Fulana", "mercado"),
+        ("120 mercado, dividir com o Beltrano", "mercado"),
+        ("120 no mercado, metade é do Beltrano", "mercado"),
+        ("120 mercado metade com Fulana", "mercado"),
+        ("120 mercado rachado com Fulana e Beltrano", "mercado"),
+        ("120 pizza dividida com minha irmã no roxinho", "pizza"),
+    ],
+)
+def test_split_is_left_for_the_person(text, description):
+    draft = one(text)
+    assert (draft.description, draft.amount_cents) == (description, 12000)
+    assert "shares" in draft.missing
+
+
+def test_divided_in_parcels_is_not_a_split():
+    draft = one("150 sofá dividido em 3x roxinho")
+    assert (draft.description, draft.installments, draft.missing) == ("sofá", 3, [])
