@@ -184,6 +184,30 @@ describe("Entry", () => {
     expect(screen.getByText("Assumido pelo app, confira.")).toBeInTheDocument();
   });
 
+  it("avisa o que ficou de fora e some ao mudar a frase", async () => {
+    mockApi({
+      understood: true,
+      drafts: [DRAFT],
+      left_out: ["20 de bala", "5 de chiclete"],
+    });
+    await typeAndParse("120 no mercado, 20 de bala e 5 de chiclete");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      'Ficou de fora: "20 de bala", "5 de chiclete". Lance à parte ou mude a frase.',
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Mudar a frase" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sem nada de fora não mostra aviso", async () => {
+    mockApi({ understood: true, drafts: [DRAFT], left_out: [] });
+    await typeAndParse("120 no mercado");
+
+    await screen.findByRole("button", { name: "Mudar a frase" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("valor que não deu para ler abre o cartão com o campo vazio", async () => {
     mockApi({
       understood: true,
