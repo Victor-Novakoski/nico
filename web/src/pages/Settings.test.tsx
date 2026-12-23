@@ -120,4 +120,52 @@ describe("Settings", () => {
     );
     expect(screen.queryByText("Salvo.")).toBeNull();
   });
+
+  it("liga a IA mandando só ai_enabled e diz o que é enviado", async () => {
+    const fn = mockApi(
+      { default_method_id: "m1", ai_enabled: false },
+      {
+        "PATCH /api/me/settings": () =>
+          jsonResponse(200, { default_method_id: "m1", ai_enabled: true }),
+      },
+    );
+    render(<Settings />);
+    const toggle = await screen.findByRole("switch", { name: "Usar IA" });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/recebe o áudio e as frases/);
+    fireEvent.click(toggle);
+    expect(await screen.findByText("Salvo.")).toBeInTheDocument();
+    expect(patchBody(fn)).toEqual({ ai_enabled: true });
+    expect(toggle).toBeChecked();
+  });
+
+  it("desliga a IA", async () => {
+    const fn = mockApi(
+      { default_method_id: null, ai_enabled: true },
+      {
+        "PATCH /api/me/settings": () =>
+          jsonResponse(200, { default_method_id: null, ai_enabled: false }),
+      },
+    );
+    render(<Settings />);
+    const toggle = await screen.findByRole("switch", { name: "Usar IA" });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(patchBody(fn)).toEqual({ ai_enabled: false });
+  });
+
+  it("se a API recusa, a chave continua como estava", async () => {
+    mockApi(
+      { default_method_id: null, ai_enabled: false },
+      {
+        "PATCH /api/me/settings": () =>
+          jsonResponse(500, { detail: "Deu ruim" }),
+      },
+    );
+    render(<Settings />);
+    const toggle = await screen.findByRole("switch", { name: "Usar IA" });
+    fireEvent.click(toggle);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Deu ruim");
+    expect(toggle).not.toBeChecked();
+  });
 });
