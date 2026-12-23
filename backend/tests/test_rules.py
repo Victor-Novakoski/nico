@@ -128,8 +128,6 @@ def test_spelled_amount_with_relative_date():
         "cinquenta reais de pizza dia dez",
         "sofá cem reais 2x em três vezes",
         "sofá cem reais em três vezes em três vezes",
-        "sofá em três vezes de cem reais",
-        "sofá 3x de cem reais",
         "cem reais parcela 2/3",
         "cinquenta reais vezes dois",
         "três vezes dez reais",

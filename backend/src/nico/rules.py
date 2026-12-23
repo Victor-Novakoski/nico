@@ -15,6 +15,7 @@ from datetime import date
 from nico.aliases import match_card, normalize
 from nico.dates import MONTH_NAME_RE, parse_date_pt
 from nico.money import parse_brl
+from nico.per_parcel import find_per_parcel
 from nico.spelled import (
     digit_goes_on_in_words,
     find_spelled,
@@ -23,7 +24,7 @@ from nico.spelled import (
 )
 
 # "3x" ou "em 3 vezes" (como a transcrição escreve a fala). Sem o "em", "2 vezes" pode ser conta;
-# "em 3 vezes de 40" fala do valor da parcela.
+# "em 3 vezes de 40" fala do valor da parcela (ver `per_parcel`).
 INSTALLMENT_RE = re.compile(
     r"\b(\d{1,2})(?:\s*x\b|(?:(?<=\bem \d)|(?<=\bem \d\d))\s+vezes\b(?!\s+de\b))",
     re.IGNORECASE,
@@ -32,8 +33,6 @@ _PARCEL_RE = re.compile(r"\bparcela\s+(\d{1,2})\s*/\s*(\d{1,2})(?![\d/])", re.IG
 _SLASH_RE = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(?:\d{4}|\d{2}))?(?![\d/])")
 _WORD_DATE_RE = re.compile(r"\b(?:hoje|ontem|anteontem)\b", re.IGNORECASE)
 _DAY_RE = re.compile(r"\bdia\s+\d{1,2}\b", re.IGNORECASE)
-# "3x de vinte": o valor pode ser o da parcela, não o total.
-_PER_PARCEL_RE = re.compile(r"(?:\d\s*x|\bvezes)\s+de\b", re.IGNORECASE)
 _LOOSE_TIMES_RE = re.compile(r"\bvezes\b", re.IGNORECASE)
 _TRAILING_EM_RE = re.compile(r"\bem\s+$", re.IGNORECASE)
 _MONEY_RE = re.compile(r"^(?:r\$)?\d[\d.]*(?:,\d+)?$", re.IGNORECASE)
@@ -341,8 +340,20 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
     if glued and (glued > 1 or _has_amount(rest)):
         return None
 
+    # "3x de 40": o valor é o da parcela, e o código acha o total.
+    try:
+        parcel = find_per_parcel(rest)
+    except ValueError:
+        return None
+    if parcel:
+        installments = parcel.count
+        # A vírgula não deixa juntar num valor só o que veio antes e depois.
+        rest = f"{rest[: parcel.span[0]]} , {rest[parcel.span[1] :]}"
+
     times = INSTALLMENT_RE.findall(rest)
     spelled_times = find_spelled_times(rest)
+    if parcel and (times or spelled_times or _LOOSE_TIMES_RE.search(rest)):
+        return None
     if len(times) + len(spelled_times) > 1:
         return None
     if times:
@@ -416,16 +427,19 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         amount_cents = 0
     elif amount_cents is None:
         # Sem valor em algarismos: tenta o valor por extenso.
-        if (
-            (installments > 1 and _PER_PARCEL_RE.search(segment))
-            or _LOOSE_TIMES_RE.search(spelled_text)  # "cinquenta reais vezes dois"
-            or (not date_hits and has_spelled_day(spelled_text))
+        if _LOOSE_TIMES_RE.search(spelled_text) or (  # "cinquenta reais vezes dois"
+            not date_hits and has_spelled_day(spelled_text)
         ):
             return None
         spelled = _spelled_amount(spelled_text)
-        if spelled is None:
+        if spelled is not None:
+            amount_cents, description_tokens = spelled
+        elif parcel is None or find_spelled(spelled_text):
             return None
-        amount_cents, description_tokens = spelled
+        else:
+            amount_cents = parcel.total_cents
+    if parcel and not parcel.matches(amount_cents):
+        return None  # "100 em 3x de 40": qual dos dois está certo?
     if not amount_cents and not glued:
         return None
 
@@ -436,7 +450,8 @@ def _parse_segment(segment: str, aliases: dict[str, str], today: date) -> Draft 
         description_tokens.pop(0)
     while description_tokens and normalize(description_tokens[-1]) in FILLERS | {""}:
         description_tokens.pop()
-    description = " ".join(description_tokens).strip(_EDGE_CHARS + " ")
+    # A vírgula solta é a que ficou no lugar de "3x de 40".
+    description = " ".join(t for t in description_tokens if t != ",").strip(_EDGE_CHARS + " ")
 
     missing = ["amount_cents", "installments"] if glued else []
     if not description:
