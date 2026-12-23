@@ -162,6 +162,8 @@ def test_find(text, expected):
         "15 reais e cinquenta centavos",
         "doze reais e 50",
         "doze reais e dois cafés",
+        "doze reais e pouco",
+        "almoço às doze e quinze",
     ],
 )
 def test_find_nothing(text):

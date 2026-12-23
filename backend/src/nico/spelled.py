@@ -95,6 +95,9 @@ _MONTHS = {
     "dezembro",
 }
 
+# "doze reais e pouco": o valor é outro, maior.
+_VAGUE = {"pouco", "poucos", "tanto", "tantos", "alguma", "quebrados"}
+
 # Número em algarismos ou palavra (com acento composto ou decomposto).
 _TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*|(?:[^\W\d_]|[\u0300-\u036f])+")
 
@@ -299,11 +302,20 @@ def _followed_well(text: str, tokens: list[_Token], last: int) -> bool:
 
 
 def _never_amount(tokens: list[_Token], first: int, last: int) -> bool:
-    """Dia do mês ou número de vezes."""
-    if first and tokens[first - 1].word == "dia":
+    """Dia do mês, número de vezes, hora, ou valor incerto."""
+    before = [t.word for t in tokens[max(first - 2, 0) : first]]
+    if before[-1:] == ["dia"]:
+        return True
+    # "dois ou três reais": não dá para saber qual.
+    if before[-1:] == ["ou"] and len(before) == 2 and tokens[first - 2].kind != "other":
+        return True
+    # "às doze e quinze" é hora.
+    if before[-1:] == ["as"] and all(t.kind != "money" for t in tokens[first : last + 1]):
         return True
     following = [t.word for t in tokens[last + 1 : last + 3]]
     if following[:1] in (["vezes"], ["x"]):
+        return True
+    if following[:1] == ["e"] and following[1:] and following[1] in _VAGUE:
         return True
     return len(following) == 2 and following[0] == "de" and following[1] in _MONTHS
 
@@ -346,3 +358,21 @@ def find_spelled_times(text: str) -> list[SpelledTimes]:
         if count is not None:
             found.append(SpelledTimes(count, tokens[first].start, tokens[last + 1].end))
     return found
+
+
+def has_spelled_day(text: str) -> bool:
+    """ "dia dez": um dia do mês que o leitor de datas não entende."""
+    tokens = _tokens(text)
+    return any(
+        a.word == "dia" and b.kind == "num" for a, b in zip(tokens, tokens[1:], strict=False)
+    )
+
+
+def digit_goes_on_in_words(text: str) -> bool:
+    """ "12 e cinquenta": o algarismo é só o começo do valor."""
+    tokens = _tokens(text)
+    for first, last in _runs(text, tokens):
+        kinds = [t.kind for t in tokens[first : last + 1] if t.kind != "money"]
+        if ("digit", "e", "num") in zip(kinds, kinds[1:], kinds[2:], strict=False):
+            return True
+    return False

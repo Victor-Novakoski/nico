@@ -55,3 +55,22 @@ def test_day_of_month():
 )
 def test_not_income_or_ambiguous_returns_none(text):
     assert parse_income(text, TODAY) is None
+
+
+def test_spelled_amount():
+    assert parse_income("recebi duzentos reais do cliente no pix", TODAY) == ParsedIncome(
+        "cliente", 20000, TODAY
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "recebi 12 e cinquenta do cliente",
+        "recebi cem reais e ganhei vinte reais",
+        "recebi cem reais dia dez",
+        "recebi dois presentes",
+    ],
+)
+def test_spelled_in_doubt_returns_none(text):
+    assert parse_income(text, TODAY) is None
