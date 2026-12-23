@@ -121,3 +121,34 @@ def test_card_machine_prefix_is_not_underlined(logged_client, use_ai):
     text = "paguei na PAG*Padaria Sol 35 reais"
     [draft] = parse(logged_client, text)["drafts"]
     assert texts(text, draft) == {"amount_cents": "35", "description": "Padaria Sol"}
+
+
+def test_spelled_amount_and_installments_are_underlined(logged_client, use_ai):
+    create_card(logged_client, "Cartão Azul", "azul")
+    text = "Vinte de pão no azul; cento e vinte no mercado no azul em três vezes"
+    bread, market = parse(logged_client, text)["drafts"]
+    assert texts(text, bread) == {
+        "amount_cents": "Vinte",
+        "description": "pão",
+        "method_id": "azul",
+    }
+    assert texts(text, market) == {
+        "amount_cents": "cento e vinte",
+        "description": "mercado",
+        "method_id": "azul",
+        "installments": "três vezes",
+    }
+    assert market["installments"] == 3
+    assert market["sources"]["installments"] == "frase"
+    assert bread["sources"]["installments"] == "padrao"
+
+    logged_client.patch("/api/me/settings", json={"ai_enabled": True})
+    items = [
+        ExtractedItem(description="mercado", amount_text="cento e vinte", method="azul"),
+        ExtractedItem(description="padaria", amount_text="quinze reais"),
+    ]
+    use_ai(Extraction(items=items))
+    text = "cento e vinte no mercado no azul e quinze reais na padaria"
+    market, bakery = parse(logged_client, text)["drafts"]
+    assert texts(text, market)["amount_cents"] == "cento e vinte"
+    assert texts(text, bakery)["amount_cents"] == "quinze reais"

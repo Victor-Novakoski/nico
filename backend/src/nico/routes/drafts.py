@@ -29,6 +29,7 @@ from nico.db import Conn
 from nico.merchants import clean_merchant
 from nico.money import parse_brl
 from nico.routes import categories as categories_route
+from nico.spelled import find_spelled, find_spelled_times
 from nico.text import check_text
 
 logger = logging.getLogger(__name__)
@@ -206,6 +207,19 @@ def _find_amount(segment: str, amount_cents: int) -> tuple[int, int] | None:
                 return found.span()
         except ValueError:
             continue
+    for spelled in find_spelled(segment):
+        if spelled.cents == amount_cents:
+            return spelled.start, spelled.end
+    return None
+
+
+def _find_times(segment: str) -> tuple[int, int] | None:
+    """Onde a frase diz as parcelas: "3x" ou "três vezes" (depois de "em")."""
+    match = _INSTALLMENT_RE.search(segment)
+    if match:
+        return match.span()
+    for spelled in find_spelled_times(segment):
+        return spelled.start, spelled.end
     return None
 
 
@@ -229,8 +243,7 @@ def _find_spans(
     if sources.get("method_id") not in (None, "padrao") and draft.method_id:
         found["method_id"] = _find_alias(segment, aliases, draft.method_id)
     if sources.get("installments") not in (None, "padrao") and draft.installments > 1:
-        match = _INSTALLMENT_RE.search(segment)
-        found["installments"] = match.span() if match else None
+        found["installments"] = _find_times(segment)
     return [
         SpanOut(field=f, start=offset + a, end=offset + b)
         for f, p in found.items()
@@ -351,7 +364,7 @@ def _parse_text(
             sources["method_id"] = "padrao" if from_default else "frase"
         sources["person_id"] = "padrao"
         sources["purchase_date"] = "frase" if _date_in_text(segment, today) else "padrao"
-        has_times = bool(_INSTALLMENT_RE.search(segment))
+        has_times = _find_times(segment) is not None
         sources["installments"] = "frase" if has_times and installments > 1 else "padrao"
         out = DraftOut(
             description=clean_merchant(draft.description),
