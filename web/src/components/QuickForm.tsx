@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -7,6 +8,7 @@ import {
   getSettings,
   type Category,
   type GroupDetail,
+  type NewPurchase,
   type PaymentMethod,
   type PurchaseStatus,
 } from "../api";
@@ -32,12 +34,22 @@ import {
   type Scope,
 } from "./ScopePicker";
 
+export type QuickSaveInput = SaveInput & {
+  firstInstallment?: number;
+  amountIs?: NewPurchase["amount_is"];
+};
+
+type AmountIs = NonNullable<NewPurchase["amount_is"]>;
+
 type Props = {
   personId: string | null;
   methods: PaymentMethod[];
   groups: GroupDetail[];
   categories?: Category[];
-  onSave: (input: SaveInput, status: PurchaseStatus) => Promise<SaveResult>;
+  onSave: (
+    input: QuickSaveInput,
+    status: PurchaseStatus,
+  ) => Promise<SaveResult>;
 };
 
 type Remembered = { methodId: string };
@@ -95,6 +107,9 @@ export function QuickForm({
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [installments, setInstallments] = useState("1");
+  const [ongoing, setOngoing] = useState(false);
+  const [current, setCurrent] = useState("2");
+  const [amountIs, setAmountIs] = useState<AmountIs>("parcela");
   const [date, setDate] = useState(today);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +167,17 @@ export function QuickForm({
 
   const method = methods.find((m) => m.id === methodId);
   const isCredit = method?.kind === "credito";
+  const count = Number(installments);
+  const canBeOngoing = isCredit && Number.isInteger(count) && count >= 2;
+  const isOngoing = canBeOngoing && ongoing;
+  const first = Number(current);
+  const validFirst = Number.isInteger(first) && first >= 2 && first <= count;
+
+  function resetOngoing() {
+    setOngoing(false);
+    setCurrent("2");
+    setAmountIs("parcela");
+  }
 
   async function save(status: PurchaseStatus) {
     if (busy.current) return;
@@ -177,6 +203,14 @@ export function QuickForm({
       setError(`Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`);
       return;
     }
+    if (isOngoing && !validFirst) {
+      setError(
+        count === 2
+          ? "A parcela atual deve ser 2."
+          : `A parcela atual vai de 2 a ${count}.`,
+      );
+      return;
+    }
     if (scope.groupId && scope.shares.length === 0) {
       setError(null); // O seletor já mostra "Marque quem participa."
       return;
@@ -196,6 +230,7 @@ export function QuickForm({
           installments: isCredit ? parcels : 1,
           scope,
           categoryId,
+          ...(isOngoing ? { firstInstallment: first, amountIs } : {}),
         },
         status,
       );
@@ -207,12 +242,13 @@ export function QuickForm({
         group ? { groupId: group.id, shares: equalShares(group) } : PERSONAL,
       );
       setMessage(
-        `${result === "stored" ? `${STORED_MESSAGE} Vai` : "Salvo"} como ${status}: ${desc} (${formatCents(totalCents)})${group ? ` em ${group.name}` : ""}`,
+        `${result === "stored" ? `${STORED_MESSAGE} Vai` : "Salvo"} como ${status}: ${desc} (${formatCents(totalCents)}${isOngoing && amountIs === "parcela" ? " por parcela" : ""})${group ? ` em ${group.name}` : ""}`,
       );
       setCategoryId(null);
       setAmount("");
       setDescription("");
       setInstallments("1");
+      resetOngoing();
       setDate(today());
       amountRef.current?.focus();
     } catch (err) {
@@ -253,7 +289,11 @@ export function QuickForm({
         Meio de pagamento
         <Select
           value={methodId}
-          onChange={(e) => setPickedMethod(e.target.value)}
+          onChange={(e) => {
+            setPickedMethod(e.target.value);
+            const next = methods.find((m) => m.id === e.target.value);
+            if (next?.kind !== "credito") resetOngoing();
+          }}
         >
           <option value="">Escolha…</option>
           {methods.map((m) => (
@@ -272,8 +312,53 @@ export function QuickForm({
             max={MAX_INSTALLMENTS}
             value={installments}
             onChange={(e) => setInstallments(e.target.value)}
+            // Só ao sair do campo: digitar "12" passa por "1".
+            onBlur={() => {
+              if (!canBeOngoing) resetOngoing();
+            }}
           />
         </label>
+      )}
+      {canBeOngoing && (
+        <label className="flex min-h-11 items-center gap-3 font-semibold">
+          <Checkbox
+            checked={ongoing}
+            onCheckedChange={(v) => setOngoing(v === true)}
+          />
+          Já está em andamento
+        </label>
+      )}
+      {isOngoing && (
+        <>
+          <label className="flex flex-col gap-2 font-semibold">
+            Parcela atual
+            <Input
+              type="number"
+              min={2}
+              max={count}
+              value={current}
+              onChange={(e) => setCurrent(e.target.value)}
+            />
+          </label>
+          <label className="flex flex-col gap-2 font-semibold">
+            O valor é
+            <Select
+              value={amountIs}
+              onChange={(e) => setAmountIs(e.target.value as AmountIs)}
+            >
+              <option value="parcela">da parcela</option>
+              <option value="total">total da compra</option>
+            </Select>
+          </label>
+          {validFirst && count <= MAX_INSTALLMENTS && (
+            <p className="m-0 text-sm text-muted-foreground">
+              {first === count
+                ? `Lança a parcela ${first}, em 1 fatura.`
+                : `Lança as parcelas ${first} a ${count}, em ${count - first + 1} faturas.`}{" "}
+              A parcela {first} entra na fatura aberta na data.
+            </p>
+          )}
+        </>
       )}
       <ScopePicker groups={groups} value={scope} onChange={changeScope} />
       <CategoryPicker

@@ -367,3 +367,100 @@ describe("Pending", () => {
     expect(screen.queryByLabelText("De quem é")).not.toBeInTheDocument();
   });
 });
+
+describe("Pending: compra em andamento", () => {
+  const invoice = (year: number, month: number) => ({
+    year,
+    month,
+    closing_date: `${year}-01-05`,
+    due_date: `${year}-01-12`,
+  });
+  const ongoing = (over: Record<string, unknown> = {}) =>
+    purchase("a", {
+      total_cents: 40000,
+      installments: 10,
+      first_installment: 3,
+      installments_list: [
+        { number: 3, amount_cents: 5000, invoice: invoice(2026, 12) },
+        { number: 10, amount_cents: 5000, invoice: invoice(2027, 7) },
+      ],
+      ...over,
+    });
+  const invoices = /Parcela 3 na fatura de .*2026; parcela 10 na de .*2027\./i;
+
+  async function openOngoing(over: Record<string, unknown> = {}) {
+    const fn = mockApi([ongoing(over)], {
+      "PATCH /api/purchases/a": () => jsonResponse(200, ongoing(over)),
+    });
+    render(<Pending personId="p1" />);
+    fireEvent.click(await screen.findByText("Mercado"));
+    return fn;
+  }
+
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const save = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+
+  it("a lista mostra as parcelas que faltam no lugar de 10x", async () => {
+    mockApi([ongoing()]);
+    render(<Pending />);
+    expect(await screen.findByText(/· parcelas 3 a 10/)).toBeInTheDocument();
+    expect(screen.queryByText(/10x/)).toBeNull();
+  });
+
+  it("a edição mostra valor que falta, parcela atual e as faturas", async () => {
+    await openOngoing();
+    expect(screen.getByLabelText("Valor que falta (R$)")).toHaveValue("400,00");
+    expect(screen.getByLabelText("Parcela atual")).toHaveValue(3);
+    expect(screen.getByText(invoices)).toBeInTheDocument();
+  });
+
+  it("o PATCH leva first_installment quando muda", async () => {
+    const fn = await openOngoing();
+    change("Parcela atual", "4");
+    save();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Salvar" })).toBeNull(),
+    );
+    expect(patchBody(fn)).toEqual({ first_installment: 4 });
+  });
+
+  it("o PATCH não leva first_installment se não mudou", async () => {
+    const fn = await openOngoing();
+    change("Descrição", "Geladeira");
+    save();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Salvar" })).toBeNull(),
+    );
+    expect(patchBody(fn)).toEqual({ description: "Geladeira" });
+  });
+
+  it.each(["", "0", "11", "2.5"])("parcela atual %j não passa", async (v) => {
+    const fn = await openOngoing();
+    change("Parcela atual", v);
+    // Conferir não passa pela validação nativa do formulário.
+    fireEvent.click(screen.getByRole("button", { name: "Conferir" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "A parcela atual vai de 1 a 10.",
+    );
+    expect(fn.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(false);
+  });
+
+  it("quem só confere vê o valor que falta e as parcelas", async () => {
+    await openOngoing({ created_by_person_id: "p2", payment_method_id: "x" });
+    expect(screen.getByText("Valor que falta")).toBeInTheDocument();
+    expect(screen.getByText("parcelas 3 a 10")).toBeInTheDocument();
+    expect(screen.getByText(invoices)).toBeInTheDocument();
+  });
+
+  it.each([undefined, 1])(
+    "compra comum (%j) fica como antes",
+    async (first) => {
+      await openOngoing({ first_installment: first });
+      expect(screen.getByLabelText("Valor (R$)")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Parcela atual")).toBeNull();
+      expect(screen.queryByText(/na fatura de/)).toBeNull();
+    },
+  );
+});

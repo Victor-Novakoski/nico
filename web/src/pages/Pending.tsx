@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { MAX_INSTALLMENTS } from "@/lib/limits";
 import { formatCents } from "@/lib/money";
+import { MONTHS } from "@/lib/period";
 import {
   ApiError,
   getGroup,
@@ -14,6 +15,7 @@ import {
   type GroupDetail,
   type PaymentMethod,
   type Purchase,
+  type PurchaseInstallment,
   type PurchasePatch,
   type PurchaseShare,
 } from "../api";
@@ -30,6 +32,8 @@ type Draft = {
   date: string;
   methodId: string;
   installments: string;
+  // Só usado em compra que já estava em andamento.
+  first: string;
   // Null: a pessoa não mexeu no escopo, e ele não vai no PATCH.
   scope: Scope | null;
 };
@@ -54,8 +58,42 @@ function toDraft(p: Purchase): Draft {
     date: p.purchase_date,
     methodId: p.payment_method_id,
     installments: String(p.installments),
+    first: String(p.first_installment ?? 1),
     scope: null,
   };
+}
+
+// Compra lançada a partir de uma parcela do meio (decisão 016).
+function isOngoing(p: Purchase): boolean {
+  return (p.first_installment ?? 1) > 1;
+}
+
+function remaining(p: Purchase): string {
+  const first = p.first_installment!;
+  return first === p.installments
+    ? `parcela ${first} de ${p.installments}`
+    : `parcelas ${first} a ${p.installments}`;
+}
+
+function invoicesText(list: PurchaseInstallment[]): string {
+  const sorted = [...list].sort((a, b) => a.number - b.number);
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const month = ({ invoice }: PurchaseInstallment) =>
+    `${MONTHS[invoice.month - 1]} de ${invoice.year}`;
+  return first === last
+    ? `Parcela ${first.number} na fatura de ${month(first)}.`
+    : `Parcela ${first.number} na fatura de ${month(first)}; parcela ${last.number} na de ${month(last)}.`;
+}
+
+function Invoices({ purchase }: { purchase: Purchase }) {
+  if (!isOngoing(purchase) || purchase.installments_list.length === 0)
+    return null;
+  return (
+    <p className="m-0 text-sm text-muted-foreground">
+      {invoicesText(purchase.installments_list)}
+    </p>
+  );
 }
 
 function formatDate(iso: string): string {
@@ -159,6 +197,12 @@ export function Pending({ personId = null, onCountChange }: Props) {
       return "Informe um número de parcelas válido.";
     if (installments > MAX_INSTALLMENTS)
       return `Parcelas vão de 1 a ${MAX_INSTALLMENTS}.`;
+    const first = Number(d.first);
+    if (
+      isOngoing(p) &&
+      (!Number.isInteger(first) || first < 1 || first > installments)
+    )
+      return `A parcela atual vai de 1 a ${installments}.`;
     if (!d.description.trim()) return "Informe a descrição.";
     if (!d.date) return "Informe a data.";
     const patch: PurchasePatch = {};
@@ -169,6 +213,8 @@ export function Pending({ personId = null, onCountChange }: Props) {
     if (d.methodId !== p.payment_method_id)
       patch.payment_method_id = d.methodId;
     if (installments !== p.installments) patch.installments = installments;
+    if (isOngoing(p) && first !== p.first_installment)
+      patch.first_installment = first;
     const scope = d.scope;
     if (scope) {
       if (scope.groupId !== null && scope.shares.length === 0)
@@ -259,9 +305,17 @@ export function Pending({ personId = null, onCountChange }: Props) {
                 <div className="flex flex-col gap-2 p-3">
                   <h2 className="m-0 font-display text-lg">{p.description}</h2>
                   <dl className="m-0 flex flex-col gap-1">
-                    <ReadRow label="Valor" value={formatCents(p.total_cents)} />
+                    <ReadRow
+                      label={isOngoing(p) ? "Valor que falta" : "Valor"}
+                      value={formatCents(p.total_cents)}
+                    />
                     <ReadRow label="Data" value={formatDate(p.purchase_date)} />
-                    <ReadRow label="Parcelas" value={String(p.installments)} />
+                    <ReadRow
+                      label="Parcelas"
+                      value={
+                        isOngoing(p) ? remaining(p) : String(p.installments)
+                      }
+                    />
                     {groupOf(p) && (
                       <>
                         <ReadRow label="Grupo" value={groupOf(p)!.name} />
@@ -284,6 +338,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                       </>
                     )}
                   </dl>
+                  <Invoices purchase={p} />
                   {editError && (
                     <p role="alert" className="m-0 text-destructive">
                       {editError}
@@ -323,7 +378,7 @@ export function Pending({ personId = null, onCountChange }: Props) {
                     onChange={(e) => set("description", e.target.value)}
                   />
                   <label htmlFor={`value-${p.id}`} className="font-semibold">
-                    Valor (R$)
+                    {isOngoing(p) ? "Valor que falta (R$)" : "Valor (R$)"}
                   </label>
                   <Input
                     id={`value-${p.id}`}
@@ -366,6 +421,26 @@ export function Pending({ personId = null, onCountChange }: Props) {
                     value={draft.installments}
                     onChange={(e) => set("installments", e.target.value)}
                   />
+                  {isOngoing(p) && (
+                    <>
+                      <label
+                        htmlFor={`first-${p.id}`}
+                        className="font-semibold"
+                      >
+                        Parcela atual
+                      </label>
+                      <Input
+                        id={`first-${p.id}`}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={draft.installments}
+                        value={draft.first}
+                        onChange={(e) => set("first", e.target.value)}
+                      />
+                      <Invoices purchase={p} />
+                    </>
+                  )}
                   {canEditScope(p) && (
                     <ScopePicker
                       groups={groups}
@@ -425,7 +500,9 @@ export function Pending({ personId = null, onCountChange }: Props) {
                     {formatDate(p.purchase_date)}
                     {methodName(p.payment_method_id) &&
                       ` · ${methodName(p.payment_method_id)}`}
-                    {p.installments > 1 && ` · ${p.installments}x`}
+                    {isOngoing(p)
+                      ? ` · ${remaining(p)}`
+                      : p.installments > 1 && ` · ${p.installments}x`}
                     {groupOf(p) && ` · ${groupOf(p)!.name}`}
                   </span>
                 </button>

@@ -54,6 +54,19 @@ function transferKey(t: BalanceTransfer): string {
   return `${t.from_person_id}>${t.to_person_id}`;
 }
 
+// Compra em andamento (decisão 016) mostra só as parcelas que faltam.
+function installmentsText({
+  installments,
+  first_installment: first = 1,
+}: GroupPurchase): string {
+  if (first > 1) {
+    return first === installments
+      ? ` · parcela ${first} de ${installments}`
+      : ` · parcelas ${first} a ${installments}`;
+  }
+  return installments > 1 ? ` · ${installments}x` : "";
+}
+
 export function GroupBalance({
   groupId,
   groupName,
@@ -391,7 +404,7 @@ export function GroupBalance({
                 <p className="m-0 text-sm text-muted-foreground">
                   {shortDate(p.purchase_date)} · pago por{" "}
                   {p.paid_by.person_id === personId ? "você" : p.paid_by.name}
-                  {p.installments > 1 && ` · ${p.installments}x`}
+                  {installmentsText(p)}
                   {p.status === "pendente" && " · pendente"}
                 </p>
               </li>

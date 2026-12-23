@@ -22,11 +22,10 @@ import {
   DraftCard,
   centsToInput,
   type DraftValues,
-  type SaveInput,
   type SaveResult,
 } from "../components/DraftCard";
 import { MicButton } from "../components/MicButton";
-import { QuickForm } from "../components/QuickForm";
+import { QuickForm, type QuickSaveInput } from "../components/QuickForm";
 import { PhraseHighlight } from "../components/PhraseHighlight";
 import { StoredPurchases } from "../components/StoredPurchases";
 import { queueFor } from "../queue";
@@ -203,7 +202,7 @@ export function Entry({ personId, onPendingSaved }: Props) {
   }
 
   async function save(
-    input: SaveInput,
+    input: QuickSaveInput,
     status: PurchaseStatus,
   ): Promise<SaveResult> {
     // Logo depois do login a pessoa ainda não chegou: pergunta agora. Sem
@@ -220,6 +219,12 @@ export function Entry({ personId, onPendingSaved }: Props) {
       total_cents: input.totalCents,
       purchase_date: input.date,
       installments: input.installments,
+      ...(input.firstInstallment
+        ? {
+            first_installment: input.firstInstallment,
+            amount_is: input.amountIs,
+          }
+        : {}),
       status,
       ...(input.categoryId ? { category_id: input.categoryId } : {}),
       ...(input.scope.groupId
