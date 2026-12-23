@@ -35,7 +35,7 @@ jobs:
       - run: ruff check backend
       - run: ruff format --check backend
       - run: pytest backend
-      - run: python -m nico.evals --set examples --provider rules --min-exact 24 --min-field amount_cents=30 --min-field method_id=30 --min-field purchase_date=30 --min-field installments=30 --min-field person_id=27
+      - run: python -m nico.evals --set examples --provider rules --min-exact 24 --min-field amount_cents=32 --min-field method_id=32 --min-field purchase_date=32 --min-field installments=32 --min-field person_id=28
 
   web:
     name: Web (lint, testes e build)

@@ -43,7 +43,7 @@ _MONEY_RE = re.compile(r"^(?:r\$)?\d[\d.]*(?:,\d+)?$", re.IGNORECASE)
 _EDGE_CHARS = ".,;:!?-_\"'()[]{}"
 FILLERS = {"de", "do", "da", "no", "na", "em", "com", "pelo", "pela", "a", "o", "e"}
 # Verbos com que a pessoa costuma começar a frase ("gastei 120 no mercado").
-_LEADING_VERBS = {"gastei", "paguei", "comprei"}
+_LEADING_VERBS = {"gastei", "paguei", "comprei", "mais"}
 
 # Onde uma linha pode ter outro gasto: ",", "." ou " e ", desde que venha um valor depois.
 _JOIN_RE = re.compile(r"[,.]\s+(?:e\s+)?|\s+e\s+", re.IGNORECASE)
