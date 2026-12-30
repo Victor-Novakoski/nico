@@ -51,6 +51,7 @@ def test_requires_login(client):
     assert client.post(URL, json={}).status_code == 401
     assert client.patch(f"{URL}/{some}", json={"active": False}).status_code == 401
     assert client.delete(f"{URL}/{some}").status_code == 401
+    assert client.delete(f"{URL}/{some}/forever").status_code == 401
 
 
 def test_create_fixed_bill_is_100_percent_mine(logged_client):
@@ -303,3 +304,65 @@ def test_member_cannot_edit_group_bill_after_creator_left(logged_client, db_url)
     assert other.patch(f"{URL}/{bill['id']}", json={"name": "X"}).status_code == 404
     assert other.patch(f"{URL}/{bill['id']}", json={"active": False}).status_code == 404
     assert _is_active(db_url, bill["id"]) is True
+
+
+def _pay(client, bill_id) -> None:
+    response = client.put(f"{URL}/{bill_id}/payments/2026/3", json={"amount_cents": 9990})
+    assert response.status_code == 201
+
+
+def _exists(db_url, bill_id) -> bool:
+    with psycopg.connect(db_url) as conn:
+        return (
+            conn.execute("select 1 from recurring_bill where id = %s", (bill_id,)).fetchone()
+            is not None
+        )
+
+
+def test_delete_never_paid_bill_forever(logged_client, db_url):
+    client = logged_client
+    method = make_method(client, "pix")
+    active = post(client, method).json()
+    ended = post(client, method, name="Luz").json()
+    assert active["deletable"] is True
+    assert client.delete(f"{URL}/{ended['id']}").status_code == 204
+    for bill in (active, ended):
+        assert client.delete(f"{URL}/{bill['id']}/forever").status_code == 204
+        assert _exists(db_url, bill["id"]) is False
+    assert client.delete(f"{URL}/{active['id']}/forever").status_code == 404
+
+
+def test_paid_bill_cannot_be_deleted_but_reopens(logged_client, db_url):
+    client = logged_client
+    bill = post(client, make_method(client, "pix")).json()
+    _pay(client, bill["id"])
+    assert client.get(URL).json()[0]["deletable"] is False
+    assert client.delete(f"{URL}/{bill['id']}").status_code == 204
+    refused = client.delete(f"{URL}/{bill['id']}/forever")
+    assert refused.status_code == 409
+    assert "Encerre" in refused.json()["detail"]
+    assert _exists(db_url, bill["id"]) is True
+    back = client.patch(f"{URL}/{bill['id']}", json={"active": True}).json()
+    assert (back["active"], back["deletable"]) == (True, False)
+
+
+def test_only_who_edits_deletes_group_bill(logged_client, db_url):
+    client = logged_client
+    group = make_group(db_url, client)
+    bill = post(client, make_method(client), group_id=group).json()
+    other = _second_member(client, db_url, group)  # só lê
+    url = f"{URL}/{bill['id']}/forever"
+    assert other.delete(url).status_code == 404
+    _creator_leaves(client, db_url, group)
+    assert client.delete(url).status_code == 404  # quem saiu do grupo
+    assert other.delete(url).status_code == 404
+    assert _exists(db_url, bill["id"]) is True
+
+
+def test_other_user_cannot_delete_personal_bill(logged_client, db_url):
+    client = logged_client
+    bill = post(client, make_method(client)).json()
+    group = make_group(db_url, client)
+    other = _second_member(client, db_url, group)
+    assert other.delete(f"{URL}/{bill['id']}/forever").status_code == 404
+    assert _exists(db_url, bill["id"]) is True

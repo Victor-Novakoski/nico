@@ -44,6 +44,7 @@ def test_requires_login(client):
     assert client.post(REC, json={}).status_code == 401
     assert client.patch(f"{REC}/{some}", json={"active": False}).status_code == 401
     assert client.delete(f"{REC}/{some}").status_code == 401
+    assert client.delete(f"{REC}/{some}/forever").status_code == 401
     assert client.put(mark_url(some), json={"amount_cents": 1}).status_code == 401
     assert client.delete(mark_url(some)).status_code == 401
 
@@ -271,6 +272,36 @@ def test_closed_recurring(logged_client):
     again = logged_client.put(mark_url(rec["id"], 2026, 3), json={"amount_cents": 1})
     assert again.status_code == 200
     assert logged_client.delete(mark_url(rec["id"], 2026, 3)).status_code == 204
+
+
+def test_delete_never_received_recurring_forever(logged_client):
+    active = new_recurring(logged_client)
+    ended = new_recurring(logged_client, name="Bolsa")
+    assert active["deletable"] is True
+    assert logged_client.delete(f"{REC}/{ended['id']}").status_code == 204
+    for rec in (active, ended):
+        assert logged_client.delete(f"{REC}/{rec['id']}/forever").status_code == 204
+    assert logged_client.get(f"{REC}?include_inactive=true").json() == []
+    assert logged_client.delete(f"{REC}/{active['id']}/forever").status_code == 404
+
+
+def test_received_recurring_cannot_be_deleted_but_reopens(logged_client):
+    rec = new_recurring(logged_client)
+    logged_client.put(mark_url(rec["id"]), json={"amount_cents": 500000})
+    assert logged_client.get(REC).json()[0]["deletable"] is False
+    assert logged_client.delete(f"{REC}/{rec['id']}").status_code == 204
+    refused = logged_client.delete(f"{REC}/{rec['id']}/forever")
+    assert refused.status_code == 409
+    assert "Encerre" in refused.json()["detail"]
+    back = logged_client.patch(f"{REC}/{rec['id']}", json={"active": True}).json()
+    assert (back["active"], back["deletable"]) == (True, False)
+
+
+def test_other_user_cannot_delete_recurring(logged_client, db_url):
+    rec = new_recurring(logged_client)
+    other = second_client(logged_client, db_url)
+    assert other.delete(f"{REC}/{rec['id']}/forever").status_code == 404
+    assert [r["id"] for r in logged_client.get(REC).json()] == [rec["id"]]
 
 
 def test_mark_validation(logged_client):

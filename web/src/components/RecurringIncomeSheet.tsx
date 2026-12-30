@@ -13,10 +13,13 @@ import {
   ApiError,
   closeRecurringIncome,
   createRecurringIncome,
+  deleteRecurringIncomeForever,
   listRecurringIncomes,
+  reopenRecurringIncome,
   updateRecurringIncome,
   type RecurringIncome,
 } from "../api";
+import { formatCents } from "../lib/money";
 import { centsToInput, parseAmountCents } from "./DraftCard";
 
 function errorMessage(err: unknown): string {
@@ -102,7 +105,7 @@ function Loaded({ recurringId, ...rest }: FormProps & { recurringId: string }) {
   return <RecurringIncomeForm income={item} {...rest} />;
 }
 
-/** Cadastra (sem `income`), edita ou encerra uma renda fixa. */
+/** Cadastra (sem `income`), edita, encerra ou apaga uma renda fixa. */
 export function RecurringIncomeForm({
   income,
   onClose,
@@ -117,7 +120,7 @@ export function RecurringIncomeForm({
     income?.amount_cents ? centsToInput(income.amount_cents) : "",
   );
   const [saving, setSaving] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"close" | "delete" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function run(action: () => Promise<unknown>) {
@@ -228,7 +231,7 @@ export function RecurringIncomeForm({
         </Button>
       </div>
       {income &&
-        (asking ? (
+        (asking === "close" ? (
           <div
             role="group"
             aria-label="Encerrar renda fixa"
@@ -253,23 +256,223 @@ export function RecurringIncomeForm({
                 variant="outline"
                 className="flex-1"
                 disabled={saving}
-                onClick={() => setAsking(false)}
+                onClick={() => setAsking(null)}
               >
                 Não encerrar
               </Button>
             </div>
           </div>
-        ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-destructive"
+        ) : asking === "delete" ? (
+          <DeleteConfirm
+            name={income.name}
             disabled={saving}
-            onClick={() => setAsking(true)}
-          >
-            Encerrar
-          </Button>
+            onConfirm={() =>
+              void run(() => deleteRecurringIncomeForever(income.id))
+            }
+            onCancel={() => setAsking(null)}
+          />
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-destructive"
+              disabled={saving}
+              onClick={() => setAsking("close")}
+            >
+              Encerrar
+            </Button>
+            {income.deletable && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive"
+                disabled={saving}
+                onClick={() => setAsking("delete")}
+              >
+                Apagar
+              </Button>
+            )}
+          </>
         ))}
     </form>
+  );
+}
+
+function DeleteConfirm({
+  name,
+  disabled,
+  onConfirm,
+  onCancel,
+}: {
+  name: string;
+  disabled: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Apagar renda fixa"
+      className="mt-1 flex flex-col gap-2 rounded-xl border border-destructive p-3"
+    >
+      <p className="m-0 text-sm">Apagar “{name}” de vez? Não tem volta.</p>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="destructive"
+          className="flex-1 text-background"
+          disabled={disabled}
+          onClick={onConfirm}
+        >
+          Sim, apagar
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          className="flex-1"
+          disabled={disabled}
+          onClick={onCancel}
+        >
+          Não apagar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Rendas fixas encerradas, para reabrir ou apagar de vez. */
+export function ClosedRecurringIncomes({
+  version,
+  onChanged,
+}: {
+  // Muda quando algo foi encerrado por fora: a lista busca de novo.
+  version: number;
+  onChanged: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<RecurringIncome[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [itemError, setItemError] = useState<{
+    id: string;
+    message: string;
+  } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    listRecurringIncomes(true)
+      .then((all) => {
+        if (!active) return;
+        setList(all.filter((r) => !r.active));
+        setLoadError(null);
+      })
+      .catch((err) => {
+        if (active) setLoadError(errorMessage(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, version]);
+
+  async function run(id: string, action: () => Promise<unknown>) {
+    setSending(true);
+    setItemError(null);
+    try {
+      await action();
+      setList((l) => l && l.filter((r) => r.id !== id));
+      setDeletingId(null);
+      onChanged();
+    } catch (err) {
+      setItemError({ id, message: errorMessage(err) });
+    }
+    setSending(false);
+  }
+
+  return (
+    <section aria-label="Rendas encerradas" className="flex flex-col gap-2">
+      <Button
+        type="button"
+        variant="ghost"
+        aria-expanded={open}
+        onClick={() => {
+          if (!open) setList(null);
+          setOpen(!open);
+        }}
+      >
+        {open ? "Esconder encerradas" : "Ver encerradas"}
+      </Button>
+      {open &&
+        (loadError ? (
+          <p role="alert" className="m-0 text-destructive">
+            {loadError}
+          </p>
+        ) : list === null ? (
+          <p className="m-0">Carregando…</p>
+        ) : list.length === 0 ? (
+          <p className="m-0">Nenhuma renda encerrada.</p>
+        ) : (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {list.map((r) => (
+              <li
+                key={r.id}
+                className="flex flex-col gap-2 rounded-2xl border border-border bg-card px-3.5 py-3"
+              >
+                <span className="text-[15px] break-words">{r.name}</span>
+                <span className="text-sm text-muted-foreground">
+                  todo dia {r.day} ·{" "}
+                  {r.amount_cents === null
+                    ? "varia"
+                    : formatCents(r.amount_cents)}
+                </span>
+                {deletingId === r.id ? (
+                  <DeleteConfirm
+                    name={r.name}
+                    disabled={sending}
+                    onConfirm={() =>
+                      void run(r.id, () => deleteRecurringIncomeForever(r.id))
+                    }
+                    onCancel={() => setDeletingId(null)}
+                  />
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={sending}
+                      onClick={() =>
+                        void run(r.id, () => reopenRecurringIncome(r.id))
+                      }
+                    >
+                      Reabrir
+                    </Button>
+                    {r.deletable && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="text-destructive"
+                        disabled={sending}
+                        onClick={() => {
+                          setItemError(null);
+                          setDeletingId(r.id);
+                        }}
+                      >
+                        Apagar
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {itemError?.id === r.id && (
+                  <p role="alert" className="m-0 text-destructive">
+                    {itemError.message}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        ))}
+    </section>
   );
 }

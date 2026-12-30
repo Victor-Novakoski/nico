@@ -16,7 +16,10 @@ import {
   SECTION_TITLE,
 } from "@/components/MonthParts";
 import { IncomeSheet } from "@/components/IncomeSheet";
-import { RecurringIncomeSheet } from "@/components/RecurringIncomeSheet";
+import {
+  ClosedRecurringIncomes,
+  RecurringIncomeSheet,
+} from "@/components/RecurringIncomeSheet";
 import { RoundCheck } from "@/components/RoundCheck";
 import { Input } from "@/components/ui/input";
 import {
@@ -82,6 +85,7 @@ export function Incomes({
   const [sheetWarning, setSheetWarning] = useState<string | null>(null);
   const [editing, setEditing] = useState<MonthIncomeExtra | "new" | null>(null);
   const [recurringId, setRecurringId] = useState<string | null>(null);
+  const [recurringVersion, setRecurringVersion] = useState(0);
   const currentKey = useRef(key);
   const busyRef = useRef<Set<string>>(new Set());
 
@@ -301,6 +305,11 @@ export function Incomes({
             Adicionar entrada
           </Button>
 
+          <ClosedRecurringIncomes
+            version={recurringVersion}
+            onChanged={() => void fetchMonth(period)}
+          />
+
           {data.people.length > 0 && (
             <ul
               aria-label="Pessoas da casa"
@@ -338,7 +347,10 @@ export function Incomes({
       <RecurringIncomeSheet
         recurringId={recurringId}
         onClose={() => setRecurringId(null)}
-        onChanged={() => void fetchMonth(period)}
+        onChanged={() => {
+          setRecurringVersion((v) => v + 1);
+          void fetchMonth(period);
+        }}
       />
 
       <Sheet

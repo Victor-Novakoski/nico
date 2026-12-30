@@ -2,8 +2,9 @@
 
 Conta pessoal (`group_id` nulo) só aparece para quem cadastrou; conta de grupo, para os membros.
 Quem cadastrou (`created_by_person_id`) vem sempre do usuário logado. Encerrar não apaga: só
-marca `active = false`, e os pagamentos antigos ficam. Conta de grupo cujo criador e cujo dono do
-meio saíram do grupo pode ser encerrada (não editada) por qualquer membro.
+marca `active = false`, e os pagamentos antigos ficam; reabrir é o PATCH com `active: true`.
+Apagar de vez (`/forever`) só vale para conta que nunca teve pagamento. Conta de grupo cujo criador
+e cujo dono do meio saíram do grupo pode ser encerrada (não editada) por qualquer membro.
 """
 
 from typing import Annotated, Any
@@ -116,7 +117,14 @@ def _out(conn: psycopg.Connection, row: tuple) -> dict[str, Any]:
         (data["id"],),
     ).fetchall()
     data["shares"] = [{"person_id": p, "weight": w} for p, w in shares]
+    data["deletable"] = not _has_payment(conn, data["id"])
     return data
+
+
+def _has_payment(conn: psycopg.Connection, bill_id: UUID) -> bool:
+    return conn.execute(
+        "select exists (select 1 from bill_payment where bill_id = %s)", (bill_id,)
+    ).fetchone()[0]
 
 
 def _readable(alias: str = "b") -> str:
@@ -295,4 +303,29 @@ def deactivate_bill(bill_id: UUID, conn: Conn, user: User) -> Response:
             conn.execute("update recurring_bill set active = false where id = %s", (bill_id,))
             return Response(status_code=204)
     patch_bill(bill_id, BillPatch(active=False), conn, user)
+    return Response(status_code=204)
+
+
+@router.delete("/{bill_id}/forever", status_code=204)
+def delete_bill(bill_id: UUID, conn: Conn, user: User) -> Response:
+    me = UUID(user.person_id)
+    # Trava a mesma linha que "marcar como paga": o pagamento não entra entre conferir e apagar.
+    row = conn.execute(
+        "select b.group_id, b.created_by_person_id, pm.owner_person_id"  # noqa: S608
+        " from recurring_bill b join payment_method pm on pm.id = b.payment_method_id"
+        f" where b.id = %(id)s and {_readable()} for update of b",
+        {"id": bill_id, "me": me},
+    ).fetchone()
+    if row is None:
+        raise _not_found()
+    group_id, creator, owner = row
+    # A mesma permissão de editar (ver `patch_bill`); ser membro a leitura já exigiu.
+    if me != creator and (group_id is None or me != owner):
+        raise _not_found()
+    if _has_payment(conn, bill_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Esta conta já teve pagamento e não pode ser apagada. Encerre a conta.",
+        )
+    conn.execute("delete from recurring_bill where id = %s", (bill_id,))
     return Response(status_code=204)
