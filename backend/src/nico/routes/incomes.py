@@ -3,7 +3,8 @@
 `person_id` vem sempre do usuário logado, nunca do corpo. Renda de outra pessoa é 404 em tudo,
 mesmo com `group_member.show_income` ligado: mostrar a renda para o grupo é outra rota. Marcar
 uma renda fixa como recebida cria uma entrada 'conferido' ligada à renda, ao ano e ao mês;
-desmarcar apaga essa entrada.
+desmarcar apaga essa entrada. Encerrar a renda fixa só marca `active = false` (reabrir é o PATCH
+com `active: true`); apagar de vez (`/forever`) só vale para a que nunca teve recebimento.
 """
 
 from datetime import date
@@ -136,7 +137,14 @@ def _recurring(conn: psycopg.Connection, row: tuple) -> dict[str, Any]:
         ).fetchall()
         suggested = bills_core.estimate([r[0] for r in reversed(last)])
     item["suggested_cents"] = suggested
+    item["deletable"] = not _has_receipt(conn, item["id"])
     return item
+
+
+def _has_receipt(conn: psycopg.Connection, rid: UUID) -> bool:
+    return conn.execute(
+        "select exists (select 1 from income where recurring_income_id = %s)", (rid,)
+    ).fetchone()[0]
 
 
 def _locked_recurring(conn: psycopg.Connection, rid: UUID, me: UUID) -> dict[str, Any]:
@@ -203,6 +211,19 @@ def close_recurring(recurring_id: UUID, conn: Conn, user: User) -> Response:
     ).fetchone()
     if row is None:
         raise _not_found()
+    return Response(status_code=204)
+
+
+@router.delete("/recurring/{recurring_id}/forever", status_code=204)
+def delete_recurring(recurring_id: UUID, conn: Conn, user: User) -> Response:
+    # Trava a mesma linha que "marcar como recebida", para nada entrar entre conferir e apagar.
+    _locked_recurring(conn, recurring_id, UUID(user.person_id))
+    if _has_receipt(conn, recurring_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Esta renda já teve recebimento e não pode ser apagada. Encerre a renda.",
+        )
+    conn.execute("delete from recurring_income where id = %s", (recurring_id,))
     return Response(status_code=204)
 
 

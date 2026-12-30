@@ -215,6 +215,17 @@ export function getGroup(id: string): Promise<GroupDetail> {
   return apiFetch<GroupDetail>(`/api/groups/${encodeURIComponent(id)}`);
 }
 
+// Só o dono renomeia; a API devolve o grupo inteiro, já com o nome novo.
+export function renameGroup(
+  groupId: string,
+  name: string,
+): Promise<GroupDetail> {
+  return apiFetch<GroupDetail>(`/api/groups/${encodeURIComponent(groupId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function addGroupPerson(
   groupId: string,
   name: string,
@@ -751,6 +762,8 @@ export type Bill = {
   start_month: number | null;
   active: boolean;
   shares: PurchaseShare[];
+  // Nunca teve pagamento: dá para apagar de vez.
+  deletable: boolean;
 };
 
 export type NewBill = {
@@ -768,8 +781,9 @@ export type NewBill = {
 // O grupo da conta não muda depois de criada.
 export type BillPatch = Partial<Omit<NewBill, "group_id">>;
 
-export function listBills(): Promise<Bill[]> {
-  return apiFetch<Bill[]>("/api/bills");
+export function listBills(includeInactive = false): Promise<Bill[]> {
+  const query = includeInactive ? "?include_inactive=true" : "";
+  return apiFetch<Bill[]>(`/api/bills${query}`);
 }
 
 export function createBill(data: NewBill): Promise<Bill> {
@@ -789,6 +803,20 @@ export function updateBill(id: string, data: BillPatch): Promise<Bill> {
 // Encerra a conta: os pagamentos antigos ficam.
 export function closeBill(id: string): Promise<void> {
   return apiFetch<void>(`/api/bills/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function reopenBill(id: string): Promise<Bill> {
+  return apiFetch<Bill>(`/api/bills/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ active: true }),
+  });
+}
+
+// Sem volta; a API recusa (409) conta que já teve pagamento.
+export function deleteBillForever(id: string): Promise<void> {
+  return apiFetch<void>(`/api/bills/${encodeURIComponent(id)}/forever`, {
     method: "DELETE",
   });
 }
@@ -985,6 +1013,8 @@ export type RecurringIncome = {
   active: boolean;
   // O valor fixo ou, se varia, a estimativa pelos últimos meses.
   suggested_cents: number | null;
+  // Nunca teve recebimento: dá para apagar de vez.
+  deletable: boolean;
 };
 
 export type NewRecurringIncome = Pick<
@@ -992,8 +1022,11 @@ export type NewRecurringIncome = Pick<
   "name" | "day" | "amount_cents"
 >;
 
-export function listRecurringIncomes(): Promise<RecurringIncome[]> {
-  return apiFetch<RecurringIncome[]>("/api/incomes/recurring");
+export function listRecurringIncomes(
+  includeInactive = false,
+): Promise<RecurringIncome[]> {
+  const query = includeInactive ? "?include_inactive=true" : "";
+  return apiFetch<RecurringIncome[]>(`/api/incomes/recurring${query}`);
 }
 
 export function createRecurringIncome(
@@ -1020,6 +1053,21 @@ export function closeRecurringIncome(id: string): Promise<void> {
   return apiFetch<void>(`/api/incomes/recurring/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
+}
+
+export function reopenRecurringIncome(id: string): Promise<RecurringIncome> {
+  return apiFetch<RecurringIncome>(
+    `/api/incomes/recurring/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify({ active: true }) },
+  );
+}
+
+// Sem volta; a API recusa (409) renda que já teve recebimento.
+export function deleteRecurringIncomeForever(id: string): Promise<void> {
+  return apiFetch<void>(
+    `/api/incomes/recurring/${encodeURIComponent(id)}/forever`,
+    { method: "DELETE" },
+  );
 }
 
 export type MonthCard = {

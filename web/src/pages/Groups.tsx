@@ -11,6 +11,7 @@ import {
   leaveGroup,
   listGroups,
   listInvites,
+  renameGroup,
   type GroupDetail,
   type GroupSummary,
   type OpenInvite,
@@ -188,6 +189,11 @@ function GroupView({
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [balanceOpen, setBalanceOpen] = useState(false);
 
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [renameSaving, setRenameSaving] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
   useEffect(() => {
     let active = true;
     getGroup(groupId)
@@ -328,6 +334,21 @@ function GroupView({
     }
   }
 
+  async function handleRename(e: FormEvent) {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) return;
+    setRenameSaving(true);
+    setRenameError(null);
+    try {
+      setGroup(await renameGroup(groupId, name));
+      setRenaming(false);
+    } catch (err) {
+      setRenameError(errorMessage(err));
+    }
+    setRenameSaving(false);
+  }
+
   async function handleLeave() {
     setLeaving(true);
     setLeaveError(null);
@@ -391,6 +412,52 @@ function GroupView({
           <h1 className="mb-4 font-display text-3xl font-semibold">
             {group.name}
           </h1>
+          {isOwner && !renaming && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mb-4 h-11 w-full"
+              onClick={() => {
+                setNewName(group.name);
+                setRenameError(null);
+                setRenaming(true);
+              }}
+            >
+              Renomear
+            </Button>
+          )}
+          {isOwner && renaming && (
+            <form onSubmit={handleRename} className="mb-4 flex flex-col gap-2">
+              <label htmlFor="rename-group" className="font-semibold">
+                Novo nome do grupo
+              </label>
+              <Input
+                id="rename-group"
+                maxLength={80}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              {renameError && (
+                <p role="alert" className="m-0 text-destructive">
+                  {renameError}
+                </p>
+              )}
+              <Button type="submit" disabled={renameSaving || !newName.trim()}>
+                {renameSaving ? "Salvando…" : "Salvar"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={renameSaving}
+                onClick={() => {
+                  setRenaming(false);
+                  setRenameError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+            </form>
+          )}
           <h2 className="mb-2 font-display text-xl font-semibold">Membros</h2>
           <ul className="mb-6 flex list-none flex-col gap-2 p-0">
             {group.members.map((m) => {

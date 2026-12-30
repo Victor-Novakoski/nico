@@ -316,9 +316,10 @@ describe("Bills", () => {
     mockApi({ [PATH]: [[]] });
     render(<Bills period={PERIOD} onPeriodChange={() => {}} />);
     expect(
-      await screen.findByText(
-        "Nenhuma conta neste mês. Cadastre em Mais › Contas fixas.",
-      ),
+      await screen.findByText("Nenhuma conta neste mês."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Adicionar conta" }),
     ).toBeInTheDocument();
   });
 
@@ -361,6 +362,200 @@ describe("Bills", () => {
       expect(
         screen.getByRole("checkbox", { name: "Marcar Internet como paga" }),
       ).not.toBeChecked(),
+    );
+  });
+
+  const ME = { person_id: "p1" };
+  const STORED = {
+    id: "b1",
+    name: "Internet",
+    due_day: 20,
+    amount_cents: 10000,
+    payment_method_id: "m-deb",
+    group_id: null,
+    created_by_person_id: "p1",
+    installments_total: null,
+    start_year: null,
+    start_month: null,
+    active: true,
+    shares: [{ person_id: "p1", weight: 1 }],
+  };
+  const SHEET_DATA = {
+    "/api/me": [ME],
+    "/api/groups": [[]],
+    "/api/bills?include_inactive=true": [[STORED]],
+  };
+
+  function renderBills() {
+    render(<Bills period={PERIOD} onPeriodChange={() => {}} />);
+  }
+
+  async function openEdit() {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar Internet" }),
+    );
+    return screen.findByRole("dialog");
+  }
+
+  it("adiciona conta no mês vazio, fecha e recarrega", async () => {
+    setToday(new Date(2026, 10, 15));
+    const calls = mockApi({ ...SHEET_DATA, [PATH]: [[], [bill({})]] }, () =>
+      jsonResponse(201, STORED),
+    );
+    renderBills();
+    await screen.findByText("Nenhuma conta neste mês.");
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar conta" }));
+    fireEvent.change(await screen.findByLabelText("Nome"), {
+      target: { value: "Internet" },
+    });
+    fireEvent.change(screen.getByLabelText("Dia de vencimento (1 a 31)"), {
+      target: { value: "20" },
+    });
+    fireEvent.change(screen.getByLabelText("Valor em reais (ex.: 49,90)"), {
+      target: { value: "100" },
+    });
+    const save = screen.getByRole("button", { name: "Cadastrar conta" });
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    expect(
+      await screen.findByRole("button", { name: "Editar Internet" }),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0].path).toBe("/api/bills");
+    expect(JSON.parse(posts[0].body!)).toMatchObject({
+      name: "Internet",
+      due_day: 20,
+      amount_cents: 10000,
+      payment_method_id: "m-card",
+    });
+  });
+
+  it("edita a conta pelo nome, com o formulário preenchido", async () => {
+    setToday(new Date(2026, 10, 15));
+    const calls = mockApi(
+      { ...SHEET_DATA, [PATH]: [[bill({})], [bill({ name: "Fibra" })]] },
+      () => jsonResponse(200, { ...STORED, name: "Fibra" }),
+    );
+    renderBills();
+    await openEdit();
+    const name = await screen.findByLabelText("Nome");
+    expect(name).toHaveValue("Internet");
+    fireEvent.change(name, { target: { value: "Fibra" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(
+      await screen.findByRole("button", { name: "Editar Fibra" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const patch = calls.find((c) => c.method === "PATCH")!;
+    expect(patch.path).toBe("/api/bills/b1");
+    expect(JSON.parse(patch.body!)).toMatchObject({ name: "Fibra" });
+  });
+
+  it("encerra a conta só depois de confirmar", async () => {
+    setToday(new Date(2026, 10, 15));
+    const calls = mockApi(
+      { ...SHEET_DATA, [PATH]: [[bill({})], []] },
+      () => new Response(null, { status: 204 }),
+    );
+    renderBills();
+    await openEdit();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Encerrar conta" }),
+    );
+    expect(
+      screen.getByText("Encerrar Internet? Os pagamentos antigos ficam."),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirmar encerramento" }),
+    );
+    expect(
+      await screen.findByText("Nenhuma conta neste mês."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.find((c) => c.method === "DELETE")!.path).toBe(
+      "/api/bills/b1",
+    );
+  });
+
+  it("corrige o valor pago mudando a compra, e recusa zero", async () => {
+    setToday(new Date(2026, 10, 15));
+    const paid = bill({ status: "paga", purchase_id: "c1" });
+    const calls = mockApi({
+      ...SHEET_DATA,
+      "/api/bills?include_inactive=true": [[{ ...STORED, active: false }]],
+      [PATH]: [[paid], [{ ...paid, amount_cents: 11250 }]],
+    });
+    renderBills();
+    await openEdit();
+    expect(
+      await screen.findByText("Esta conta já foi encerrada."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Encerrar conta" }),
+    ).not.toBeInTheDocument();
+    const input = screen.getByLabelText("Valor pago em novembro de 2026");
+    expect(input).toHaveValue("100,00");
+    const button = screen.getByRole("button", { name: "Corrigir valor pago" });
+
+    fireEvent.change(input, { target: { value: "0" } });
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/valor válido/);
+    expect(calls.some((c) => c.method !== "GET")).toBe(false);
+
+    fireEvent.change(input, { target: { value: "112,50" } });
+    fireEvent.click(button);
+    expect(await screen.findByText(/R\$\s112,50/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const writes = calls.filter((c) => c.method !== "GET");
+    expect(writes).toHaveLength(1);
+    expect(writes[0].method).toBe("PATCH");
+    expect(writes[0].path).toBe("/api/purchases/c1");
+    expect(JSON.parse(writes[0].body!)).toEqual({ total_cents: 11250 });
+  });
+
+  it("sem can_edit o nome não abre a edição", async () => {
+    setToday(new Date(2026, 10, 15));
+    mockApi({ [PATH]: [[bill({ can_edit: false })]] });
+    renderBills();
+    fireEvent.click(await screen.findByText("Internet"));
+    expect(
+      screen.queryByRole("button", { name: "Editar Internet" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("mostra o erro da API ao salvar e mantém o formulário", async () => {
+    setToday(new Date(2026, 10, 15));
+    mockApi({ ...SHEET_DATA, [PATH]: [[bill({})]] }, () =>
+      jsonResponse(422, { detail: "Meio de pagamento não encontrado" }),
+    );
+    renderBills();
+    await openEdit();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Salvar alterações" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Meio de pagamento não encontrado",
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("avisa quando a conta não é encontrada", async () => {
+    setToday(new Date(2026, 10, 15));
+    mockApi({
+      ...SHEET_DATA,
+      "/api/bills?include_inactive=true": [[]],
+      [PATH]: [[bill({})]],
+    });
+    renderBills();
+    await openEdit();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não encontramos essa conta.",
     );
   });
 });

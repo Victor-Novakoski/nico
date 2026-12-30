@@ -9,6 +9,7 @@ const SALARY = {
   amount_cents: 300000 as number | null,
   active: true,
   suggested_cents: 300000,
+  deletable: false,
 };
 
 const MONTH = {
@@ -129,5 +130,97 @@ describe("renda fixa", () => {
     await openSalary();
     expect(await screen.findByText(/já foi encerrada/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Encerrar" })).toBeNull();
+  });
+
+  const CLOSED = {
+    ...SALARY,
+    id: "r2",
+    name: "Bolsa",
+    active: false,
+    deletable: true,
+  };
+
+  function mockClosed(closed: unknown, remove = 204) {
+    const fn = vi.fn((path: string, init?: RequestInit) => {
+      if (init?.method === "DELETE")
+        return Promise.resolve(
+          remove === 204
+            ? new Response(null, { status: 204 })
+            : new Response(
+                JSON.stringify({ detail: "Esta renda já teve recebimento." }),
+                { status: remove },
+              ),
+        );
+      if (init?.method === "PATCH")
+        return Promise.resolve(new Response(JSON.stringify(SALARY)));
+      const body = path.startsWith("/api/incomes/recurring")
+        ? [SALARY, closed]
+        : MONTH;
+      return Promise.resolve(new Response(JSON.stringify(body)));
+    });
+    vi.stubGlobal("fetch", fn);
+    render(
+      <Incomes period={{ year: 2026, month: 11 }} onPeriodChange={() => {}} />,
+    );
+    return fn;
+  }
+
+  async function openClosed() {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Ver encerradas" }),
+    );
+    await screen.findByText("Bolsa");
+  }
+
+  it("ver encerradas e reabrir", async () => {
+    const fn = mockClosed(CLOSED);
+    await openClosed();
+    click("Reabrir");
+    await waitFor(() => expect(screen.queryByText("Bolsa")).toBeNull());
+    expect(sent(fn, "PATCH")).toEqual([
+      { path: "/api/incomes/recurring/r2", body: { active: true } },
+    ]);
+    await waitFor(() => expect(months(fn)).toHaveLength(2));
+  });
+
+  it("apaga uma encerrada depois de confirmar", async () => {
+    const fn = mockClosed(CLOSED);
+    await openClosed();
+    click("Apagar");
+    expect(screen.getByText(/Não tem volta/)).toBeInTheDocument();
+    expect(sent(fn, "DELETE")).toHaveLength(0);
+    click("Sim, apagar");
+    await waitFor(() => expect(screen.queryByText("Bolsa")).toBeNull());
+    expect(sent(fn, "DELETE")[0].path).toBe(
+      "/api/incomes/recurring/r2/forever",
+    );
+  });
+
+  it("erro 409 ao apagar aparece", async () => {
+    mockClosed(CLOSED, 409);
+    await openClosed();
+    click("Apagar");
+    click("Sim, apagar");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "já teve recebimento",
+    );
+    expect(screen.getByText("Bolsa")).toBeInTheDocument();
+  });
+
+  it("sem deletable não há botão de apagar", async () => {
+    mockClosed({ ...CLOSED, deletable: false });
+    await openClosed();
+    expect(screen.queryByRole("button", { name: "Apagar" })).toBeNull();
+  });
+
+  it("apaga uma ativa que nunca foi recebida", async () => {
+    const fn = mockApi([{ ...SALARY, deletable: true }]);
+    await openSalary();
+    fireEvent.click(await screen.findByRole("button", { name: "Apagar" }));
+    click("Sim, apagar");
+    await waitFor(() => expect(months(fn)).toHaveLength(2));
+    expect(sent(fn, "DELETE")[0].path).toBe(
+      "/api/incomes/recurring/r1/forever",
+    );
   });
 });

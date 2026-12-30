@@ -492,3 +492,81 @@ describe("Groups", () => {
     });
   });
 });
+
+describe("renomear grupo", () => {
+  it("o dono renomeia e o nome novo aparece no título", async () => {
+    const fn = mockApi({
+      "PATCH /api/groups/g1": () =>
+        jsonResponse(200, { ...detail(), name: "Lar" }),
+    });
+    render(<Groups personId="p1" />);
+    await openGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    const field = screen.getByLabelText("Novo nome do grupo");
+    expect(field).toHaveValue("Casa");
+    fireEvent.change(field, { target: { value: "Lar" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(
+      await screen.findByRole("heading", { name: "Lar" }),
+    ).toBeInTheDocument();
+    const patch = fn.mock.calls.find(([, i]) => i?.method === "PATCH");
+    expect(patch![0]).toBe("/api/groups/g1");
+    expect(JSON.parse(patch![1]!.body as string)).toEqual({ name: "Lar" });
+  });
+
+  it("membro não vê o botão Renomear", async () => {
+    mockApi({
+      "GET /api/groups/g1": () => jsonResponse(200, detail("membro")),
+    });
+    render(<Groups personId="p2" />);
+    await openGroup();
+    expect(
+      screen.queryByRole("button", { name: "Renomear" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("nome só com espaços não envia e deixa Salvar desabilitado", async () => {
+    const fn = mockApi();
+    render(<Groups personId="p1" />);
+    await openGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    fireEvent.change(screen.getByLabelText("Novo nome do grupo"), {
+      target: { value: "   " },
+    });
+    expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled();
+    expect(fn.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(false);
+  });
+
+  it("erro da API aparece em alerta e o nome não muda", async () => {
+    mockApi({
+      "PATCH /api/groups/g1": () =>
+        jsonResponse(409, { detail: "Já existe um grupo com esse nome." }),
+    });
+    render(<Groups personId="p1" />);
+    await openGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    fireEvent.change(screen.getByLabelText("Novo nome do grupo"), {
+      target: { value: "Lar" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Já existe um grupo com esse nome.",
+    );
+    expect(screen.getByRole("heading", { name: "Casa" })).toBeInTheDocument();
+  });
+
+  it("cancelar fecha o campo e mantém o nome atual", async () => {
+    const fn = mockApi();
+    render(<Groups personId="p1" />);
+    await openGroup();
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    fireEvent.change(screen.getByLabelText("Novo nome do grupo"), {
+      target: { value: "Outro" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByRole("heading", { name: "Casa" })).toBeInTheDocument();
+    expect(fn.mock.calls.some(([, i]) => i?.method === "PATCH")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Renomear" }));
+    expect(screen.getByLabelText("Novo nome do grupo")).toHaveValue("Casa");
+  });
+});
