@@ -155,13 +155,13 @@ def _load_aliases(
     (normalizado). Apelido cadastrado vence nome; nome repetido entre meios fica
     com o primeiro (os apelidos são únicos no banco, os nomes não).
     Só os meios de que a pessoa é dona (decisão 013): compra só entra com meio
-    próprio, então apelido de meio alheio nem é reconhecido.
+    próprio, então apelido de meio alheio nem é reconhecido. Meio arquivado também não.
     """
     kinds: dict[str, str] = {}
     names: dict[str, str] = {}
     for method_id, name, kind in conn.execute(
         "select id::text, name, kind from payment_method"
-        " where owner_person_id = %s order by name, id",
+        " where owner_person_id = %s and archived_at is null order by name, id",
         (person_id,),
     ):
         kinds[method_id] = kind
@@ -170,7 +170,7 @@ def _load_aliases(
     for alias, method_id in conn.execute(
         "select a.alias, a.payment_method_id::text from payment_method_alias a"
         " join payment_method pm on pm.id = a.payment_method_id"
-        " where pm.owner_person_id = %s",
+        " where pm.owner_person_id = %s and pm.archived_at is null",
         (person_id,),
     ):
         aliases[normalize(alias)] = method_id
@@ -435,7 +435,8 @@ def _hint(conn: psycopg.Connection, person_id: str) -> str:
     """
     aliases, _ = _load_aliases(conn, person_id)
     rows = conn.execute(
-        "select name from payment_method where owner_person_id = %s order by name, id",
+        "select name from payment_method"
+        " where owner_person_id = %s and archived_at is null order by name, id",
         (person_id,),
     )
     words = {normalize(w): w for w in ("Crédito", "débito", "Pix")}

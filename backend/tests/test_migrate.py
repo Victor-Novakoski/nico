@@ -79,6 +79,7 @@ def test_migrate_is_idempotent(conn):
         ("009_categorias.sql",),
         ("010_login_por_email.sql",),
         ("011_parcela_inicial.sql",),
+        ("012_meio_arquivado.sql",),
     ]
     tables = {
         r[0] for r in conn.execute("select tablename from pg_tables where schemaname = 'public'")
@@ -102,6 +103,7 @@ def test_first_run_reports_applied_file():
         "009_categorias.sql",
         "010_login_por_email.sql",
         "011_parcela_inicial.sql",
+        "012_meio_arquivado.sql",
     ]
 
 

@@ -36,6 +36,7 @@ def test_create_credit_and_list(logged_client):
         "closing_day": 10,
         "due_day": 17,
         "aliases": [],
+        "archived": False,
     }
     assert client.get(URL).json() == [created]
 
