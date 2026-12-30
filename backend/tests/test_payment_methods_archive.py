@@ -151,12 +151,12 @@ def test_archiving_keeps_invoices_and_month(logged_client, card):
     buy(logged_client, card, installments=2)
     invoice_url = f"{URL}/{card['id']}/invoices/2027/2"
     invoice = logged_client.get(invoice_url).json()
-    month = logged_client.get("/api/month/2027/2/summary").json()
+    month = logged_client.get("/api/months/2027/2/summary").json()
     assert month["cards"][0]["total_cents"] == invoice["total_cents"]
     assert invoice["total_cents"] > 0
     assert archive(logged_client, card).status_code == 200
     assert logged_client.get(invoice_url).json() == invoice
-    assert logged_client.get("/api/month/2027/2/summary").json() == month
+    assert logged_client.get("/api/months/2027/2/summary").json() == month
 
 
 def test_archived_card_leaves_the_months_without_an_invoice(logged_client, card):
@@ -165,7 +165,7 @@ def test_archived_card_leaves_the_months_without_an_invoice(logged_client, card)
     shown = [
         c["total_cents"]
         for month in range(1, 13)
-        for c in logged_client.get(f"/api/month/2027/{month}/summary").json()["cards"]
+        for c in logged_client.get(f"/api/months/2027/{month}/summary").json()["cards"]
     ]
     assert shown == [20001]
 
