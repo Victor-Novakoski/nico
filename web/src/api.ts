@@ -747,8 +747,9 @@ export type NewBill = {
 // O grupo da conta não muda depois de criada.
 export type BillPatch = Partial<Omit<NewBill, "group_id">>;
 
-export function listBills(): Promise<Bill[]> {
-  return apiFetch<Bill[]>("/api/bills");
+export function listBills(includeInactive = false): Promise<Bill[]> {
+  const query = includeInactive ? "?include_inactive=true" : "";
+  return apiFetch<Bill[]>(`/api/bills${query}`);
 }
 
 export function createBill(data: NewBill): Promise<Bill> {
