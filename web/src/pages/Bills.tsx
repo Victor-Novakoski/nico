@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { BillSheet } from "@/components/BillSheet";
 import { Button } from "@/components/ui/button";
 import {
   Dots,
@@ -88,7 +89,13 @@ export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
   const [sheetBill, setSheetBill] = useState<MonthBill | null>(null);
   const [sheetValue, setSheetValue] = useState("");
   const [sheetWarning, setSheetWarning] = useState<string | null>(null);
+  // Formulário aberto, preso ao mês em que abriu; `bill` null é conta nova.
+  const [editor, setEditor] = useState<{
+    key: string;
+    bill: MonthBill | null;
+  } | null>(null);
   const currentKey = useRef(key);
+  const periodRef = useRef(period);
   const busyRef = useRef<Set<string>>(new Set());
 
   const fetchMonth = useCallback((p: Period) => {
@@ -121,6 +128,7 @@ export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
 
   useEffect(() => {
     currentKey.current = key;
+    periodRef.current = { year: period.year, month: period.month };
     void fetchMonth({ year: period.year, month: period.month });
   }, [key, period.year, period.month, fetchMonth]);
 
@@ -175,6 +183,14 @@ export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
     void submit(bill, cents);
   }
 
+  // Só fecha o formulário que salvou, e recarrega o mês que estiver na tela.
+  function onEdited(saved: typeof editor) {
+    setEditor((open) => (open === saved ? null : open));
+    setActionError(null);
+    void fetchMonth(periodRef.current);
+  }
+
+  const openEditor = editor && editor.key === key ? editor : null;
   const bills = loaded && loaded.key === key ? loaded.bills : null;
   const error =
     (actionError && actionError.key === key ? actionError.message : null) ??
@@ -228,7 +244,20 @@ export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
         />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="min-w-0 text-[15px] break-words">{bill.name}</span>
+            <span className="min-w-0 text-[15px] break-words">
+              {bill.can_edit ? (
+                <button
+                  type="button"
+                  aria-label={`Editar ${bill.name}`}
+                  className="cursor-pointer rounded-sm border-0 bg-transparent p-0 text-left break-words underline decoration-border underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setEditor({ key, bill })}
+                >
+                  {bill.name}
+                </button>
+              ) : (
+                bill.name
+              )}
+            </span>
             <span
               className={`${ROW_VALUE} ${isPaid ? "text-muted-foreground" : "text-valor"}`}
             >
@@ -297,7 +326,7 @@ export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
       {!bills ? (
         !error && <p>Carregando…</p>
       ) : bills.length === 0 ? (
-        <p>Nenhuma conta neste mês. Cadastre em Mais › Contas fixas.</p>
+        <p>Nenhuma conta neste mês.</p>
       ) : (
         <>
           <p className="m-0 -mb-2 text-sm text-muted-foreground">
@@ -356,6 +385,24 @@ export function Bills({ period, onPeriodChange, tabs }: BillsProps) {
             )}
           </p>
         </>
+      )}
+
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        onClick={() => setEditor({ key, bill: null })}
+      >
+        Adicionar conta
+      </Button>
+
+      {openEditor && (
+        <BillSheet
+          monthBill={openEditor.bill}
+          period={period}
+          onClose={() => setEditor(null)}
+          onChanged={() => onEdited(openEditor)}
+        />
       )}
 
       <Sheet
