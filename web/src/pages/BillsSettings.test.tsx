@@ -57,6 +57,7 @@ const ALUGUEL = {
   start_month: null,
   active: true,
   shares: [],
+  deletable: true,
 };
 
 const INTERNET = {
@@ -75,6 +76,7 @@ const INTERNET = {
     { person_id: "p1", weight: 1 },
     { person_id: "p2", weight: 1 },
   ],
+  deletable: false,
 };
 
 type Handler = (init: RequestInit) => Response;
@@ -518,5 +520,83 @@ describe("BillsSettings", () => {
     );
     expect(await screen.findByText("Conta não encontrada")).toBeInTheDocument();
     expect(screen.getByText("Aluguel")).toBeInTheDocument();
+  });
+
+  const CLOSED = { ...ALUGUEL, id: "b7", name: "Academia", active: false };
+  const withClosed = (closed: unknown[] = [CLOSED]) => ({
+    "GET /api/bills?include_inactive=true": () =>
+      jsonResponse(200, [ALUGUEL, ...closed]),
+  });
+
+  async function openClosed() {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Ver encerradas" }),
+    );
+    await screen.findByText("Academia");
+  }
+
+  it("ver encerradas mostra só as encerradas e reabre", async () => {
+    const fn = mockApi({
+      ...withClosed(),
+      "PATCH /api/bills/b7": () =>
+        jsonResponse(200, { ...CLOSED, active: true }),
+    });
+    render(<BillsSettings />);
+    await openClosed();
+    expect(screen.getAllByText("Aluguel")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Reabrir" }));
+    expect(
+      await screen.findByText("Nenhuma conta encerrada."),
+    ).toBeInTheDocument();
+    expect(bodyOf(fn, "PATCH", "/api/bills/b7")).toEqual({ active: true });
+    expect(
+      within(itemOf("Academia")).getByRole("button", { name: "Encerrar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("apagar pede confirmação e só então apaga de vez", async () => {
+    const fn = mockApi({
+      ...withClosed(),
+      "DELETE /api/bills/b7/forever": () => new Response(null, { status: 204 }),
+    });
+    render(<BillsSettings />);
+    await openClosed();
+    fireEvent.click(
+      within(itemOf("Academia")).getByRole("button", { name: "Apagar" }),
+    );
+    expect(screen.getByText(/Não tem volta/)).toBeInTheDocument();
+    expect(hasCall(fn, "DELETE")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Sim, apagar" }));
+    await waitFor(() => expect(screen.queryByText("Academia")).toBeNull());
+    expect(hasCall(fn, "DELETE")).toBe(true);
+  });
+
+  it("erro 409 ao apagar aparece na própria conta", async () => {
+    mockApi({
+      "DELETE /api/bills/b1/forever": () =>
+        jsonResponse(409, { detail: "Esta conta já teve pagamento." }),
+    });
+    render(<BillsSettings />);
+    await screen.findByText("Aluguel");
+    fireEvent.click(
+      within(itemOf("Aluguel")).getByRole("button", { name: "Apagar" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sim, apagar" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Esta conta já teve pagamento.",
+    );
+    expect(itemOf("Aluguel")).toContainElement(screen.getByRole("alert"));
+  });
+
+  it("sem deletable não há botão de apagar", async () => {
+    mockApi(withClosed([{ ...CLOSED, deletable: false }]), [INTERNET]);
+    render(<BillsSettings />);
+    await openClosed();
+    expect(
+      within(itemOf("Internet")).queryByRole("button", { name: "Apagar" }),
+    ).toBeNull();
+    expect(
+      within(itemOf("Academia")).queryByRole("button", { name: "Apagar" }),
+    ).toBeNull();
   });
 });

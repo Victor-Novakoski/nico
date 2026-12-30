@@ -5,11 +5,13 @@ import { formatCents } from "@/lib/money";
 import {
   ApiError,
   closeBill,
+  deleteBillForever,
   getGroup,
   listBills,
   listGroups,
   listPaymentMethods,
   me,
+  reopenBill,
   type Bill,
   type GroupDetail,
   type PaymentMethod,
@@ -34,11 +36,19 @@ export function BillsSettings() {
   // Muda a cada "Editar" ou limpeza: o formulário recomeça.
   const [formVersion, setFormVersion] = useState(0);
 
-  const [closingId, setClosingId] = useState<string | null>(null);
-  const [closeError, setCloseError] = useState<{
+  const [confirming, setConfirming] = useState<{
+    id: string;
+    action: "close" | "delete";
+  } | null>(null);
+  const [itemError, setItemError] = useState<{
     id: string;
     message: string;
   } | null>(null);
+  const [sending, setSending] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
+  // null: ainda não veio.
+  const [closed, setClosed] = useState<Bill[] | null>(null);
+  const [closedError, setClosedError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -104,17 +114,114 @@ export function BillsSettings() {
     resetForm();
   }
 
-  async function handleClose(bill: Bill) {
-    setCloseError(null);
+  async function toggleClosed() {
+    const show = !showClosed;
+    setShowClosed(show);
+    if (!show) return;
+    setClosed(null);
+    setClosedError(null);
     try {
-      await closeBill(bill.id);
-      setBills((list) => list.filter((b) => b.id !== bill.id));
-      setClosingId(null);
-      if (editing?.id === bill.id) resetForm();
+      const all = await listBills(true);
+      setClosed(all.filter((b) => !b.active));
     } catch (err) {
-      setCloseError({ id: bill.id, message: errorMessage(err) });
+      setClosedError(errorMessage(err));
     }
   }
+
+  async function run(bill: Bill, action: () => Promise<void>) {
+    setSending(true);
+    setItemError(null);
+    try {
+      await action();
+      setConfirming(null);
+    } catch (err) {
+      setItemError({ id: bill.id, message: errorMessage(err) });
+    }
+    setSending(false);
+  }
+
+  function drop(bill: Bill) {
+    setBills((list) => list.filter((b) => b.id !== bill.id));
+    if (editing?.id === bill.id) resetForm();
+  }
+
+  const handleClose = (bill: Bill) =>
+    run(bill, async () => {
+      await closeBill(bill.id);
+      drop(bill);
+      setClosed((list) => list && [...list, { ...bill, active: false }]);
+    });
+
+  const handleDelete = (bill: Bill) =>
+    run(bill, async () => {
+      await deleteBillForever(bill.id);
+      drop(bill);
+      setClosed((list) => list && list.filter((b) => b.id !== bill.id));
+    });
+
+  const handleReopen = (bill: Bill) =>
+    run(bill, async () => {
+      const reopened = await reopenBill(bill.id);
+      setClosed((list) => list && list.filter((b) => b.id !== bill.id));
+      setBills((list) => [...list, reopened]);
+    });
+
+  function ask(bill: Bill, action: "close" | "delete") {
+    setItemError(null);
+    setConfirming({ id: bill.id, action });
+  }
+
+  const confirmation = (bill: Bill) => {
+    if (confirming?.id !== bill.id) return null;
+    const remove = confirming.action === "delete";
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="m-0">
+          {remove
+            ? `Apagar ${bill.name} de vez? Não tem volta.`
+            : `Encerrar ${bill.name}? Os pagamentos antigos ficam.`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="destructive"
+            disabled={sending}
+            onClick={() => (remove ? handleDelete(bill) : handleClose(bill))}
+          >
+            {remove ? "Sim, apagar" : "Confirmar encerramento"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={sending}
+            onClick={() => setConfirming(null)}
+          >
+            Cancelar
+          </Button>
+        </div>
+      </div>
+    );
+  };
+
+  const deleteButton = (bill: Bill) =>
+    bill.deletable && (
+      <Button
+        type="button"
+        variant="ghost"
+        className="text-destructive"
+        disabled={sending}
+        onClick={() => ask(bill, "delete")}
+      >
+        Apagar
+      </Button>
+    );
+
+  const errorOf = (bill: Bill) =>
+    itemError?.id === bill.id && (
+      <p role="alert" className="m-0 text-destructive">
+        {itemError.message}
+      </p>
+    );
 
   return (
     <main className="mx-auto max-w-[480px] p-4 pb-24">
@@ -153,33 +260,12 @@ export function BillsSettings() {
                 </p>
               )}
 
-              {closingId === b.id ? (
-                <div className="flex flex-col gap-2">
-                  <p className="m-0">
-                    Encerrar {b.name}? Os pagamentos antigos ficam.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      onClick={() => handleClose(b)}
-                    >
-                      Confirmar encerramento
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setClosingId(null)}
-                    >
-                      Cancelar
-                    </Button>
-                  </div>
-                </div>
-              ) : (
+              {confirmation(b) ?? (
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={sending}
                     onClick={() => startEdit(b)}
                   >
                     Editar
@@ -187,23 +273,72 @@ export function BillsSettings() {
                   <Button
                     type="button"
                     variant="ghost"
-                    onClick={() => {
-                      setCloseError(null);
-                      setClosingId(b.id);
-                    }}
+                    disabled={sending}
+                    onClick={() => ask(b, "close")}
                   >
                     Encerrar
                   </Button>
+                  {deleteButton(b)}
                 </div>
               )}
-              {closeError?.id === b.id && (
-                <p role="alert" className="m-0 text-destructive">
-                  {closeError.message}
-                </p>
-              )}
+              {errorOf(b)}
             </li>
           ))}
         </ul>
+      )}
+
+      {!loading && !loadError && (
+        <section aria-label="Contas encerradas" className="mb-6">
+          <Button
+            type="button"
+            variant="ghost"
+            aria-expanded={showClosed}
+            onClick={toggleClosed}
+          >
+            {showClosed ? "Esconder encerradas" : "Ver encerradas"}
+          </Button>
+          {showClosed &&
+            (closedError ? (
+              <p role="alert" className="m-0 text-destructive">
+                {closedError}
+              </p>
+            ) : closed === null ? (
+              <p>Carregando…</p>
+            ) : closed.length === 0 ? (
+              <p>Nenhuma conta encerrada.</p>
+            ) : (
+              <ul className="mt-2 flex list-none flex-col gap-3 p-0">
+                {closed.map((b) => (
+                  <li
+                    key={b.id}
+                    className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3 text-card-foreground"
+                  >
+                    <strong className="font-display text-lg">{b.name}</strong>
+                    <p className="my-1 text-muted-foreground">
+                      todo dia {b.due_day} ·{" "}
+                      {b.amount_cents === null
+                        ? "varia"
+                        : formatCents(b.amount_cents)}
+                    </p>
+                    {confirmation(b) ?? (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={sending}
+                          onClick={() => handleReopen(b)}
+                        >
+                          Reabrir
+                        </Button>
+                        {deleteButton(b)}
+                      </div>
+                    )}
+                    {errorOf(b)}
+                  </li>
+                ))}
+              </ul>
+            ))}
+        </section>
       )}
 
       <h2 className="mb-2 font-display text-xl font-semibold">
