@@ -16,6 +16,7 @@ const METHODS: PaymentMethod[] = [
     closing_day: 6,
     due_day: 12,
     aliases: [],
+    archived: false,
   },
 ];
 

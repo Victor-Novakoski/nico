@@ -60,7 +60,7 @@ export function CashMonth({
 
   useEffect(() => {
     let active = true;
-    Promise.all([listPeople(), listPaymentMethods()])
+    Promise.all([listPeople(), listPaymentMethods(true)])
       .then(([ps, ms]) => {
         if (!active) return;
         setPeople(ps);
@@ -103,7 +103,10 @@ export function CashMonth({
     setError(null);
   }
 
-  const cashMethods = methods.filter((m) => m.kind !== "credito");
+  // Para lançar, só os ativos; a lista e a edição conhecem os arquivados.
+  const cashMethods = methods.filter(
+    (m) => m.kind !== "credito" && !m.archived,
+  );
   const personName = (id: string) =>
     people.find((p) => p.id === id)?.name ?? "—";
   const methodName = (id: string) =>

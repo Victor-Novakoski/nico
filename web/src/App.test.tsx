@@ -161,6 +161,7 @@ describe("App", () => {
       "/api/me/settings": { default_method_id: "m1", ai_enabled: false },
       "/api/people": [{ id: "p1", name: "Ana" }],
       "/api/payment-methods": [card],
+      "/api/payment-methods?include_archived=true": [card],
       "/api/purchases": {
         id: "c2",
         payment_method_id: "m1",

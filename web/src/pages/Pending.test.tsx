@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { Pending } from "./Pending";
 
 function jsonResponse(status: number, body: unknown) {
@@ -94,7 +100,7 @@ function mockApi(
       return Promise.resolve(jsonResponse(200, CASA));
     if (key === "GET /api/groups/g2")
       return Promise.resolve(jsonResponse(200, VIAGEM));
-    if (key === "GET /api/payment-methods")
+    if (key === "GET /api/payment-methods?include_archived=true")
       return Promise.resolve(jsonResponse(200, METHODS));
     return Promise.resolve(jsonResponse(404, { detail: "Não encontrado" }));
   });
@@ -177,6 +183,39 @@ describe("Pending", () => {
     await waitFor(() =>
       expect(onCountChange.mock.calls.map(([n]) => n)).toEqual([2, 1]),
     );
+  });
+
+  it("gasto em meio arquivado mostra o nome e pode ser editado", async () => {
+    const old = { ...METHODS[0], id: "m9", name: "Velhinho", archived: true };
+    const gone = { ...old, id: "m8", name: "Antigo" };
+    const item = purchase("b", {
+      description: "Pão",
+      payment_method_id: "m9",
+      // De outra pessoa: só o dono do meio poderia editar.
+      created_by_person_id: "p2",
+    });
+    const fn = mockApi([item], {
+      "GET /api/payment-methods?include_archived=true": () =>
+        jsonResponse(200, [...METHODS, old, gone]),
+      "PATCH /api/purchases/b": () => jsonResponse(200, item),
+    });
+    render(<Pending personId="p1" />);
+    expect(await screen.findByText(/Velhinho ·/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ajustar Pão" }));
+    const select = screen.getByLabelText("Meio de pagamento");
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Roxinho", "Débito", "Velhinho (arquivado)"]);
+    fireEvent.change(screen.getByLabelText("Valor (R$)"), {
+      target: { value: "15,50" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Conferir" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Pão")).not.toBeInTheDocument(),
+    );
+    expect(patchBody(fn)).toEqual({ total_cents: 1550, status: "conferido" });
   });
 
   it("Apagar gasto confirma, apaga e atualiza a contagem", async () => {

@@ -50,6 +50,7 @@ const METHODS = [
     closing_day: 5,
     due_day: 12,
     aliases: [],
+    archived: false,
   },
   {
     id: "m2",
@@ -59,6 +60,7 @@ const METHODS = [
     closing_day: null,
     due_day: null,
     aliases: [],
+    archived: false,
   },
 ];
 

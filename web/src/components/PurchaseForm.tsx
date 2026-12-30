@@ -236,11 +236,15 @@ export function PurchaseForm({
         value={draft.methodId}
         onChange={(e) => set("methodId", e.target.value)}
       >
-        {methods.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.name}
-          </option>
-        ))}
+        {methods
+          // Arquivado não recebe gasto; o que já está nele continua.
+          .filter((m) => !m.archived || m.id === p.payment_method_id)
+          .map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+              {m.archived && " (arquivado)"}
+            </option>
+          ))}
       </Select>
       <label htmlFor={`inst-${p.id}`} className="font-semibold">
         Parcelas
