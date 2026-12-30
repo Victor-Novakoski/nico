@@ -25,6 +25,7 @@ const ROXINHO = {
   closing_day: 5,
   due_day: 12,
   aliases: ["roxo"],
+  archived: false,
 };
 
 type Handler = (init: RequestInit) => Response;
@@ -33,7 +34,7 @@ function mockApi(extra: Record<string, Handler> = {}) {
   const fn = vi.fn((path: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${path}`;
     if (extra[key]) return Promise.resolve(extra[key](init));
-    if (key === "GET /api/payment-methods")
+    if (key === "GET /api/payment-methods?include_archived=true")
       return Promise.resolve(jsonResponse(200, [ROXINHO]));
     if (key === "GET /api/people")
       return Promise.resolve(jsonResponse(200, PEOPLE));
@@ -60,7 +61,9 @@ describe("PaymentMethods", () => {
     expect(
       screen.getByText(/Crédito · fecha dia 5, vence dia 12 · de Beto/),
     ).toBeInTheDocument();
-    expect(screen.getByText("Apelidos: roxo")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Tirar apelido roxo de Roxinho" }),
+    ).toBeInTheDocument();
   });
 
   it("edita os dias, pergunta o motivo e atualiza a lista", async () => {
@@ -219,7 +222,11 @@ describe("PaymentMethods", () => {
       target: { value: "nu" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Adicionar apelido" }));
-    expect(await screen.findByText("Apelidos: roxo, nu")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", {
+        name: "Tirar apelido nu de Roxinho",
+      }),
+    ).toBeInTheDocument();
     expect(postBody(fn, "/api/payment-methods/m1/aliases")).toEqual({
       alias: "nu",
     });
@@ -243,5 +250,110 @@ describe("PaymentMethods", () => {
         "Apelido já usado em outro meio de pagamento",
       ),
     );
+  });
+
+  const LIST = "GET /api/payment-methods?include_archived=true";
+  const OLD = { ...ROXINHO, id: "m9", name: "Velhinho", archived: true };
+
+  function calls(fn: ReturnType<typeof mockApi>, method: string) {
+    return fn.mock.calls.filter(([, init]) => init?.method === method);
+  }
+
+  it("arquiva só depois de confirmar", async () => {
+    const fn = mockApi({
+      "PATCH /api/payment-methods/m1": () =>
+        jsonResponse(200, { ...ROXINHO, archived: true }),
+    });
+    render(<PaymentMethods personId="p1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Arquivar Roxinho" }),
+    );
+    expect(screen.getByText(/some das escolhas/)).toHaveTextContent(
+      /faturas e os gastos ficam.*reativar/,
+    );
+    expect(calls(fn, "PATCH")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sim, arquivar" }));
+    expect(
+      await screen.findByText("Nenhum meio de pagamento ativo."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Roxinho")).toBeNull();
+    expect(JSON.parse(calls(fn, "PATCH")[0][1]!.body as string)).toEqual({
+      archived: true,
+    });
+  });
+
+  it("vê os arquivados e reativa", async () => {
+    const fn = mockApi({
+      [LIST]: () => jsonResponse(200, [ROXINHO, OLD]),
+      "PATCH /api/payment-methods/m9": () =>
+        jsonResponse(200, { ...OLD, archived: false }),
+    });
+    render(<PaymentMethods personId="p1" />);
+    await screen.findByText("Roxinho");
+    expect(screen.queryByText("Velhinho")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ver arquivados" }));
+    expect(
+      screen.getByRole("button", { name: "Apagar Velhinho" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Editar Velhinho" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reativar Velhinho" }));
+    expect(
+      await screen.findByRole("button", { name: "Editar Velhinho" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver arquivados" })).toBeNull();
+    expect(JSON.parse(calls(fn, "PATCH")[0][1]!.body as string)).toEqual({
+      archived: false,
+    });
+  });
+
+  it("tira um apelido com espaço", async () => {
+    const path = "/api/payment-methods/m1/aliases/cart%C3%A3o%20roxo";
+    const fn = mockApi({
+      [LIST]: () =>
+        jsonResponse(200, [{ ...ROXINHO, aliases: ["cartão roxo"] }]),
+      [`DELETE ${path}`]: () => jsonResponse(200, { ...ROXINHO, aliases: [] }),
+    });
+    render(<PaymentMethods personId="p1" />);
+    const button = await screen.findByRole("button", {
+      name: "Tirar apelido cartão roxo de Roxinho",
+    });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+    expect(calls(fn, "DELETE")[0][0]).toBe(path);
+  });
+
+  it("apaga depois de confirmar", async () => {
+    const fn = mockApi({
+      "DELETE /api/payment-methods/m1": () =>
+        new Response(null, { status: 204 }),
+    });
+    render(<PaymentMethods personId="p1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Apagar Roxinho" }),
+    );
+    expect(screen.getByText(/Não tem volta/)).toBeInTheDocument();
+    expect(calls(fn, "DELETE")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Sim, apagar" }));
+    expect(
+      await screen.findByText("Nenhum meio de pagamento cadastrado ainda."),
+    ).toBeInTheDocument();
+  });
+
+  it("mostra no próprio meio quando a API recusa apagar", async () => {
+    const detail =
+      "Este meio já foi usado em gastos ou contas fixas. Arquive em vez de apagar";
+    mockApi({
+      "DELETE /api/payment-methods/m1": () => jsonResponse(409, { detail }),
+    });
+    render(<PaymentMethods personId="p1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Apagar Roxinho" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Sim, apagar" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(detail);
+    expect(alert.closest("li")).toHaveTextContent("Roxinho");
   });
 });

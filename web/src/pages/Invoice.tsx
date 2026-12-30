@@ -80,7 +80,7 @@ export function Invoice({
 
   useEffect(() => {
     let active = true;
-    Promise.all([listPaymentMethods(), listPeople()])
+    Promise.all([listPaymentMethods(true), listPeople()])
       .then(([all, ppl]) => {
         if (!active) return;
         const credit = all.filter((m) => m.kind === "credito");
@@ -88,7 +88,8 @@ export function Invoice({
         setCards(credit);
         setPeople(ppl);
         const wanted = credit.find((c) => c.id === targetCardId);
-        setCardId((wanted ?? credit[0])?.id ?? "");
+        const first = credit.find((c) => !c.archived) ?? credit[0];
+        setCardId((wanted ?? first)?.id ?? "");
         if (credit.length === 0) setLoading(false);
       })
       .catch((err) => {
@@ -143,6 +144,10 @@ export function Invoice({
     (period === null ||
       (period.year === invoice.year && period.month === invoice.month));
 
+  // A fatura de cartão arquivado abre, mas ele não recebe gasto novo.
+  const activeMethods = methods.filter((m) => !m.archived);
+  const archivedCard = cards.find((c) => c.id === cardId)?.archived ?? false;
+
   const personName = (id: string) =>
     people.find((p) => p.id === id)?.name ?? "Pessoa removida";
 
@@ -186,6 +191,7 @@ export function Invoice({
             {cards.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+                {c.archived && " (arquivado)"}
               </option>
             ))}
           </Select>
@@ -267,7 +273,7 @@ export function Invoice({
             </p>
           )}
 
-          {showingAsked && (
+          {showingAsked && !archivedCard && (
             // A chave joga fora o resultado ao trocar de cartão ou de mês.
             <InvoiceCheck
               key={`${cardId}-${invoice.year}-${invoice.month}`}
@@ -285,8 +291,8 @@ export function Invoice({
       <AddPurchaseSheet
         open={adding}
         personId={personId}
-        methods={methods}
-        methodId={cardId}
+        methods={activeMethods}
+        methodId={archivedCard ? undefined : cardId}
         onClose={() => setAdding(false)}
         onSaved={() => {
           setVersion((v) => v + 1);

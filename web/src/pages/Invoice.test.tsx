@@ -63,7 +63,7 @@ function mockApi(
   invoice: unknown = INVOICE,
 ) {
   const fn = vi.fn((path: string) => {
-    if (path === "/api/payment-methods")
+    if (path === "/api/payment-methods?include_archived=true")
       return Promise.resolve(jsonResponse(200, methods));
     if (path === "/api/people")
       return Promise.resolve(jsonResponse(200, PEOPLE));
@@ -343,5 +343,31 @@ describe("Invoice", () => {
       await screen.findByText("Fatura de janeiro de 2027"),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("Valor (R$)")).toBeNull();
+  });
+
+  it("fatura de cartão arquivado abre, mas ele não recebe gasto", async () => {
+    const old = { ...CARD, id: "m3", name: "Velhinho", archived: true };
+    mockApi([CARD, old]);
+    render(
+      <Invoice target={{ cardId: "m3", period: { year: 2026, month: 12 } }} />,
+    );
+    expect(await screen.findByTestId("invoice-total")).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Velhinho (arquivado)" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Adicionar gasto" }));
+    const select = await screen.findByLabelText("Meio de pagamento");
+    expect(
+      within(select)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Escolha…", "Roxinho"]);
+  });
+
+  it("sem cartão pedido, abre o primeiro ativo", async () => {
+    const old = { ...CARD, id: "m3", name: "Antigo", archived: true };
+    mockApi([old, CARD]);
+    render(<Invoice />);
+    expect(await screen.findByLabelText("Cartão")).toHaveValue("m1");
   });
 });

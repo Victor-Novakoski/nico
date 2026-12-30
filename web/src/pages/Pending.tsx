@@ -109,7 +109,8 @@ export function Pending({ personId = null, onCountChange }: Props) {
     let active = true;
     Promise.all([
       listPurchases("pendente"),
-      listPaymentMethods(),
+      // Com os arquivados: gasto antigo mostra o nome e continua editável.
+      listPaymentMethods(true),
       listPendingIncomes(),
     ])
       .then(([ps, ms, received]) => {

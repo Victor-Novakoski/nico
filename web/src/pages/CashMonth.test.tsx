@@ -71,7 +71,7 @@ function mockApi(cashByPath: Record<string, unknown> = {}) {
   const fn = vi.fn((path: string) => {
     if (path === "/api/people")
       return Promise.resolve(jsonResponse(200, PEOPLE));
-    if (path === "/api/payment-methods")
+    if (path === "/api/payment-methods?include_archived=true")
       return Promise.resolve(jsonResponse(200, METHODS));
     if (path in cashByPath)
       return Promise.resolve(jsonResponse(200, cashByPath[path]));
@@ -192,7 +192,7 @@ describe("CashMonth", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((path: string, init?: RequestInit) => {
-        if (path === "/api/payment-methods")
+        if (path === "/api/payment-methods?include_archived=true")
           return Promise.resolve(
             jsonResponse(200, [
               ...METHODS,

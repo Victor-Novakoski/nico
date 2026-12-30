@@ -44,6 +44,7 @@ function method(id: string, name: string, kind: PaymentMethod["kind"]) {
     closing_day: null,
     due_day: null,
     aliases: [],
+    archived: false,
   } as PaymentMethod;
 }
 

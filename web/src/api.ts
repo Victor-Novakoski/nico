@@ -104,6 +104,8 @@ export type PaymentMethod = {
   closing_day: number | null;
   due_day: number | null;
   aliases: string[];
+  // Arquivado some das escolhas; faturas e gastos ficam.
+  archived: boolean;
 };
 
 export type Person = { id: string; name: string };
@@ -116,8 +118,12 @@ export type NewPaymentMethod = {
   due_day?: number;
 };
 
-export function listPaymentMethods(): Promise<PaymentMethod[]> {
-  return apiFetch<PaymentMethod[]>("/api/payment-methods");
+export function listPaymentMethods(
+  includeArchived = false,
+): Promise<PaymentMethod[]> {
+  return apiFetch<PaymentMethod[]>(
+    `/api/payment-methods${includeArchived ? "?include_archived=true" : ""}`,
+  );
 }
 
 export function createPaymentMethod(
@@ -135,6 +141,7 @@ export type PaymentMethodPatch = {
   due_day?: number;
   // "refazer" corrige um cadastro errado; "manter" deixa as faturas já gravadas.
   invoices?: "refazer" | "manter";
+  archived?: boolean;
 };
 
 export function updatePaymentMethod(
@@ -151,6 +158,20 @@ export function addAlias(id: string, alias: string): Promise<PaymentMethod> {
   return apiFetch<PaymentMethod>(
     `/api/payment-methods/${encodeURIComponent(id)}/aliases`,
     { method: "POST", body: JSON.stringify({ alias }) },
+  );
+}
+
+/** Só meio nunca usado; o usado a API recusa (409) e só dá para arquivar. */
+export function deletePaymentMethod(id: string): Promise<void> {
+  return apiFetch<void>(`/api/payment-methods/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function removeAlias(id: string, alias: string): Promise<PaymentMethod> {
+  return apiFetch<PaymentMethod>(
+    `/api/payment-methods/${encodeURIComponent(id)}/aliases/${encodeURIComponent(alias)}`,
+    { method: "DELETE" },
   );
 }
 
