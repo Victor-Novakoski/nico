@@ -194,6 +194,17 @@ export function getGroup(id: string): Promise<GroupDetail> {
   return apiFetch<GroupDetail>(`/api/groups/${encodeURIComponent(id)}`);
 }
 
+// Só o dono renomeia; a API devolve o grupo inteiro, já com o nome novo.
+export function renameGroup(
+  groupId: string,
+  name: string,
+): Promise<GroupDetail> {
+  return apiFetch<GroupDetail>(`/api/groups/${encodeURIComponent(groupId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ name }),
+  });
+}
+
 export function addGroupPerson(
   groupId: string,
   name: string,
