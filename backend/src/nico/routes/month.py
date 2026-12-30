@@ -110,12 +110,14 @@ def month_summary(
 
     today = dates.today_sp()
     cards = []
-    for method_id, name in conn.execute(
-        "select id, name from payment_method"
+    for method_id, name, archived in conn.execute(
+        "select id, name, archived_at is not null from payment_method"
         " where kind = 'credito' and owner_person_id = %s order by name, id",
         (me,),
     ).fetchall():
         invoice = _build(conn, method_id, _card(conn, method_id, user.person_id), year, month)
+        if archived and not invoice.total_cents:
+            continue  # cartão arquivado só aparece no mês em que ainda tem fatura
         cards.append(
             {
                 "payment_method_id": method_id,

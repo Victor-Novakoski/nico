@@ -105,9 +105,14 @@ def can_confirm_purchase(
 
 
 def owns_method(conn: psycopg.Connection, person_id: UUID | str, method_id: UUID) -> bool:
+    """Meio da pessoa que ainda pode ser escolhido: o arquivado fica de fora.
+
+    A trava de leitura faz quem grava esperar um arquivamento em andamento e ver o resultado.
+    """
     return (
         conn.execute(
-            "select 1 from payment_method where id = %s and owner_person_id = %s",
+            "select 1 from payment_method"
+            " where id = %s and owner_person_id = %s and archived_at is null for key share",
             (method_id, person_id),
         ).fetchone()
         is not None

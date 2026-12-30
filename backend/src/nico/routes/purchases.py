@@ -302,8 +302,9 @@ def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: Use
     me = UUID(user.person_id)
     if not scope.can_edit_purchase(conn, me, purchase_id):
         return _confirm_only(conn, me, purchase_id, body)
-    group_id, owner_id, created_by = conn.execute(
-        "select p.group_id, pm.owner_person_id, p.created_by_person_id from purchase p"
+    group_id, owner_id, created_by, method_id = conn.execute(
+        "select p.group_id, pm.owner_person_id, p.created_by_person_id, p.payment_method_id"
+        " from purchase p"
         " join payment_method pm on pm.id = p.payment_method_id where p.id = %s",
         (purchase_id,),
     ).fetchone()
@@ -314,9 +315,11 @@ def patch_purchase(purchase_id: UUID, body: PurchasePatch, conn: Conn, user: Use
     }
     if "payment_method_id" in changes:
         # O meio novo tem que ser do dono atual do meio da compra ou de quem edita.
+        # Arquivado não recebe compra; quem já está nele continua.
         new_owner = conn.execute(
-            "select owner_person_id from payment_method where id = %s",
-            (changes["payment_method_id"],),
+            "select owner_person_id from payment_method"
+            " where id = %s and (archived_at is null or id = %s)",
+            (changes["payment_method_id"], method_id),
         ).fetchone()
         if new_owner is None or new_owner[0] not in (owner_id, me):
             raise _method_not_found()

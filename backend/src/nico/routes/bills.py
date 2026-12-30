@@ -261,6 +261,21 @@ def patch_bill(bill_id: UUID, body: BillPatch, conn: Conn, user: User) -> dict:
     ):
         raise _not_found()
     changes = {k: getattr(body, k) for k in body.model_fields_set if k != "shares"}
+    if (
+        changes.get("active")
+        and not current["active"]
+        and changes.get("payment_method_id", current["payment_method_id"])
+        == current["payment_method_id"]
+    ):
+        archived = conn.execute(
+            "select 1 from payment_method where id = %s and archived_at is not null",
+            (current["payment_method_id"],),
+        ).fetchone()
+        if archived is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="O meio desta conta está arquivado. Reative o meio ou escolha outro",
+            )
     if "payment_method_id" in changes:
         _check_method(conn, me, changes["payment_method_id"])
     merged = {**current, **changes}
